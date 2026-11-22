@@ -10,6 +10,7 @@ import ClientCardPage from './pages/ClientCardPage';
 import ClientFormPage from './pages/ClientFormPage';
 import ClientsPage from './pages/ClientsPage';
 import ImportPage from './pages/ImportPage';
+import LettersPage from './pages/LettersPage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 import TodayPage from './pages/TodayPage';
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="clients" element={<ClientsPage />} />
             <Route path="today" element={<TodayPage />} />
             <Route path="call-list" element={<CallListPage />} />
+            <Route path="letters" element={<LettersPage />} />
             <Route path="ai" element={<AiChatPage />} />
             <Route
               path="ai/prioritize"

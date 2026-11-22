@@ -66,6 +66,16 @@ export function prioritize(payload) {
   return aiFetch('/prioritize', { method: 'POST', body: payload });
 }
 
+/** UC-6: каталог согласованных шаблонов писем с перечнем переменных. */
+export function fetchLetterTemplates() {
+  return aiFetch('/letters/templates');
+}
+
+/** UC-6: черновик письма по шаблону и подтверждённым данным клиента/звонка. */
+export function createLetterDraft(payload) {
+  return aiFetch('/letters/draft', { method: 'POST', body: payload });
+}
+
 /** UC-4: агрегаты для дашбордов. */
 export function fetchAnalyticsSummary() {
   return aiFetch('/analytics/summary');
