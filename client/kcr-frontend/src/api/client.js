@@ -107,6 +107,18 @@ function refreshSingleFlight() {
 }
 
 /**
+ * Гарантировать живой access-токен клиентам, которые ходят в сторонний сервис
+ * (AI-сервис) своим fetch: обновляет пару single-flight так же, как apiFetch.
+ * @returns {Promise<string>} актуальный access-токен
+ */
+export async function ensureFreshAccessToken() {
+  if (accessTokenAlive()) {
+    return getAccessToken();
+  }
+  return refreshSingleFlight();
+}
+
+/**
  * Базовый запрос к API.
  *
  * @param {string} path путь от базового URL, начинается с '/'

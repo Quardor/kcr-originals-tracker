@@ -1,4 +1,4 @@
-import { getAccessToken } from './client';
+import { ensureFreshAccessToken, getAccessToken, getRefreshToken } from './client';
 
 /**
  * Клиент AI-сервиса (kcr-ml, ARCHITECTURE.md §7): те же access-токены kcr-backend,
@@ -37,17 +37,30 @@ async function parseErrorResponse(response) {
 }
 
 async function aiFetch(path, { method = 'GET', body } = {}) {
-  const headers = aiHeaders();
-  let payload;
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    payload = JSON.stringify(body);
-  }
+  const doFetch = () => {
+    const headers = aiHeaders();
+    let payload;
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      payload = JSON.stringify(body);
+    }
+    return fetch(`${AI_BASE_URL}${path}`, { method, headers, body: payload });
+  };
   let response;
   try {
-    response = await fetch(`${AI_BASE_URL}${path}`, { method, headers, body: payload });
+    response = await doFetch();
   } catch {
     throw new AiError(0, 'NETWORK_ERROR', 'Не удалось соединиться с AI-сервисом');
+  }
+  // Просроченный access-токен: обновляем пару (single-flight) и повторяем запрос.
+  // Без этого AI-страница требовала бы повторного входа при живой сессии.
+  if (response.status === 401 && getRefreshToken()) {
+    try {
+      await ensureFreshAccessToken();
+    } catch (error) {
+      throw error;
+    }
+    response = await doFetch();
   }
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -95,17 +108,28 @@ export function fetchAnalyticsOperators() {
 
 /** UC-5: экспорт выборки/отчёта в xlsx — скачивание файла на клиенте. */
 export async function exportXlsx(payload, filename) {
-  const headers = aiHeaders();
-  headers['Content-Type'] = 'application/json';
-  let response;
-  try {
-    response = await fetch(`${AI_BASE_URL}/export/xlsx`, {
+  const doFetch = () => {
+    const headers = aiHeaders();
+    headers['Content-Type'] = 'application/json';
+    return fetch(`${AI_BASE_URL}/export/xlsx`, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
     });
+  };
+  let response;
+  try {
+    response = await doFetch();
   } catch {
     throw new AiError(0, 'NETWORK_ERROR', 'Не удалось соединиться с AI-сервисом');
+  }
+  if (response.status === 401 && getRefreshToken()) {
+    try {
+      await ensureFreshAccessToken();
+    } catch (error) {
+      throw error;
+    }
+    response = await doFetch();
   }
   if (!response.ok) {
     throw await parseErrorResponse(response);

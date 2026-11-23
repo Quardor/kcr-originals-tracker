@@ -167,7 +167,7 @@ export default function LettersPage() {
           </>
         )}
 
-        <div className="import-controls">
+        <div className="import-controls" style={{ alignItems: 'flex-end' }}>
           <label className="field field-inline">
             <span>Поиск клиента</span>
             <input

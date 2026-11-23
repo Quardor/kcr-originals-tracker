@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { openChatSocket } from '../api/ai';
+import { ensureFreshAccessToken, getRefreshToken } from '../api/client';
 import { ErrorBox, Spinner } from '../components/ui';
 import { aiToolLabel } from '../labels';
 
@@ -56,9 +57,16 @@ export default function AiChatPage() {
     scrollDown();
   }, [ensureAssistant, scrollDown]);
 
-  const connect = useCallback(() => {
+  const connect = useCallback(async () => {
     setError(null);
     setConnecting(true);
+    // Просроченный access-токен обновляем ДО открытия сокета: иначе сервер
+    // закрывает соединение с 4401, хотя сессия (refresh-токен) ещё жива.
+    try {
+      if (getRefreshToken()) await ensureFreshAccessToken();
+    } catch {
+      // refresh не удался — сокет откроется и сервер сам отклонит токен (4401)
+    }
     const socket = openChatSocket();
     socketRef.current = socket;
 
@@ -114,10 +122,22 @@ export default function AiChatPage() {
   }, [appendDelta, messages.length, patchAssistant, scrollDown]);
 
   useEffect(() => {
-    const socket = connect();
+    let socket = null;
+    let cancelled = false;
+    connect().then((opened) => {
+      if (cancelled) {
+        opened.onclose = null;
+        opened.close(1000);
+        return;
+      }
+      socket = opened;
+    });
     return () => {
-      socket.onclose = null; // размонтирование — не показываем ошибку закрытия
-      socket.close(1000);
+      cancelled = true;
+      if (socket) {
+        socket.onclose = null; // размонтирование — не показываем ошибку закрытия
+        socket.close(1000);
+      }
     };
     // connect зависит от messages.length только для текста ошибки; переподключение вручную
     // eslint-disable-next-line react-hooks/exhaustive-deps
