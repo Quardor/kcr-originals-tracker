@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from kcr_ml.api.deps import get_data_source, get_principal
-from kcr_ml.api.schemas.letters import (
+from kcr_ml.api.schemas.rest import (
     DraftOut,
     DraftRequest,
     TemplateOut,
@@ -20,7 +20,7 @@ from kcr_ml.api.schemas.letters import (
 )
 from kcr_ml.application.letter_service import build_draft
 from kcr_ml.application.ports import DataSourcePort
-from kcr_ml.domain.letters import TEMPLATES, VARIABLES, template_variable_keys
+from kcr_ml.domain.letter_templates import TEMPLATES, VARIABLES, template_variable_keys
 from kcr_ml.domain.model import Principal
 
 router = APIRouter(prefix="/api/v1/ai/letters", tags=["letters"])

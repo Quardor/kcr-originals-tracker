@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from kcr_ml.application.letter_service import build_draft
-from kcr_ml.domain.letters import MISSING_PREFIX, TEMPLATES, VARIABLES, find_template, template_variable_keys
+from kcr_ml.domain.letter_templates import MISSING_PREFIX, TEMPLATES, VARIABLES, find_template, template_variable_keys
 from kcr_ml.exceptions import ResourceNotFoundError
 from tests.fakes import TODAY, FakeDataSource
 

@@ -12,7 +12,7 @@ from datetime import date
 
 from kcr_ml.application.ports import DataSourcePort
 from kcr_ml.domain import dynamics
-from kcr_ml.domain.letters import (
+from kcr_ml.domain.letter_templates import (
     CALL_RESULT_LABELS,
     CLAIM_STATUS_LABELS,
     LetterTemplate,
