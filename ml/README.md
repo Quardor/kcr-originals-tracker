@@ -50,7 +50,7 @@ Docker: ml входит в единый стенд монорепозитори�
 | `GET /api/v1/ai/analytics/{summary,dynamics,top-debt,operators}` | UC-4 агрегаты |
 | `POST /api/v1/ai/export/xlsx` | UC-5 экспорт в xlsx (админ) |
 | `GET /api/v1/ai/letters/templates` | UC-6 каталог согласованных шаблонов писем и переменных |
-| `POST /api/v1/ai/letters/draft` | UC-6 черновик письма: подтверждённые данные, пропуски помечены; без отправки |
+| `POST /api/v1/ai/letters/draft` | UC-6 черновик письма: подтверждённые данные, пропуски помечены; отправка — в бэкенде |
 
 ## Состояние внедрения (§15 ARCHITECTURE.md)
 

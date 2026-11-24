@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createLetterDraft, fetchLetterTemplates } from '../api/ai';
-import { fetchClients } from '../api/clients';
+import { fetchClient, fetchClients } from '../api/clients';
 import { fetchEvents } from '../api/events';
 import { errorMessage } from '../api/errors';
+import { sendLetter } from '../api/letters';
 import { ErrorBox, Spinner } from '../components/ui';
 import { formatDateTime } from '../labels';
 
@@ -11,8 +12,9 @@ const CALL_TYPE = 'CALL';
 /**
  * UC-6: конструктор письма. Данные в черновик подставляет сервис только из
  * подтверждённых источников (карточка клиента, срез, звонок, претензия);
- * недостающие значения приходят явными маркерами. Пользователь обязательно
- * проверяет и правит текст. Отправка из сервиса не выполняется — вне scope.
+ * недостающие значения приходят явными маркерами. Пользователь проверяет и
+ * правит текст; отправка — только после явного подтверждения, через бэкенд
+ * (SMTP или заглушка Mailpit).
  */
 export default function LettersPage() {
   const [templates, setTemplates] = useState([]);
@@ -28,6 +30,10 @@ export default function LettersPage() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [recipient, setRecipient] = useState(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(null);
 
   useEffect(() => {
     fetchLetterTemplates()
@@ -73,11 +79,32 @@ export default function LettersPage() {
     };
   }, [clientId]);
 
+  // Получатель письма — только из карточки клиента.
+  useEffect(() => {
+    setRecipient(null);
+    if (!clientId) {
+      return undefined;
+    }
+    let cancelled = false;
+    fetchClient(Number(clientId))
+      .then((client) => {
+        if (!cancelled) setRecipient(client.contactEmail ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setRecipient(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId]);
+
   const resetDraft = () => {
     setDraft(null);
     setSubject('');
     setBody('');
     setCopied(false);
+    setConfirmed(false);
+    setSent(null);
   };
 
   const changeTemplate = (value) => {
@@ -99,6 +126,8 @@ export default function LettersPage() {
     setBusy(true);
     setError(null);
     setCopied(false);
+    setConfirmed(false);
+    setSent(null);
     try {
       const result = await createLetterDraft({
         templateId,
@@ -124,6 +153,23 @@ export default function LettersPage() {
     }
   };
 
+  // Отправка: бэкенд требует confirm=true, UI требует отметку «проверил».
+  const send = async () => {
+    if (!draft || !clientId) return;
+    setSending(true);
+    setError(null);
+    setSent(null);
+    try {
+      const result = await sendLetter(Number(clientId), { subject, body, confirm: true });
+      setSent(result);
+      setConfirmed(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
   return (
     <div className="page">
       <div className="page-head">
@@ -131,8 +177,8 @@ export default function LettersPage() {
       </div>
       <p className="hint page-hint">
         Черновик собирается по согласованному шаблону из подтверждённых данных. Недостающие
-        значения отмечены прямо в тексте — проверьте и отредактируйте письмо перед отправкой.
-        Отправка из сервиса не выполняется.
+        значения отмечены прямо в тексте — проверьте и отредактируйте письмо. Отправка — только
+        после явного подтверждения; на стенде письма перехватывает Mailpit.
       </p>
 
       <ErrorBox message={error} />
@@ -251,9 +297,45 @@ export default function LettersPage() {
             {body}
           </div>
 
+          <h3>Отправка</h3>
           <p className="hint">
-            Отправка писем из сервиса не выполняется (вне scope): скопируйте готовый текст
-            и отправьте его вручную после проверки.
+            Получатель: {recipient ?? 'у клиента не указан email — отправка недоступна'}.
+            На стенде письма перехватывает Mailpit:{' '}
+            <a href="http://localhost:8025" target="_blank" rel="noreferrer">
+              http://localhost:8025
+            </a>
+            .
+          </p>
+
+          {sent && (
+            <div className="card" style={{ background: '#f0fdf4', borderColor: '#86efac', color: '#166534' }}>
+              Письмо отправлено (режим: {sent.mode}) на {sent.to}.
+              {sent.originalTo && <> Исходный получатель: {sent.originalTo}.</>}
+            </div>
+          )}
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '12px 0' }}>
+            <input
+              type="checkbox"
+              checked={confirmed}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            />
+            Я проверил текст письма и подтверждаю отправку
+          </label>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!confirmed || !recipient || sending}
+            onClick={send}
+            title={recipient ? 'Отправить письмо клиенту' : 'В карточке клиента нет email'}
+          >
+            {sending ? 'Отправляем…' : 'Отправить письмо'}
+          </button>
+
+          <p className="hint">
+            Копирование остаётся для ручной отправки из внешней почты; отправка через сервис
+            выполняется бэкендом после подтверждения.
           </p>
         </section>
       )}

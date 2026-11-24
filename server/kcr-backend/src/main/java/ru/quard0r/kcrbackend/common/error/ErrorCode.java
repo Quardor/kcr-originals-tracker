@@ -40,6 +40,11 @@ public enum ErrorCode {
     CLAIM_NOT_FOUND(HttpStatus.NOT_FOUND, "Claim not found"),
     SANCTION_NOT_FOUND(HttpStatus.NOT_FOUND, "Sanction not found"),
 
+    // письма (отправка, §11.9)
+    LETTER_CONFIRMATION_REQUIRED(HttpStatus.BAD_REQUEST, "Letter sending requires explicit confirmation"),
+    LETTER_RECIPIENT_MISSING(HttpStatus.BAD_REQUEST, "Client contact email is missing"),
+    LETTER_SEND_FAILED(HttpStatus.BAD_GATEWAY, "Letter could not be sent"),
+
     // запрос не прошёл разбор/валидацию (ошибки фреймворка, GlobalExceptionHandler)
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Validation failed"),
     MALFORMED_REQUEST_BODY(HttpStatus.BAD_REQUEST, "Malformed request body"),

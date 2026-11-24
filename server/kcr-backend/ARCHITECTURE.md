@@ -105,6 +105,10 @@ ru.quard0r.kcrbackend
 │                             ClientUpsertService / SnapshotImportService — upsert и применение
 │                             (записывают события IMPORT в историю, §11.2);
 │                             REST-эндпоинты — ImportController (§11.4, 2026-11-04)
+├── letters/                — отправка писем клиенту (§11.9, 2026-11-24): LetterController
+│                             (`POST /api/v1/clients/{id}/letters/send`), LetterService
+│                             (подтверждение, получатель из карточки, событие LETTER_SENT),
+│                             LetterMailDelivery (SMTP или заглушка Mailpit), dto/
 ├── security/               — JWT-инфраструктура (JwtService — выдача access-токенов,
 │                             JwtAuthenticationConverter — валидированный токен →
 │                             аутентификация (Caffeine-кэш principal'ов),
@@ -533,6 +537,10 @@ HTTP-статус и сообщение по умолчанию, имя конс
 | `DB_USERNAME` | prod; в dev опциональна (по умолчанию `myuser`) | пользователь БД |
 | `ADMIN_USERNAME` | dev опциональна, prod — из окружения | username первого администратора (bootstrap при старте / `--create-admin`, см. §5); при чистом деплое в prod без учётных данных — fail-fast |
 | `ADMIN_PASSWORD` | dev опциональна, prod — из окружения | пароль первого администратора (см. §5) |
+| `MAIL_MODE` | dev (`log` по умолчанию), prod | `smtp` — отправка через SMTP; `log` — письмо только в лог (§11.9) |
+| `MAIL_HOST` / `MAIL_PORT` | dev, prod | SMTP-сервер; в compose — `mailpit:1025` (§11.9) |
+| `MAIL_FROM` | dev, prod | адрес отправителя писем |
+| `MAIL_OVERRIDE_TO` | стенд | заглушка: все письма на этот адрес, настоящий получатель — в `X-Original-To` (§11.9) |
 
 Прочие прикладные свойства: `app.cors.allowed-origins` (список через запятую; dev —
 `http://localhost:5173`, переопределяется окружением `APP_CORS_ALLOWED_ORIGINS`, см. §5),
@@ -542,6 +550,8 @@ HTTP-статус и сообщение по умолчанию, имя конс
 применения — в `AdminBootstrap`, см. §5) и параметры антибрутфорса (§5):
 `app.security.auth-rate-limit.capacity` (10) с `refill-duration` (1m) и
 `app.security.account-lockout.max-failed-attempts` (5) с `lock-duration` (15m).
+Настройки отправки писем — `app.mail.mode`, `app.mail.from`, `app.mail.override-to`
+(переопределяются `MAIL_MODE`, `MAIL_FROM`, `MAIL_OVERRIDE_TO`), см. §11.9.
 
 Для локальной разработки секреты кладутся в `server/kcr-backend/.env` (копия шаблона
 `.env.example`; сам `.env` в `.gitignore`). Профиль `dev` подключает его через
@@ -1177,6 +1187,7 @@ SECOND_CALL → CLAIM_WORK → COMPLETED`; `IN_POOL` — «администра�
 | `GET /api/v1/clients/{id}/brief` | обе | краткая сводка перед звонком — вместе с ИИ-помощником (шаг 6 §11.8) |
 | `GET /api/v1/clients/{id}/claims` | обе | претензии клиента с вложенными санкциями (для карточки) |
 | `GET /api/v1/users` | админ | справочник пользователей для переназначения |
+| `POST /api/v1/clients/{id}/letters/send` | обе | отправить проверенное письмо клиенту (§11.9): только с `confirm=true`; SMTP/заглушка; событие `LETTER_SENT` в истории |
 
 Рабочие списки и статистика:
 
@@ -1287,3 +1298,23 @@ AdminBootstrap), `snapshots/`, сборка `imports/` целиком и кон�
 контроллеров, интеграционные сценарии; Testcontainers — п. 18 §10). Каждый пункт — отдельная
 ветка/PR в `develop` (конвенция `feature/auth`); закрываемые пункты §11 переносятся в §3/§4/§9
 в том же PR.
+
+### 11.9. Отправка писем (SMTP + заглушка Mailpit) — реализовано 2026-11-24
+
+Отправка вынесена в бэкенд, а не в `ml`: kcr-ml по ТЗ остаётся read-only генератором
+черновика («мутирующих путей нет ни на одном слое»), а письмо — действие сотрудника и
+мутация истории клиента, поэтому живёт у владельца данных (`letters/`, §3).
+
+- `POST /api/v1/clients/{id}/letters/send` (обе роли): тема, текст и **явное подтверждение**
+  (`confirm=true`); без подтверждения — `400 LETTER_CONFIRMATION_REQUIRED`. Получатель берётся
+  только из карточки клиента (`contact_email`); нет адреса — `400 LETTER_RECIPIENT_MISSING`.
+- `LetterMailDelivery`: режим `smtp` — отправка через `JavaMailSender` на `MAIL_HOST`;
+  режим `log` — письмо не уходит, только пишется в лог (dev без почты). При заданном
+  `MAIL_OVERRIDE_TO` письмо принудительно уходит на этот адрес (режим `stub`), исходный
+  получатель сохраняется в заголовке `X-Original-To`.
+- Заглушка стенда — сервис `mailpit` в корневом `docker-compose.yml`: локальный SMTP
+  (`mailpit:1025`) + веб-интерфейс `http://localhost:8025`; по умолчанию
+  `MAIL_OVERRIDE_TO=inbox@kcr.local`, поэтому письма на тестовых данных не уходят клиентам.
+- После успешной доставки фиксируется событие `LETTER_SENT` в истории клиента
+  (`ClientEventService.record`). Отправка не оборачивается в транзакцию БД: внешний SMTP-вызов
+  не должен держать транзакцию.

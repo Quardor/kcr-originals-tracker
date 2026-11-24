@@ -19,6 +19,13 @@ spring:
       max-file-size: 10MB
       max-request-size: 15MB
 
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:false}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:false}
+
 jwt:
   access-expiration: 900000
   refresh-expiration: 604800000
@@ -27,6 +34,12 @@ app:
   admin:
     username: ${ADMIN_USERNAME:}
     password: ${ADMIN_PASSWORD:}
+  mail:
+    # smtp — отправка на MAIL_HOST; log — письмо только пишется в лог (стенд без почты).
+    # При заданном override-to письмо принудительно уходит на этот адрес (режим stub).
+    mode: ${MAIL_MODE:smtp}
+    from: ${MAIL_FROM:noreply@kcr.local}
+    override-to: ${MAIL_OVERRIDE_TO:}
   security:
     auth-rate-limit:
       capacity: 10

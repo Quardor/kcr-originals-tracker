@@ -14,4 +14,7 @@ jwt:
 app:
   cors:
     allowed-origins: http://localhost:5173
+  mail:
+    # dev без SMTP: письма не уходят, только пишутся в лог; стенд compose задаёт smtp
+    mode: ${MAIL_MODE:log}
 
