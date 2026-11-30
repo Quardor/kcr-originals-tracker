@@ -1,0 +1,92 @@
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-4) var(--space-4);
+  font-size: var(--fs-sm);
+}
+
+.pagination-info {
+  color: var(--color-ink-muted);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.pagination-size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-ink-muted);
+}
+
+.pagination-size select {
+  width: auto;
+  padding: 3px 8px;
+  font-size: var(--fs-sm);
+}
+
+.pagination-pages {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pagination-page {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-ink-muted);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.pagination-page:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  color: var(--color-ink);
+}
+
+.pagination-page.is-current {
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+.pagination-page:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pagination-next {
+  color: var(--color-brand);
+}
+
+.pagination-gap {
+  min-width: 30px;
+  text-align: center;
+  color: var(--color-ink-muted);
+}
+
+/* Пагинация внутри карточки с таблицей */
+.table-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.table-card .table-wrap {
+  border: none;
+  border-radius: 0;
+}
+
+.table-card .pagination {
+  border-top: 1px solid var(--color-border);
+}

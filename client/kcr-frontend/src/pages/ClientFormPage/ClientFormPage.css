@@ -1,0 +1,11 @@
+.form-card {
+  max-width: 960px;
+}
+
+.form-card .form-grid {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.form-card .hint {
+  margin-top: var(--space-5);
+}

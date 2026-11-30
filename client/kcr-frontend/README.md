@@ -9,7 +9,8 @@ SPA фронтенд сервиса контроля передачи ориги
 
 - React 18 (JavaScript, без TypeScript) + Vite 6
 - react-router-dom 7 — маршрутизация
-- без UI-библиотек и CSS-фреймворков — единый `src/styles.css`
+- без UI-библиотек и CSS-фреймворков — обычный CSS: глобальный слой `src/styles/` + CSS рядом с каждым компонентом
+- шрифты Roboto / Roboto Mono (`@fontsource`, только кириллица и латиница) — без внешних CDN
 - без axios — fetch-обёртка с автопродлением JWT (`src/api/client.js`)
 - без ESLint/Prettier и без тестов (известный пробел — п. 56 §10 ARCHITECTURE-FULL.md бэкенда)
 
@@ -99,26 +100,38 @@ src/
 │                   тот же refresh по 401, экспорт xlsx, чат-WebSocket по одноразовому
 │                   ticket `POST /ai/chat/ticket`), errors.js (коды ошибок → русский текст)
 ├── auth/         — сессия: jwt.js (декод claims: id, имя, роль), AuthContext.jsx
-├── components/   — Layout, Protected, Pagination, ui.jsx (Spinner, ErrorBox, бейджи),
-│                   EventForm, HistoryFeed, ClaimsSection, BriefSection
-├── labels.js     — русские подписи справочников (этапы, типы событий, результаты звонков,
-│                   статусы претензий и санкций, категории динамики, инструменты чата)
-└── pages/        — Login, Clients, ClientCard, ClientForm, Import, Today, CallList,
-                    AiChat, AiAnalytics, AiPrioritize, NotFound
+├── components/   — папка на компонент (X/X.jsx + X/X.css): Layout, BrandMark, Protected,
+│                   Pagination, EventForm, HistoryFeed, ClaimsSection, BriefSection,
+│                   ErrorBoundary; ui/ — Spinner, ErrorBox, Badges, PageHeader, Tabs
+├── pages/        — папка на страницу; крупные страницы разбиты на подкомпоненты:
+│                   ClientsPage (ClientsStats, ClientsFilters, ClientsTable, useRegistryStats),
+│                   ClientCardPage (KpiStrip, NextActionCard, WorkPanel, ContactCard,
+│                   DetailsTab, SnapshotsTab), TodayPage, CallListPage, ImportPage, Ai*Page,
+│                   ClientFormPage, LoginPage, NotFoundPage
+├── styles/       — глобальный слой: tokens.css (цвета, шрифты, радиусы — из макета),
+│                   base.css, ui/ (buttons, forms, cards, tables, badges, feedback);
+│                   подключается один раз в main.jsx через styles/index.css
+├── utils/        — format.js (даты, статус срока контакта, инициалы)
+└── labels.js     — русские подписи справочников (этапы, типы событий, результаты звонков,
+                    статусы претензий и санкций, категории динамики, инструменты чата)
 ```
+
+Правила стилей: цвета и размеры берутся только из токенов (`var(--color-…)`); общие
+примитивы (`.btn`, `.card`, `.table`, `.badge`, `.field`) живут в `styles/ui/`; всё, что
+относится к одному компоненту, — в его `.css`; inline-стили только для динамической ширины полос прогресса.
 
 `labels.js` зеркалит enum'ы бэкенда: расширение справочника требует правки в двух местах.
 
-## Состояние проверок (2026-11-28)
+## Состояние проверок
 
-`npm run build` собирается (Vite 6, 70 модулей, ~273 kB JS / ~83 kB gzip).
+`npm run build` собирается (Vite 6). Дизайн сверстан по макету «КЦР — Контроль оригиналов»;
+в реестре нет колонок «Не передано» / «Динамика» из макета — список клиентов в API их не
+отдаёт; срок контакта приходит только датой, без времени.
 
 ## Известные ограничения
 
-Подробности — п. 52, 56 и 63 §10 [ARCHITECTURE-FULL.md бэкенда](../../server/kcr-backend/ARCHITECTURE-FULL.md):
-
-- нет границы ошибок рендера (ErrorBoundary) — исключение в рендере даёт белый экран;
 - «Составить список» отправляет текущие фильтры, а не те, по которым сделан предпросмотр;
-- таблица предпросмотра импорта срезов выводит все строки разом; фильтр периода в карточке —
-  точное совпадение на сервере; карточка не показывает категорию динамики среза;
-- классы `btn-sm` и `checkbox-label` используются в `CallListPage`, но не описаны в `styles.css`.
+- таблица предпросмотра импорта срезов выводит все строки разом; карточка не показывает
+  категорию динамики среза;
+- счётчики реестра (вкладки, полоса статистики) считаются отдельными запросами `size=1` —
+  отдельного эндпоинта агрегатов у бэкенда нет.

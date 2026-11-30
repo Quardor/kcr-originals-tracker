@@ -1,18 +1,18 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
-import Layout from './components/Layout';
-import Protected from './components/Protected';
-import AiAnalyticsPage from './pages/AiAnalyticsPage';
-import AiChatPage from './pages/AiChatPage';
-import AiPrioritizePage from './pages/AiPrioritizePage';
-import CallListPage from './pages/CallListPage';
-import ClientCardPage from './pages/ClientCardPage';
-import ClientFormPage from './pages/ClientFormPage';
-import ClientsPage from './pages/ClientsPage';
-import ImportPage from './pages/ImportPage';
-import LoginPage from './pages/LoginPage';
-import NotFoundPage from './pages/NotFoundPage';
-import TodayPage from './pages/TodayPage';
+import Layout from './components/Layout/Layout';
+import Protected from './components/Protected/Protected';
+import AiAnalyticsPage from './pages/AiAnalyticsPage/AiAnalyticsPage';
+import AiChatPage from './pages/AiChatPage/AiChatPage';
+import AiPrioritizePage from './pages/AiPrioritizePage/AiPrioritizePage';
+import CallListPage from './pages/CallListPage/CallListPage';
+import ClientCardPage from './pages/ClientCardPage/ClientCardPage';
+import ClientFormPage from './pages/ClientFormPage/ClientFormPage';
+import ClientsPage from './pages/ClientsPage/ClientsPage';
+import ImportPage from './pages/ImportPage/ImportPage';
+import LoginPage from './pages/LoginPage/LoginPage';
+import NotFoundPage from './pages/NotFoundPage/NotFoundPage';
+import TodayPage from './pages/TodayPage/TodayPage';
 
 export default function App() {
   return (

@@ -1,0 +1,22 @@
+.contact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 0;
+}
+
+.contact-card-label {
+  font-size: var(--fs-sm);
+  color: var(--color-ink-muted);
+}
+
+.contact-card h3 {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+
+.contact-card-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}

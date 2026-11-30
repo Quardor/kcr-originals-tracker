@@ -1,0 +1,10 @@
+/* Глобальный слой: токены, база и общие примитивы.
+   Стили конкретных компонентов и страниц лежат рядом с ними и подключаются в их .jsx. */
+@import './tokens.css';
+@import './base.css';
+@import './ui/buttons.css';
+@import './ui/forms.css';
+@import './ui/cards.css';
+@import './ui/tables.css';
+@import './ui/badges.css';
+@import './ui/feedback.css';
