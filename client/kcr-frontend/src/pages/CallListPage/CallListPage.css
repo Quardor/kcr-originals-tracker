@@ -1,0 +1,82 @@
+.call-list-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.call-list-updated {
+  margin-left: var(--space-3);
+  font-size: var(--fs-sm);
+}
+
+.call-list-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.preview-badge {
+  background: var(--color-brand-dark);
+  color: var(--color-lime);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+}
+
+/* Форма составления списка */
+
+.call-list-form {
+  margin-top: var(--space-4);
+}
+
+.call-list-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.call-list-filters > div > label:not(.checkbox-label) {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+
+.call-list-subfield {
+  margin-top: var(--space-3);
+}
+
+.call-list-note {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+}
+
+.call-list-submit {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  flex-wrap: wrap;
+}
+
+.call-list-preview {
+  margin-top: var(--space-6);
+}
+
+.call-list-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}

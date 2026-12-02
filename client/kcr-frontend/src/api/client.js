@@ -150,7 +150,11 @@ export async function apiFetch(
     } catch (error) {
       throw error;
     }
-    response = await doFetch();
+    try {
+      response = await doFetch();
+    } catch {
+      throw new ApiError(0, 'NETWORK_ERROR', 'Не удалось соединиться с сервером');
+    }
   }
 
   if (!response.ok) {

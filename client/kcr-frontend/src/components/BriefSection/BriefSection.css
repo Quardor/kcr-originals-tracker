@@ -1,0 +1,40 @@
+.brief-card {
+  margin-bottom: 0;
+}
+
+.brief-card .ai-export-row {
+  margin-bottom: var(--space-2);
+}
+
+.brief-card .page-hint {
+  margin: 0 0 var(--space-4);
+}
+
+.ai-brief-summary {
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-brand);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-4);
+  white-space: pre-wrap;
+}
+
+.ai-brief .details-grid {
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3) var(--space-4);
+}
+
+.ai-brief .chips {
+  margin-top: var(--space-3);
+}
+
+.ai-brief h4 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.ai-brief-events {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--color-ink-muted);
+  font-size: var(--fs-sm);
+}

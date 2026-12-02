@@ -1,0 +1,147 @@
+.clients-stats {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  margin-bottom: var(--space-5);
+}
+
+.clients-stats-placeholder {
+  min-height: 130px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border-left: 1px solid var(--color-border);
+}
+
+.stat:first-child {
+  border-left: none;
+}
+
+.stat-label {
+  font-size: var(--fs-sm);
+  color: var(--color-ink-muted);
+}
+
+.stat-value {
+  font-size: 36px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+.stat-value-xl {
+  font-size: 56px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.stat-note {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+}
+
+.stat-note-link {
+  color: var(--color-brand);
+  text-decoration: none;
+}
+
+.stat-note-link:hover {
+  text-decoration: underline;
+}
+
+/* Главная ячейка — тёмная, с индикатором доли */
+.stat-primary {
+  background: var(--color-brand-dark);
+  color: #fff;
+}
+
+.stat-primary .stat-label,
+.stat-primary .stat-of {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.stat-primary-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-5);
+  flex-wrap: wrap;
+}
+
+.stat-value-group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.stat-of {
+  font-size: var(--fs-md);
+}
+
+.stat-progress {
+  flex: 1;
+  min-width: 200px;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.stat-percent {
+  color: var(--color-lime);
+  font-size: var(--fs-xl);
+  font-weight: 500;
+}
+
+.segment-bar {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 3px;
+  width: 100%;
+  height: 14px;
+}
+
+.segment-bar span {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 1px;
+}
+
+.segment-bar span.is-filled {
+  background: var(--color-lime);
+}
+
+@media (max-width: 900px) {
+  .clients-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stat-primary {
+    grid-column: 1 / -1;
+  }
+
+  .stat:nth-child(2) {
+    border-left: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .clients-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .stat {
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .stat:first-child {
+    border-top: none;
+  }
+}

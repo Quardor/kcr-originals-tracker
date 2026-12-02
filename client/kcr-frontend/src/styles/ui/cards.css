@@ -1,0 +1,58 @@
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
+}
+
+.card > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.card-title-row,
+.section-head,
+.ai-export-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.card-title-row h2,
+.section-head h2,
+.ai-export-row h2 {
+  margin: 0;
+}
+
+/* Тёмная акцентная карточка */
+.card-dark {
+  background: var(--color-brand-dark);
+  border-color: var(--color-brand-dark);
+  color: #fff;
+}
+
+.page-hint {
+  color: var(--color-ink-muted);
+  margin: var(--space-2) 0 var(--space-4);
+}
+
+/* Определения «подпись — значение» */
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+
+.detail-field dt {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+  margin-bottom: 2px;
+}
+
+.detail-field dd {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
