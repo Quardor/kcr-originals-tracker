@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fetchUsers } from '../../api/claims';
 import { fetchClient, fetchClientSnapshots, takeClient, updateAssignment, updateStage } from '../../api/clients';
@@ -80,11 +80,17 @@ export default function ClientCardPage() {
     };
   }, [isAdmin, users]);
 
+  // Текущий id в ref: ответ медленного запроса не должен перезаписать карточку другого
+  // клиента, если за это время ушли по другой ссылке.
+  const currentIdRef = useRef(id);
+  currentIdRef.current = id;
+
   const reloadClient = useCallback(async () => {
     try {
-      setClient(await fetchClient(id));
+      const data = await fetchClient(id);
+      if (currentIdRef.current === id) setClient(data);
     } catch (err) {
-      setError(errorMessage(err));
+      if (currentIdRef.current === id) setError(errorMessage(err));
     }
   }, [id]);
 
@@ -95,7 +101,7 @@ export default function ClientCardPage() {
       await action();
       await reloadClient();
     } catch (err) {
-      setError(errorMessage(err));
+      if (currentIdRef.current === id) setError(errorMessage(err));
     } finally {
       setBusy(false);
     }

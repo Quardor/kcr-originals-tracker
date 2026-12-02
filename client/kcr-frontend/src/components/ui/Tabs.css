@@ -1,6 +1,9 @@
 .tabs {
   display: flex;
   gap: var(--space-2);
+  /* Подчёркивание активной вкладки заходит на рамку снизу; без этой полосы оно вылезает
+     за контейнер, и из-за overflow-x появляется лишняя вертикальная прокрутка. */
+  padding-bottom: 1px;
   border-bottom: 1px solid var(--color-border);
   margin-bottom: var(--space-4);
   overflow-x: auto;

@@ -157,8 +157,15 @@ export default function AiChatPage() {
   };
 
   const reconnect = () => {
+    // Обработчики старого сокета снимаем: его onclose пришёл бы уже во время нового
+    // подключения и сбросил бы connected/connecting у нового.
     const socket = socketRef.current;
-    if (socket && socket.readyState !== WebSocket.CLOSED) socket.close(1000);
+    if (socket) {
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onclose = null;
+      socket.close(1000);
+    }
     setMessages([]); // новая сессия = новая история
     connect();
   };

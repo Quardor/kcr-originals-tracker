@@ -24,8 +24,12 @@ function eventTitle(event) {
  * перечитать ленту после новой записи.
  */
 export default function HistoryFeed({ clientId, version = 0 }) {
-  const [page, setPage] = useState(0);
   const [size, setSize] = useState(20);
+  // Новая запись попадает на первую страницу: если лента перечиталась (version), когда
+  // открыта другая страница, показываем снова первую — иначе запись «не появляется».
+  const [paging, setPaging] = useState({ version, page: 0 });
+  const page = paging.version === version ? paging.page : 0;
+  const setPage = (next) => setPaging({ version, page: next });
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);

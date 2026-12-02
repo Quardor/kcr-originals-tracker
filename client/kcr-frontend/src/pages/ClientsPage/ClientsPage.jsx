@@ -63,7 +63,22 @@ export default function ClientsPage() {
         page,
         size,
       }),
-    [debouncedSearch, filters, assignee, user, page, size]
+    // filters.search намеренно не входит: поиск применяется только через debouncedSearch,
+    // иначе запрос уходит на каждую введённую букву.
+    [
+      debouncedSearch,
+      filters.clientType,
+      filters.kcrActive,
+      filters.kcrBlocked,
+      filters.flag,
+      filters.stage,
+      filters.sortBy,
+      filters.sortDir,
+      assignee,
+      user,
+      page,
+      size,
+    ]
   );
 
   // Фильтры меняются быстро: отменяем применение ответов устаревших запросов.

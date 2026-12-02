@@ -33,6 +33,7 @@ export default function AiPrioritizePage() {
     if (!prompt.trim() || loading) return;
     setLoading(true);
     setError(null);
+    setResult(null); // при неудаче ниже не должна оставаться выборка прошлого запроса
     try {
       setResult(await prioritize({ prompt: prompt.trim(), limit }));
     } catch (err) {

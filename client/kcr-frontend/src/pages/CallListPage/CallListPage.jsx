@@ -16,6 +16,16 @@ const CLIENT_TYPES = [
   { value: 'NEWCOMER', label: 'Новичок' },
 ];
 
+// Значение фильтра; onChange вызывается при каждом изменении (сброс устаревшего предпросмотра).
+function useFilterValue(initialValue, onChange) {
+  const [value, setValue] = useState(initialValue);
+  const set = useCallback((next) => {
+    setValue(next);
+    onChange();
+  }, [onChange]);
+  return [value, set];
+}
+
 export default function CallListPage() {
   const { user, isAdmin } = useAuth();
 
@@ -28,18 +38,20 @@ export default function CallListPage() {
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
-  // Фильтры для составления списка (админ)
-  const [hasDebt, setHasDebt] = useState(true);
-  const [minDebt, setMinDebt] = useState(1);
-  const [minUntransferredPercent, setMinUntransferredPercent] = useState(5.0);
-  const [maxUntransferredPercent, setMaxUntransferredPercent] = useState('');
-  const [lowDynamics, setLowDynamics] = useState(true);
-  const [dynamicsCategory, setDynamicsCategory] = useState('');
-  const [clientType, setClientType] = useState('');
-  const [search, setSearch] = useState('');
-
   // Предпросмотр
   const [previewClients, setPreviewClients] = useState(null);
+
+  // Фильтры для составления списка (админ). Любое изменение сбрасывает предпросмотр:
+  // закрепить можно только тот список, который админ реально видел.
+  const [hasDebt, setHasDebt] = useFilterValue(true, setPreviewClients);
+  const [minDebt, setMinDebt] = useFilterValue(1, setPreviewClients);
+  const [minUntransferredPercent, setMinUntransferredPercent] = useFilterValue(5.0, setPreviewClients);
+  const [maxUntransferredPercent, setMaxUntransferredPercent] = useState('');
+  const [lowDynamics, setLowDynamics] = useFilterValue(true, setPreviewClients);
+  const [dynamicsCategory, setDynamicsCategory] = useFilterValue('', setPreviewClients);
+  const [clientType, setClientType] = useFilterValue('', setPreviewClients);
+  const [search, setSearch] = useFilterValue('', setPreviewClients);
+
   const [previewLoading, setPreviewLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
 

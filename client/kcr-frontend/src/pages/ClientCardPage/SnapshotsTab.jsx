@@ -81,7 +81,9 @@ export default function SnapshotsTab({ snapshots }) {
           <tbody>
             {visible.length === 0 && (
               <tr>
-                <td colSpan={5} className="table-empty">Срезов пока нет</td>
+                <td colSpan={5} className="table-empty">
+                  {filter.trim() ? 'Срезов с таким периодом не найдено' : 'Срезов пока нет'}
+                </td>
               </tr>
             )}
             {visible.map((s) => (
