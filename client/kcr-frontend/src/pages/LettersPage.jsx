@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { createLetterDraft, fetchLetterTemplates } from '../api/ai';
 import { fetchClient, fetchClients } from '../api/clients';
 import { fetchEvents } from '../api/events';
@@ -8,6 +9,15 @@ import { ErrorBox, Spinner } from '../components/ui';
 import { formatDateTime } from '../labels';
 
 const CALL_TYPE = 'CALL';
+
+/** Русская форма существительного по числу: plural(2, ['совпадение','совпадения','совпадений']). */
+function plural(count, forms) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return forms[0];
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return forms[1];
+  return forms[2];
+}
 
 /**
  * UC-6: конструктор письма. Данные в черновик подставляет сервис только из
@@ -34,6 +44,9 @@ export default function LettersPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [searchResult, setSearchResult] = useState(null);
+  const [eventsLoading, setEventsLoading] = useState(false);
 
   useEffect(() => {
     fetchLetterTemplates()
@@ -51,11 +64,22 @@ export default function LettersPage() {
 
   const loadClients = useCallback(async () => {
     setError(null);
+    setSearching(true);
     try {
       const page = await fetchClients({ search: search.trim() || undefined, size: 20 });
-      setClients(page.content ?? []);
+      const content = page.content ?? [];
+      const total = page.totalElements ?? content.length;
+      setClients(content);
+      setSearchResult({ total, shown: content.length });
+      // единственное совпадение выбираем сами — меньше кликов
+      if (total === 1 && content.length === 1) {
+        setClientId(String(content[0].id));
+      }
     } catch (err) {
+      setSearchResult(null);
       setError(errorMessage(err));
+    } finally {
+      setSearching(false);
     }
   }, [search]);
 
@@ -64,15 +88,20 @@ export default function LettersPage() {
     setEventId('');
     if (!clientId) {
       setEvents([]);
+      setEventsLoading(false);
       return undefined;
     }
     let cancelled = false;
+    setEventsLoading(true);
     fetchEvents(Number(clientId), { page: 0, size: 100 })
       .then((page) => {
         if (!cancelled) setEvents((page.content ?? []).filter((event) => event.type === CALL_TYPE));
       })
       .catch(() => {
         if (!cancelled) setEvents([]);
+      })
+      .finally(() => {
+        if (!cancelled) setEventsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -220,16 +249,37 @@ export default function LettersPage() {
               type="text"
               value={search}
               placeholder="код KCR или ИНН"
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setSearchResult(null);
+              }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') loadClients();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  loadClients();
+                }
               }}
             />
           </label>
-          <button type="button" className="btn" onClick={loadClients}>
-            Найти
+          <button type="button" className="btn" onClick={loadClients} disabled={searching}>
+            {searching ? 'Ищем…' : 'Найти'}
           </button>
         </div>
+        {searchResult && (
+          <p className="hint" role="status" style={{ marginTop: 0 }}>
+            {searchResult.total === 0
+              ? 'Совпадений не найдено'
+              : searchResult.total === 1
+                ? 'Найден 1 клиент — выбран автоматически'
+                : `Найдено ${searchResult.total} ${plural(searchResult.total, [
+                    'совпадение',
+                    'совпадения',
+                    'совпадений',
+                  ])}${
+                    searchResult.shown < searchResult.total ? ` (показаны первые ${searchResult.shown})` : ''
+                  }`}
+          </p>
+        )}
 
         <label className="field">
           <span>Клиент</span>
@@ -245,8 +295,12 @@ export default function LettersPage() {
 
         <label className="field">
           <span>Звонок (необязательно)</span>
-          <select value={eventId} onChange={(e) => setEventId(e.target.value)} disabled={!clientId}>
-            <option value="">— последний звонок клиента —</option>
+          <select
+            value={eventId}
+            onChange={(e) => setEventId(e.target.value)}
+            disabled={!clientId || eventsLoading}
+          >
+            <option value="">— последний звонок клиента (авто) —</option>
             {events.map((event) => (
               <option key={event.id} value={event.id}>
                 {formatDateTime(event.createdAt)} — {event.callResult ?? 'звонок'}
@@ -254,6 +308,20 @@ export default function LettersPage() {
             ))}
           </select>
         </label>
+        {clientId && (
+          <p className="hint" style={{ marginTop: 0 }}>
+            {eventsLoading && 'Загружаем звонки…'}
+            {!eventsLoading && events.length === 0 && (
+              <>
+                У клиента пока нет зафиксированных звонков — письмо можно сформировать и без звонка.
+                Звонок добавляется в <Link to={`/clients/${clientId}`}>карточке клиента</Link>.
+              </>
+            )}
+            {!eventsLoading &&
+              events.length > 0 &&
+              `Доступно звонков: ${events.length}. Если не выбрать, в письмо подставится последний звонок клиента.`}
+          </p>
+        )}
 
         <div className="import-controls">
           <button type="button" className="btn btn-primary" disabled={busy} onClick={generate}>
