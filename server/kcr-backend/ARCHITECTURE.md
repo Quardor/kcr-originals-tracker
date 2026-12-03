@@ -87,7 +87,7 @@ config    → security, ai                  (регистрация WebSocket-х
 | `User` (`users`) | `username`/`email` — в нижнем регистре, уникальны регистронезависимо (unique-индексы по `lower(...)`); самостоятельная регистрация всегда даёт `OPERATOR` |
 | `RefreshToken` (`refresh_tokens`) | в БД только SHA-256-хеш сырого UUID; `rotatedDate = null` — активный токен, значение — ротирован |
 | `Client` (`clients`) | код KCR — естественный уникальный ключ (канонический вид `^[A-Z]{3}\d{5}$`, верхний регистр); обязательны код KCR, ИНН, название организации; `null` = данных нет (для булевых `null` ≠ `false`); `stage` — этап работы, отдельно от состояния документов; `assignee = null` — не взят в работу; `createdAt` — база правила «новичок», по факту момент загрузки строки в БД (п. 40 §10 ARCHITECTURE-FULL.md) |
-| `DocumentTransferSnapshot` (`document_transfer_snapshots`) | только добавляются, никогда не перезаписываются; уникальности (клиент, период, дата) нет; доля непереданных в БД не хранится, считается при выдаче; `dynamicsCategory` и `previousNotTransferred` заполняются при импорте, списки пересчитывают категорию по текущей истории |
+| `DocumentTransferSnapshot` (`document_transfer_snapshots`) | только добавляются, никогда не перезаписываются; уникальности (клиент, период, дата) нет; доля непереданных в БД не хранится, считается при выдаче; `dynamicsCategory` и `previousNotTransferred` заполняются при импорте — история затронутого клиента сортируется по дате и пересчитывается целиком; списки пересчитывают категорию по текущей истории |
 | `CallListItem` (`call_list_items`) | единый список на обзвон: один для всех операторов, изменяет и пересоставляет только администратор |
 | `ClientEvent` (`client_events`) | единая история: любая мутация оставляет запись с автором и временем, выдача от новых к старым; поля звонка разрешены только `CALL`, результат звонка для `CALL` обязателен |
 | `Claim` (`claims`), `Sanction` (`sanctions`) | добавляет и меняет только администратор; `number` претензии иммутабелен; название санкции — свободный текст; каждая мутация дублируется событием `CLAIM`/`SANCTION` |
@@ -97,13 +97,16 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
 
 - `WorkStage`: `NOT_IN_WORK → IN_POOL → FIRST_CALL → WAITING_CLIENT_DEADLINE → RECHECK →
   SECOND_CALL → CLAIM_WORK → COMPLETED`. Порядок переходов не контролируется; тот же этап —
-  no-op без события; взятие клиента (`take`) этап не меняет. Права (`clients/StagePolicy`):
-  админ — любой этап, оператор — рабочие этапы (кроме `NOT_IN_WORK`/`IN_POOL`) своих клиентов.
+  no-op без события; взятие клиента (`take` — только `IN_POOL` без ответственного) автоматически
+  ставит `FIRST_CALL` и пишет события «Взят в работу» и `STAGE_CHANGED`. Права
+  (`clients/StagePolicy`): админ — любой этап, оператор — рабочие этапы
+  (кроме `NOT_IN_WORK`/`IN_POOL`) своих клиентов.
 - `DynamicsCategory`: `NO_DEBT`, `FIRST_OCCURRENCE`, `DECREASING`, `UNCHANGED_OR_GROWING`,
   `REAPPEARED`, `PERSISTENT`, `NEWCOMER_RISK`. Считает `snapshots/DynamicsService`
-  (`classifySnapshot`) при импорте (категория сохраняется в строку среза) и на лету в списках;
-  «предыдущий» — соседний срез по `(snapshotDate, id)` без разбивки по периодам (п. 42 §10
-  ARCHITECTURE-FULL.md); «новичок» — менее 6 месяцев между `clients.created_at` и датой среза.
+  при импорте (категория сохраняется в строку среза) и на лету в списках; «предыдущий» —
+  последний срез того же отчётного периода (точное правило — §4 ARCHITECTURE-FULL.md, 2026-12-03);
+  «новичок» — менее 6 месяцев между `clients.created_at` и датой среза, срез с датой раньше
+  `created_at` «новичком» не считается.
 - `ClientEventType`: `CALL`, `LETTER_SENT`, `COMMENT` — вручную через `POST /clients/{id}/events`
   (системный тип вручную отклоняется — `EVENT_TYPE_NOT_ALLOWED`); `STAGE_CHANGED`,
   `ASSIGNEE_CHANGED`, `IMPORT`, `CLAIM`, `SANCTION` — только сервисным слоем
@@ -142,9 +145,10 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
   `REQUIRES_NEW`, успех сбрасывает).
 - **Маршруты и ответы.** Публичны `/api/v1/auth/**` (кроме `/api/v1/auth/logout`) и служебный
   `/error`, всё остальное — только аутентифицированным; `register` публичен и всегда создаёт
-  `OPERATOR`. Права — `@PreAuthorize("hasRole('…')")`. 401 — всегда с телом `ErrorResponse`
-  (`RestAuthenticationEntryPoint`, причина только в debug-лог); 403 от `@PreAuthorize` — с пустым
-  телом, мимо единого контракта (§6).
+  `OPERATOR`. Права — `@PreAuthorize("hasRole('…')")`. 401 — всегда с телом `ErrorResponse` и
+  заголовком `WWW-Authenticate: Bearer` (`RestAuthenticationEntryPoint`, причина только в
+  debug-лог); 403 от `@PreAuthorize` и из filter chain — единый контракт `ACCESS_DENIED`
+  (`RestAccessDeniedHandler`, §6).
 - **Администратор.** Если в БД нет ни одного `ADMIN`, старт создаёт его из
   `ADMIN_USERNAME`/`ADMIN_PASSWORD` (`AdminBootstrap`: в prod без них — fail-fast).
 - **kcr-ml за бэкендом.** Домен `ai/` после проверки токена и прав добавляет внутренний
@@ -171,15 +175,19 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
 - Непредвиденное — catch-all `INTERNAL_ERROR` (500): причина только в логе, ответ нейтрален.
 
 Коды по статусам: 401 — `AUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS`, `INVALID_REFRESH_TOKEN`;
-403 — `STAGE_CHANGE_FORBIDDEN`; 404 — `CLIENT_NOT_FOUND`, `USER_NOT_FOUND`, `CLAIM_NOT_FOUND`,
-`SANCTION_NOT_FOUND`, `RESOURCE_NOT_FOUND`; 409 — `CLIENT_ALREADY_TAKEN`, `DATA_CONFLICT` и коды
-уникальности из пункта выше; 429 — `TOO_MANY_AUTH_ATTEMPTS`; 503 — `AI_SERVICE_UNAVAILABLE`;
-500 — `INTERNAL_ERROR`, `SHA256_UNAVAILABLE`; остальные — 400 (валидация `VALIDATION_FAILED`,
-разбор запроса, правила домена). Полный реестр с источниками — §6 ARCHITECTURE-FULL.md.
+403 — `STAGE_CHANGE_FORBIDDEN`, `ACCESS_DENIED`; 404 — `CLIENT_NOT_FOUND`, `USER_NOT_FOUND`,
+`CLAIM_NOT_FOUND`, `SANCTION_NOT_FOUND`, `RESOURCE_NOT_FOUND`; 405 — `METHOD_NOT_ALLOWED`;
+409 — `CLIENT_ALREADY_TAKEN`, `CLIENT_NOT_IN_POOL`, `DATA_CONFLICT` и коды уникальности из
+пункта выше; 415 — `UNSUPPORTED_MEDIA_TYPE`; 429 — `TOO_MANY_AUTH_ATTEMPTS`; 503 —
+`AI_SERVICE_UNAVAILABLE`; 500 — `INTERNAL_ERROR`, `SHA256_UNAVAILABLE`; остальные — 400
+(валидация `VALIDATION_FAILED`, разбор запроса, правила домена). Полный реестр с источниками —
+§6 ARCHITECTURE-FULL.md.
 
-Известные пробелы контракта (устранение — п. 43 §10 ARCHITECTURE-FULL.md): отказ
-`@PreAuthorize` — 403 с пустым телом; неподдерживаемый метод, неподдерживаемый `Content-Type` и
-multipart-запрос импорта без части `file` — 500 `INTERNAL_ERROR` вместо 405, 415 и 400.
+Прежние пробелы контракта (403 с пустым телом, 500 `INTERNAL_ERROR` вместо 405/415/400) закрыты
+2026-12-03: отказ `@PreAuthorize` и filter chain — 403 `ACCESS_DENIED`; неподдерживаемый метод —
+405 `METHOD_NOT_ALLOWED`; неподдерживаемый `Content-Type` и не-multipart-тело в multipart-эндпоинте
+(без `IOException` в цепочке причин) — 415 `UNSUPPORTED_MEDIA_TYPE`; multipart-запрос импорта без
+части `file` — 400 `IMPORT_FILE_REQUIRED`.
 
 ## 7. Конфигурация
 
@@ -206,7 +214,8 @@ multipart-запрос импорта без части `file` — 500 `INTERNAL
   `app.admin.username`/`app.admin.password`; антибрутфорс —
   `app.security.auth-rate-limit.capacity` (10) с `refill-duration` (1m) и
   `app.security.account-lockout.max-failed-attempts` (5) с `lock-duration` (15m); kcr-ml —
-  `app.ml.base-url`, `app.ml.internal-token`.
+  `app.ml.base-url`, `app.ml.internal-token`; бизнес-зона расчётов «сегодня» —
+  `app.business-zone` (env `BUSINESS_ZONE`, по умолчанию `Europe/Moscow`, 2026-12-03).
 - Схема БД — Flyway: миграции `V1`–`V13` в `src/main/resources/db/migration` применяются при
   старте до инициализации JPA (перечень — §7 ARCHITECTURE-FULL.md). Применённые файлы не
   редактируются — любое изменение схемы в новую `V<n>__*.sql`.
