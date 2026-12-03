@@ -66,6 +66,21 @@ public class AiProxyController {
         return forwardGet("/clients/" + clientId + "/brief", userDetails, request);
     }
 
+    @GetMapping("/letters/templates")
+    public ResponseEntity<byte[]> letterTemplates(@AuthenticationPrincipal CustomUserDetails userDetails,
+                                                  HttpServletRequest request)
+    {
+        return forwardGet("/letters/templates", userDetails, request);
+    }
+
+    @PostMapping("/letters/draft")
+    public ResponseEntity<byte[]> letterDraft(@AuthenticationPrincipal CustomUserDetails userDetails,
+                                              HttpServletRequest request,
+                                              @RequestBody(required = false) byte[] body)
+    {
+        return forwardPost("/letters/draft", userDetails, request, body);
+    }
+
     @PostMapping("/prioritize")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<byte[]> prioritize(@AuthenticationPrincipal CustomUserDetails userDetails,

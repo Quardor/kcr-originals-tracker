@@ -75,6 +75,10 @@ config    → security, ai                  (регистрация WebSocket-х
   `imports` пишет в историю напрямую через `ClientEventRepository` (события пакетом, `saveAll`),
   а не через `ClientEventService.record`.
 
+- `clients/letters/` — UC-6: отправка письма клиенту после подтверждения (SMTP; на стенде —
+  Mailpit). Использует только `clients`, `clients.events` и `security`, межпакетных зависимостей
+  не добавляет; настройки — `spring.mail.*` и `app.mail.*` (§7).
+
 ## 4. Доменная модель
 
 Таблицы полей и ограничений — §4 ARCHITECTURE-FULL.md; все таблицы созданы миграциями `V1`–`V13`.
@@ -221,6 +225,10 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
   редактируются — любое изменение схемы в новую `V<n>__*.sql`.
 - Задача Gradle `test` без переменной окружения подставляет заглушку `ML_INTERNAL_TOKEN` —
   `./gradlew build` не требует локального секрета.
+- Почта (2026-12-03): `spring.mail.host`/`spring.mail.port` (env `MAIL_HOST`/`MAIL_PORT`, на
+  стенде — `mailpit:1025`) и `app.mail.mode` (`smtp`/`log`)/`from`/`override-to` (env `MAIL_MODE`,
+  `MAIL_FROM`, `MAIL_OVERRIDE_TO`). Заданный `MAIL_OVERRIDE_TO` включает режим `stub`: конверт
+  уходит на этот адрес, настоящий получатель — в заголовке `X-Original-To`.
 
 ## 8. Сборка и запуск
 

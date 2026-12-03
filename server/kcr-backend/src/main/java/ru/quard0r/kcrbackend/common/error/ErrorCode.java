@@ -43,6 +43,9 @@ public enum ErrorCode {
     DATA_CONFLICT(HttpStatus.CONFLICT, "Data integrity violation"),
 
     AI_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI service is unavailable"),
+    LETTER_CONFIRMATION_REQUIRED(HttpStatus.BAD_REQUEST, "Letter sending requires explicit confirmation"),
+    LETTER_RECIPIENT_MISSING(HttpStatus.BAD_REQUEST, "Client contact email is missing"),
+    LETTER_SEND_FAILED(HttpStatus.BAD_GATEWAY, "Letter could not be sent"),
     SHA256_UNAVAILABLE(HttpStatus.INTERNAL_SERVER_ERROR, "SHA-256 digest is not available in the JRE"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error");
 

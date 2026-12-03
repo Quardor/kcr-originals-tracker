@@ -12,6 +12,16 @@ export function fetchBrief(clientId) {
   return apiFetch(`${AI_PATH}/clients/${clientId}/brief`);
 }
 
+/** UC-6: каталог согласованных шаблонов писем с перечнем переменных. */
+export function fetchLetterTemplates() {
+  return apiFetch(`${AI_PATH}/letters/templates`);
+}
+
+/** UC-6: черновик письма из подтверждённых данных клиента, среза, звонка и претензии. */
+export function createLetterDraft(payload) {
+  return apiFetch(`${AI_PATH}/letters/draft`, { method: 'POST', body: payload });
+}
+
 /** UC-3: приоритетная выборка (админ): {prompt, limit} → критерии + список с баллами. */
 export function prioritize(payload) {
   return apiFetch(`${AI_PATH}/prioritize`, { method: 'POST', body: payload });

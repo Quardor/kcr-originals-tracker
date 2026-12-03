@@ -211,3 +211,40 @@ class ExportRequest(ApiModel):
     kind: ExportKind
     title: str | None = Field(default=None, max_length=200)
     table: TablePayload | None = None
+
+
+# --------------------------------------------------------------------------------------
+# UC-6: letters
+# --------------------------------------------------------------------------------------
+
+
+class TemplateVariableOut(ApiModel):
+    key: str
+    label: str
+    source: str
+
+
+class TemplateOut(ApiModel):
+    id: str
+    name: str
+    description: str
+    variables: list[TemplateVariableOut] = Field(default_factory=list)
+
+
+class TemplatesOut(ApiModel):
+    templates: list[TemplateOut] = Field(default_factory=list)
+
+
+class DraftRequest(ApiModel):
+    client_id: int = Field(gt=0)
+    template_id: str = Field(min_length=1, max_length=64)
+    event_id: int | None = Field(default=None, gt=0)
+
+
+class DraftOut(ApiModel):
+    client_id: int
+    template_id: str
+    event_id: int | None = None
+    subject: str
+    body: str
+    missing: list[str] = Field(default_factory=list)

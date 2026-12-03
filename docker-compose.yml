@@ -4,6 +4,7 @@
 #   ml       — kcr-ml, ИИ-помощник (порт наружу не публикуется: доступен только app)
 #   frontend — kcr-frontend, nginx: статика SPA + обратный прокси
 #              (/api/v1 → app: бэкенд сам проксирует ИИ-запросы в ml) — один origin, без CORS
+#   mailpit  — SMTP-заглушка для писем (веб-интерфейс :8025)
 #   ollama   — (профиль local) локальный Qwen для прод-режима LLM
 #   edge     — frontend ↔ app
 #   core    — app ↔ db, ml, ollama (nginx до ml и БД не достаёт)
@@ -37,6 +38,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     environment:
       SPRING_PROFILES_ACTIVE: prod
       DB_URL: jdbc:postgresql://db:5432/kcr
@@ -54,6 +57,13 @@ services:
       # что AUTH_INTERNAL_TOKEN у ml)
       ML_BASE_URL: ${ML_BASE_URL:-http://ml:8000}
       ML_INTERNAL_TOKEN: ${ML_INTERNAL_TOKEN}
+      # Почта: на локальном стенде — Mailpit (SMTP-заглушка), письма перехватываются
+      # на MAIL_OVERRIDE_TO; пустое значение отправляет реальному получателю.
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_MODE: ${MAIL_MODE:-smtp}
+      MAIL_FROM: ${MAIL_FROM:-noreply@kcr.local}
+      MAIL_OVERRIDE_TO: ${MAIL_OVERRIDE_TO:-inbox@kcr.local}
       # Параметры JVM для контейнера (например -Xmx512m); пусто — размер кучи JVM выбирает сама
       JAVA_OPTS: ${JAVA_OPTS:-}
     ports:
@@ -88,6 +98,15 @@ services:
       - "127.0.0.1:5173:80"
     networks:
       - edge
+
+  # Mailpit: SMTP-заглушка для проверки писем (веб-интерфейс http://localhost:8025).
+  # Письма принимаются по SMTP из app и никуда не уходят.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - core
 
   # Локальный Qwen: docker compose --profile local up -d ollama,
   # затем в .env: LLM_PROVIDER=local, LLM_BASE_URL=http://ollama:11434/v1

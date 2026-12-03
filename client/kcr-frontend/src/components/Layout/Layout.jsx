@@ -30,6 +30,7 @@ export default function Layout() {
             <NavLink to="/today">Сегодня</NavLink>
             {isAdmin && <NavLink to="/import">Импорт</NavLink>}
             <NavLink to="/call-list">Подбор клиентов</NavLink>
+            <NavLink to="/letters">Письма</NavLink>
             <NavLink to="/ai/analytics">Аналитика</NavLink>
             <NavLink to="/ai" end>Помощник</NavLink>
             {isAdmin && <NavLink to="/ai/prioritize">Приоритизация</NavLink>}
