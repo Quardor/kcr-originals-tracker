@@ -195,11 +195,11 @@ public class WorklistService
         }
         if (request.search() != null && !request.search().isBlank())
         {
-            String pattern = "%" + request.search().trim().toLowerCase(Locale.ROOT) + "%";
+            String pattern = likePattern(request.search());
             spec = spec.and((root, query, cb) -> cb.or(
-                    cb.like(cb.lower(root.get("kcrCode")), pattern),
-                    cb.like(cb.lower(root.get("inn")), pattern),
-                    cb.like(cb.lower(root.get("organizationName")), pattern)
+                    cb.like(cb.lower(root.get("kcrCode")), pattern, '\\'),
+                    cb.like(cb.lower(root.get("inn")), pattern, '\\'),
+                    cb.like(cb.lower(root.get("organizationName")), pattern, '\\')
             ));
         }
         if (request.clientIds() != null && !request.clientIds().isEmpty())
@@ -208,6 +208,15 @@ public class WorklistService
         }
 
         return clientRepository.findAll(spec);
+    }
+
+    private static String likePattern(String search)
+    {
+        String escaped = search.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     private Map<Long, List<DocumentTransferSnapshot>> loadSnapshotsByClientId(Collection<Long> clientIds)

@@ -1,5 +1,6 @@
 package ru.quard0r.kcrbackend.clients;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
@@ -50,7 +51,7 @@ public class WorklistController
     @PostMapping("/preview")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<CallListClientResponse>> previewCallList(
-            @RequestBody WorklistFilterRequest request)
+            @Valid @RequestBody WorklistFilterRequest request)
     {
         return ResponseEntity.ok(worklistService.previewCallList(request));
     }
@@ -58,7 +59,7 @@ public class WorklistController
     @PostMapping("/generate")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CallListSummaryResponse> generateCallList(
-            @RequestBody WorklistFilterRequest request,
+            @Valid @RequestBody WorklistFilterRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails)
     {
         return ResponseEntity.ok(worklistService.generateCallList(request, userDetails.user()));

@@ -85,23 +85,65 @@ class ClaimServiceTest {
         when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
 
         claimService.update(5L, new ClaimUpdateRequest(
-                null, LocalDate.of(2026, 11, 5), ClaimStatus.RECEIVED, null), admin);
+                null, LocalDate.of(2026, 11, 5), ClaimStatus.SENT, null), admin);
 
-        assertEquals(ClaimStatus.RECEIVED, claim.getStatus());
+        assertEquals(ClaimStatus.SENT, claim.getStatus());
         assertEquals(LocalDate.of(2026, 11, 5), claim.getReceivedByClientAt());
         verify(eventService).record(claim.getClient(), admin, ClientEventType.CLAIM,
-                "Претензия №ПР-1: статус NEW → RECEIVED, получена клиентом 2026-11-05");
+                "Претензия №ПР-1: статус NEW → SENT, получена клиентом 2026-11-05");
     }
 
     @Test
-    void updateWithoutChangesRecordsNoEvent() {
+    void updateCommentRecordsEvent()
+    {
         Claim claim = claim();
         when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
 
         claimService.update(5L, new ClaimUpdateRequest(null, null, null, "комментарий"), admin);
 
         assertEquals("комментарий", claim.getComment());
+        verify(eventService).record(claim.getClient(), admin, ClientEventType.CLAIM,
+                "Претензия №ПР-1: комментарий изменён");
+    }
+
+    @Test
+    void updateWithoutChangesRecordsNoEvent()
+    {
+        Claim claim = claim();
+        when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
+
+        claimService.update(5L, new ClaimUpdateRequest(null, null, null, null), admin);
+
         verify(eventService, never()).record(any(), any(), any(), any());
+    }
+
+    @Test
+    void updateRejectsStatusTransitionOutsideChain()
+    {
+        Claim claim = claim();
+        when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
+
+        DomainException exception = assertThrows(DomainException.class, () -> claimService.update(5L,
+                new ClaimUpdateRequest(null, null, ClaimStatus.RECEIVED, null), admin));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, exception.getErrorCode());
+        assertEquals(ClaimStatus.NEW, claim.getStatus());
+        verify(eventService, never()).record(any(), any(), any(), any());
+    }
+
+    @Test
+    void updateRejectsTerminalStatusTransition()
+    {
+        Claim claim = Claim.builder()
+                .id(5L).client(client()).number("ПР-1")
+                .claimDate(LocalDate.of(2026, 11, 1)).status(ClaimStatus.CANCELLED).build();
+        when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
+
+        DomainException exception = assertThrows(DomainException.class, () -> claimService.update(5L,
+                new ClaimUpdateRequest(null, null, ClaimStatus.NEW, null), admin));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, exception.getErrorCode());
+        assertEquals(ClaimStatus.CANCELLED, claim.getStatus());
     }
 
     @Test
@@ -143,6 +185,35 @@ class ClaimServiceTest {
         assertEquals(SanctionStatus.APPLIED, sanction.getStatus());
         verify(eventService).record(sanction.getClaim().getClient(), admin, ClientEventType.SANCTION,
                 "Санкция «приостановка» по претензии №ПР-1: статус PLANNED → APPLIED");
+    }
+
+    @Test
+    void updateSanctionRecordsRenameWithOldAndNewName()
+    {
+        Sanction sanction = Sanction.builder()
+                .id(9L).claim(claim()).name("приостановка").status(SanctionStatus.PLANNED).build();
+        when(sanctionRepository.findById(9L)).thenReturn(Optional.of(sanction));
+        when(sanctionRepository.findByClaimIdInOrderByIdAsc(List.of(5L))).thenReturn(List.of(sanction));
+
+        claimService.updateSanction(9L, new SanctionUpdateRequest("приостановка счёта", null), admin);
+
+        assertEquals("приостановка счёта", sanction.getName());
+        verify(eventService).record(sanction.getClaim().getClient(), admin, ClientEventType.SANCTION,
+                "Санкция «приостановка счёта» по претензии №ПР-1: название «приостановка» → «приостановка счёта»");
+    }
+
+    @Test
+    void updateSanctionRejectsStatusTransitionOutsideChain()
+    {
+        Sanction sanction = Sanction.builder()
+                .id(9L).claim(claim()).name("приостановка").status(SanctionStatus.APPLIED).build();
+        when(sanctionRepository.findById(9L)).thenReturn(Optional.of(sanction));
+
+        DomainException exception = assertThrows(DomainException.class, () -> claimService.updateSanction(
+                9L, new SanctionUpdateRequest(null, SanctionStatus.PLANNED), admin));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, exception.getErrorCode());
+        assertEquals(SanctionStatus.APPLIED, sanction.getStatus());
     }
 
     @Test

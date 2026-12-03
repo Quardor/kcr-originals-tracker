@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.quard0r.kcrbackend.clients.model.Client;
+import ru.quard0r.kcrbackend.clients.model.WorkStage;
 
 import java.util.Collection;
 import java.util.List;
@@ -20,6 +21,9 @@ public interface ClientRepository extends JpaRepository<Client, Long>, JpaSpecif
     List<Client> findByKcrCodeIn(Collection<String> kcrCodes);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE Client c SET c.assignee.id = :userId WHERE c.id = :clientId AND c.assignee IS NULL")
-    int assignAssigneeIfFree(@Param("clientId") Long clientId, @Param("userId") Long userId);
+    @Query("UPDATE Client c SET c.assignee.id = :userId, c.stage = :targetStage"
+            + " WHERE c.id = :clientId AND c.assignee IS NULL"
+            + " AND c.stage = ru.quard0r.kcrbackend.clients.model.WorkStage.IN_POOL")
+    int takeIfFreeInPool(@Param("clientId") Long clientId, @Param("userId") Long userId,
+            @Param("targetStage") WorkStage targetStage);
 }

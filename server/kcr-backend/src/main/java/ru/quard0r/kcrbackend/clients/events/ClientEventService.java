@@ -3,6 +3,7 @@ package ru.quard0r.kcrbackend.clients.events;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.quard0r.kcrbackend.clients.StagePolicy;
@@ -14,6 +15,7 @@ import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
 import ru.quard0r.kcrbackend.common.PageResponse;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
+import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 
 @Service
@@ -34,6 +36,7 @@ public class ClientEventService {
     @Transactional
     public EventResponse create(Long clientId, EventCreateRequest request, User author) {
         Client client = getClient(clientId);
+        assertAuthorMayCreateEvent(client, author);
         if (!request.type().isManuallyCreatable()) {
             throw new DomainException(ErrorCode.EVENT_TYPE_NOT_ALLOWED);
         }
@@ -76,6 +79,18 @@ public class ClientEventService {
                 .type(type)
                 .comment(comment)
                 .build());
+    }
+
+    private void assertAuthorMayCreateEvent(Client client, User author)
+    {
+        if (author.getRole() == Role.ADMIN)
+        {
+            return;
+        }
+        if (client.getAssignee() == null || author.getId() != client.getAssignee().getId())
+        {
+            throw new AccessDeniedException("Client events are allowed only for the assigned operator");
+        }
     }
 
     private void applyStageFromCall(Client client, WorkStage target, User author) {
