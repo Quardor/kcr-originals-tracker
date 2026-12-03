@@ -1,5 +1,6 @@
 package ru.quard0r.kcrbackend.imports;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
@@ -11,12 +12,16 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.quard0r.kcrbackend.common.PageLimits;
 import ru.quard0r.kcrbackend.common.PageResponse;
+import ru.quard0r.kcrbackend.imports.dto.ImportClientRowRequest;
 import ru.quard0r.kcrbackend.imports.dto.ImportRowResponse;
+import ru.quard0r.kcrbackend.imports.dto.ImportSnapshotRowRequest;
 import ru.quard0r.kcrbackend.imports.dto.ImportSessionDetailResponse;
 import ru.quard0r.kcrbackend.imports.dto.ImportSessionResponse;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
@@ -68,6 +73,22 @@ public class ImportSessionController
             int size)
     {
         return ResponseEntity.ok(importSessionService.rows(id, action, page, size));
+    }
+
+    @PutMapping("/{id}/rows/{rowId}/client")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ImportRowResponse> updateClientRow(@PathVariable Long id, @PathVariable Long rowId,
+            @Valid @RequestBody ImportClientRowRequest request)
+    {
+        return ResponseEntity.ok(importSessionService.updateClientRow(id, rowId, request));
+    }
+
+    @PutMapping("/{id}/rows/{rowId}/snapshot")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ImportRowResponse> updateSnapshotRow(@PathVariable Long id, @PathVariable Long rowId,
+            @Valid @RequestBody ImportSnapshotRowRequest request)
+    {
+        return ResponseEntity.ok(importSessionService.updateSnapshotRow(id, rowId, request));
     }
 
     @PostMapping("/{id}/apply")

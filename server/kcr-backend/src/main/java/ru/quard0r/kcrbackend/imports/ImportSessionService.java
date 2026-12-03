@@ -11,9 +11,11 @@ import ru.quard0r.kcrbackend.common.PageResponse;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
+import ru.quard0r.kcrbackend.imports.dto.ImportClientRowRequest;
 import ru.quard0r.kcrbackend.imports.dto.ImportRowResponse;
 import ru.quard0r.kcrbackend.imports.dto.ImportSessionDetailResponse;
 import ru.quard0r.kcrbackend.imports.dto.ImportSessionResponse;
+import ru.quard0r.kcrbackend.imports.dto.ImportSnapshotRowRequest;
 import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
 import ru.quard0r.kcrbackend.imports.model.ImportRow;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
@@ -33,11 +35,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class ImportSessionService
 {
+
+    private static final Set<ImportRowAction> EDITABLE_ACTIONS =
+            Set.of(ImportRowAction.ISSUE, ImportRowAction.SKIPPED, ImportRowAction.UNMATCHED);
 
     private static final String DEFAULT_FILE_NAME = "import.xlsx";
     private static final int MAX_FILE_NAME_LENGTH = 255;
@@ -158,6 +164,36 @@ public class ImportSessionService
         importRowService.updateCounters(session, rows);
         session.setPreviewedAt(Instant.now());
         return detail(session, false);
+    }
+
+    @Transactional
+    public ImportRowResponse updateClientRow(Long sessionId, Long rowId, ImportClientRowRequest request)
+    {
+        ImportSession session = editableSession(sessionId, ImportType.CLIENTS);
+        ImportRow row = editableRow(sessionId, rowId);
+        ClientUpsertCommand command = toClientCommand(request);
+        assertCodeIsUnusedInSession(sessionId, rowId, command.kcrCode());
+        ClientUpsertService.ClientRowPlan entry = clientUpsertService.plan(List.of(command)).rows().get(0);
+        importRowService.rewriteRow(row, entry, command);
+        return saveEditedRow(session, row);
+    }
+
+    @Transactional
+    public ImportRowResponse updateSnapshotRow(Long sessionId, Long rowId, ImportSnapshotRowRequest request)
+    {
+        ImportSession session = editableSession(sessionId, ImportType.SNAPSHOTS);
+        ImportRow row = editableRow(sessionId, rowId);
+        if (request.totalDocuments() != null && request.notTransferredDocuments() > request.totalDocuments())
+        {
+            throw new DomainException(ErrorCode.IMPORT_ROW_COUNTS_INVALID);
+        }
+        SnapshotCreateCommand command = new SnapshotCreateCommand(request.kcrCode(),
+                session.getReportingPeriod(), session.getSnapshotDate(),
+                request.totalDocuments(), request.notTransferredDocuments());
+        assertCodeIsUnusedInSession(sessionId, rowId, command.kcrCode());
+        SnapshotImportService.SnapshotRowPlan entry = snapshotImportService.plan(List.of(command)).rows().get(0);
+        importRowService.rewriteRow(row, entry, command);
+        return saveEditedRow(session, row);
     }
 
     @Transactional
@@ -314,6 +350,65 @@ public class ImportSessionService
             end--;
         }
         return value.substring(0, end);
+    }
+
+    private ImportSession editableSession(Long sessionId, ImportType importType)
+    {
+        ImportSession session = lockedSession(sessionId);
+        if (session.getImportType() != importType)
+        {
+            throw new DomainException(ErrorCode.IMPORT_ROW_NOT_EDITABLE);
+        }
+        return session;
+    }
+
+    private ImportRow editableRow(Long sessionId, Long rowId)
+    {
+        ImportRow row = importRowRepository.findBySessionIdAndId(sessionId, rowId)
+                .orElseThrow(() -> new DomainException(ErrorCode.IMPORT_ROW_NOT_FOUND));
+        if (!EDITABLE_ACTIONS.contains(row.getAction()))
+        {
+            throw new DomainException(ErrorCode.IMPORT_ROW_NOT_EDITABLE);
+        }
+        return row;
+    }
+
+    private void assertCodeIsUnusedInSession(Long sessionId, Long rowId, String kcrCode)
+    {
+        if (importRowRepository.existsBySessionIdAndKcrCodeAndIdNot(sessionId, kcrCode, rowId))
+        {
+            throw new DomainException(ErrorCode.IMPORT_ROW_KCR_CODE_DUPLICATE);
+        }
+    }
+
+    private ClientUpsertCommand toClientCommand(ImportClientRowRequest request)
+    {
+        return ClientUpsertCommand.builder()
+                .kcrCode(request.kcrCode())
+                .inn(request.inn())
+                .kpp(request.kpp())
+                .organizationName(request.organizationName())
+                .internalId(request.internalId())
+                .clientType(request.clientType())
+                .kcrActive(request.kcrActive())
+                .kcrBlocked(request.kcrBlocked())
+                .tariff(request.tariff())
+                .ekbTravelTime(request.ekbTravelTime())
+                .manager(request.manager())
+                .flags(request.flags())
+                .contactPerson(request.contactPerson())
+                .contactPhone(request.contactPhone())
+                .contactEmail(request.contactEmail())
+                .workStartDate(request.workStartDate())
+                .build();
+    }
+
+    private ImportRowResponse saveEditedRow(ImportSession session, ImportRow row)
+    {
+        importRowService.saveRows(List.of(row));
+        List<ImportRow> rows = importRowRepository.findBySessionIdOrderByRowNoAsc(session.getId());
+        importRowService.updateCounters(session, rows);
+        return importRowService.toResponses(List.of(row), session.getImportType()).get(0);
     }
 
     record ImportSessionFileDownload(String fileName, byte[] content) {

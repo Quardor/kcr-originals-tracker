@@ -183,6 +183,33 @@ public class ImportRowService
         }
     }
 
+    public void rewriteRow(ImportRow row, ClientUpsertService.ClientRowPlan entry, ClientUpsertCommand command)
+    {
+        row.setAction(entry.action());
+        row.setTargetClientId(targetId(entry.target()));
+        row.setMessage(entry.action() == ImportRowAction.SKIPPED ? entry.message() : null);
+        row.setKcrCode(command.kcrCode());
+        row.setResolvedTotal(null);
+        row.setSheet(null);
+        row.setExcelRow(null);
+        row.setExcelColumn(null);
+        row.setPayload(writePayload(command));
+    }
+
+    public void rewriteRow(ImportRow row, SnapshotImportService.SnapshotRowPlan entry,
+                           SnapshotCreateCommand command)
+    {
+        row.setAction(entry.action());
+        row.setTargetClientId(targetId(entry.target()));
+        row.setResolvedTotal(entry.resolvedTotal());
+        row.setMessage(null);
+        row.setKcrCode(command.kcrCode());
+        row.setSheet(null);
+        row.setExcelRow(null);
+        row.setExcelColumn(null);
+        row.setPayload(writePayload(command));
+    }
+
     public void updateCounters(ImportSession session, List<ImportRow> rows)
     {
         int createCount = 0;

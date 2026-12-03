@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
+import ru.quard0r.kcrbackend.imports.dto.ImportRowResponse;
 import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
 import ru.quard0r.kcrbackend.imports.model.ImportRow;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
@@ -227,6 +228,121 @@ class ImportRowServiceTest
         assertEquals("Header row not found", rows.get(3).getMessage());
         rowService.saveRows(rows);
         verify(rowRepository).saveAll(rows);
+    }
+
+    @Test
+    void rewriteRowReclassifiesClientRowAndClearsParseIssueAddress()
+    {
+        ClientUpsertCommand command = command("AAA11111");
+        ImportRow issueRow = ImportRow.builder()
+                .session(session())
+                .rowNo(2)
+                .action(ImportRowAction.ISSUE)
+                .sheet("Лист1")
+                .excelRow(5)
+                .excelColumn("Код КЦР")
+                .message("Value 'bad12345' does not look like a KCR code")
+                .build();
+
+        rowService.rewriteRow(issueRow,
+                new ClientUpsertService.ClientRowPlan(command, ImportRowAction.CREATE, null, null), command);
+
+        assertEquals(ImportRowAction.CREATE, issueRow.getAction());
+        assertEquals("AAA11111", issueRow.getKcrCode());
+        assertNull(issueRow.getTargetClientId());
+        assertNull(issueRow.getMessage());
+        assertNull(issueRow.getResolvedTotal());
+        assertNull(issueRow.getSheet());
+        assertNull(issueRow.getExcelRow());
+        assertNull(issueRow.getExcelColumn());
+        assertEquals(List.of(command), rowService.readClientCommands(List.of(issueRow)));
+
+        rowService.rewriteRow(issueRow,
+                new ClientUpsertService.ClientRowPlan(command, ImportRowAction.SKIPPED, null, "missing card"),
+                command);
+
+        assertEquals(ImportRowAction.SKIPPED, issueRow.getAction());
+        assertEquals("missing card", issueRow.getMessage());
+    }
+
+    @Test
+    void rewriteRowReclassifiesSnapshotRowAndClearsParseIssueAddress()
+    {
+        SnapshotCreateCommand command = snapshotCommand();
+        ImportRow issueRow = ImportRow.builder()
+                .session(session())
+                .rowNo(3)
+                .action(ImportRowAction.ISSUE)
+                .sheet("Лист1")
+                .excelRow(7)
+                .excelColumn("Всего не отправлено документов")
+                .message("Value 'много' is not a whole number")
+                .resolvedTotal(99)
+                .build();
+
+        rowService.rewriteRow(issueRow,
+                new SnapshotImportService.SnapshotRowPlan(command, ImportRowAction.CREATE, client(5L), 7), command);
+
+        assertEquals(ImportRowAction.CREATE, issueRow.getAction());
+        assertEquals("AAA11111", issueRow.getKcrCode());
+        assertEquals(5L, issueRow.getTargetClientId().longValue());
+        assertEquals(7, issueRow.getResolvedTotal());
+        assertNull(issueRow.getMessage());
+        assertNull(issueRow.getSheet());
+        assertNull(issueRow.getExcelRow());
+        assertNull(issueRow.getExcelColumn());
+        assertEquals(List.of(command), rowService.readSnapshotCommands(List.of(issueRow)));
+    }
+
+    @Test
+    void toResponsesExposeRowIdAndStoredCommands()
+    {
+        ClientUpsertCommand clientCommand = command("AAA11111");
+        SnapshotCreateCommand snapshotCommand = snapshotCommand();
+        ImportRow clientRow = ImportRow.builder()
+                .id(11L)
+                .session(session())
+                .rowNo(1)
+                .action(ImportRowAction.CREATE)
+                .build();
+        rowService.rewriteRow(clientRow,
+                new ClientUpsertService.ClientRowPlan(clientCommand, ImportRowAction.CREATE, null, null),
+                clientCommand);
+        ImportRow snapshotRow = ImportRow.builder()
+                .id(12L)
+                .session(session())
+                .rowNo(2)
+                .action(ImportRowAction.UNMATCHED)
+                .build();
+        rowService.rewriteRow(snapshotRow,
+                new SnapshotImportService.SnapshotRowPlan(snapshotCommand, ImportRowAction.UNMATCHED, null, null),
+                snapshotCommand);
+        ImportRow issueRow = ImportRow.builder()
+                .id(13L)
+                .session(session())
+                .rowNo(3)
+                .action(ImportRowAction.ISSUE)
+                .sheet("Лист1")
+                .message("KCR code is missing")
+                .build();
+
+        List<ImportRowResponse> clientResponses =
+                rowService.toResponses(List.of(clientRow, issueRow), ImportType.CLIENTS);
+        List<ImportRowResponse> snapshotResponses =
+                rowService.toResponses(List.of(snapshotRow, issueRow), ImportType.SNAPSHOTS);
+
+        assertEquals(11L, clientResponses.get(0).id().longValue());
+        assertEquals(clientCommand, clientResponses.get(0).clientCommand());
+        assertNull(clientResponses.get(0).snapshotCommand());
+        assertEquals(13L, clientResponses.get(1).id().longValue());
+        assertNull(clientResponses.get(1).clientCommand());
+        assertNull(clientResponses.get(1).snapshotCommand());
+        assertEquals(12L, snapshotResponses.get(0).id().longValue());
+        assertEquals(snapshotCommand, snapshotResponses.get(0).snapshotCommand());
+        assertNull(snapshotResponses.get(0).clientCommand());
+        assertEquals(13L, snapshotResponses.get(1).id().longValue());
+        assertNull(snapshotResponses.get(1).clientCommand());
+        assertNull(snapshotResponses.get(1).snapshotCommand());
     }
 
     private List<ImportRow> clientRows(ClientUpsertCommand command, ImportRowAction action,

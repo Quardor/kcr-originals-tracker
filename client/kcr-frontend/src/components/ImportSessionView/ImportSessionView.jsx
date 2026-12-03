@@ -6,6 +6,7 @@ import {
   fetchImportSession,
   fetchImportSessionRows,
   refreshImportSession,
+  updateImportSessionRow,
 } from '../../api/imports';
 import { errorMessage } from '../../api/errors';
 import { formatDay, formatFileSize } from '../../utils/format';
@@ -13,6 +14,7 @@ import { formatDateTime, importSessionStatusLabel, importTypeLabel } from '../..
 import Pagination from '../Pagination/Pagination';
 import { ErrorBox, Spinner, Tabs } from '../ui';
 import CodesList from './CodesList';
+import ImportRowEditForm from './ImportRowEditForm';
 import './ImportSessionView.css';
 
 const ACTION_LABELS = {
@@ -26,6 +28,9 @@ const ACTION_LABELS = {
 
 // Бейджи кодов — первая страница строк по действию, дальше «показать все N».
 const CODES_PAGE_SIZE = 20;
+
+// Править можно только проблемные строки — и только пока загрузка не подтверждена.
+const EDITABLE_ACTIONS = ['ISSUE', 'SKIPPED', 'UNMATCHED'];
 
 /** Проблема строки; у ISSUE к сообщению добавляется адрес: «Лист, строка N, колонка X». */
 function problemText(row) {
@@ -76,9 +81,13 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
   // Коды для бейджей: { CREATE: [...], UPDATE: [...] } или { UNMATCHED: [...] }.
   const [codePages, setCodePages] = useState({});
 
+  const [editingRowId, setEditingRowId] = useState(null);
+  const [rowNotice, setRowNotice] = useState(null);
+
   const session = detail?.session ?? null;
   const isClients = session?.importType === 'CLIENTS';
   const applied = session?.status === 'APPLIED';
+  const canEdit = session?.status === 'PREVIEWED';
 
   // Карточка без initialDetail: один запрос при монтировании (или пока detail не появился).
   useEffect(() => {
@@ -163,6 +172,7 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
   const runAction = async (kind) => {
     setError(null);
     setStaleNotice(null);
+    setRowNotice(null);
     setBusy(kind);
     try {
       if (kind === 'apply') {
@@ -195,6 +205,22 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
       }
     } finally {
       setBusy(null);
+    }
+  };
+
+  const saveRow = (values) => updateImportSessionRow(sessionId, editingRowId, session.importType, values);
+
+  // После правки перечитываем карточку: от неё зависят счётчики и список строк.
+  const rowSaved = async (updated) => {
+    setEditingRowId(null);
+    const reason = updated.message ? ` — ${updated.message}` : '';
+    setRowNotice(`Строка №${updated.rowNo}: ${ACTION_LABELS[updated.action] ?? updated.action}${reason}`);
+    try {
+      const nextDetail = await fetchImportSession(sessionId);
+      setDetail(nextDetail);
+      onChange?.(nextDetail);
+    } catch (err) {
+      setError(errorMessage(err));
     }
   };
 
@@ -359,6 +385,11 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
               <div className="import-session-rows">
                 <Tabs items={rowTabs} active={action} onChange={switchAction} label="Фильтр строк" />
                 <ErrorBox message={rowsError} />
+                {rowNotice && (
+                  <p className="import-row-notice" role="status">
+                    {rowNotice}
+                  </p>
+                )}
                 {rowsLoading && !rows && <Spinner />}
                 {rows && rows.content.length > 0 && (
                   <div className="table-wrap">
@@ -378,6 +409,7 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
                             </>
                           )}
                           <th>Проблема</th>
+                          {canEdit && <th>Правка</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -402,7 +434,35 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
                                 </>
                               )}
                               <td>{problemText(row) || '—'}</td>
+                              {canEdit && (
+                                <td>
+                                  {EDITABLE_ACTIONS.includes(row.action) && (
+                                    <button
+                                      type="button"
+                                      className="btn"
+                                      disabled={busy !== null || editingRowId !== null}
+                                      onClick={() => setEditingRowId(row.id)}
+                                    >
+                                      Изменить
+                                    </button>
+                                  )}
+                                </td>
+                              )}
                             </tr>
+                            {editingRowId === row.id && (
+                              <tr className="import-row-edit-row">
+                                <td className="import-row-edit-cell" colSpan={isClients ? 6 : 7}>
+                                  <ImportRowEditForm
+                                    type={session.importType}
+                                    row={row}
+                                    problem={problemText(row)}
+                                    onSave={saveRow}
+                                    onSaved={rowSaved}
+                                    onCancel={() => setEditingRowId(null)}
+                                  />
+                                </td>
+                              </tr>
+                            )}
                           </Fragment>
                         ))}
                       </tbody>

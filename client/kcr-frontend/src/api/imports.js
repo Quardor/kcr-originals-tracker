@@ -68,6 +68,18 @@ export function fetchImportSessionRows(id, { action, page, size } = {}) {
   return apiFetch(`/import/sessions/${id}/rows${buildQuery({ action, page, size })}`);
 }
 
+/**
+ * Правка проблемной строки загрузки (ISSUE/SKIPPED/UNMATCHED, только PREVIEWED):
+ * заменяет команду строки и возвращает строку с новой классификацией.
+ */
+export function updateImportSessionRow(id, rowId, type, values) {
+  const kind = type === 'SNAPSHOTS' ? 'snapshot' : 'client';
+  return apiFetch(`/import/sessions/${id}/rows/${rowId}/${kind}`, {
+    method: 'PUT',
+    body: values,
+  });
+}
+
 /** Подтверждение загрузки: применяет сохранённые строки, возвращает применённую сессию. */
 export function applyImportSession(id) {
   return apiFetch(`/import/sessions/${id}/apply`, { method: 'POST' });

@@ -11,6 +11,7 @@ import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface ImportRowRepository extends JpaRepository<ImportRow, Long> {
 
@@ -20,6 +21,10 @@ public interface ImportRowRepository extends JpaRepository<ImportRow, Long> {
 
     Page<ImportRow> findBySessionIdAndActionInOrderByRowNoAsc(Long sessionId, Collection<ImportRowAction> actions,
             Pageable pageable);
+
+    Optional<ImportRow> findBySessionIdAndId(Long sessionId, Long id);
+
+    boolean existsBySessionIdAndKcrCodeAndIdNot(Long sessionId, String kcrCode, Long id);
 
     @Modifying
     @Query("delete from ImportRow r where r.session.id = :sessionId")

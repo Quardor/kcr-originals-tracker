@@ -5,13 +5,15 @@ import ru.quard0r.kcrbackend.imports.model.ImportRow;
 
 @Builder
 public record ImportRowResponse(
-        int rowNo, String action, String kcrCode, Long targetClientId,
+        Long id, int rowNo, String action, String kcrCode, Long targetClientId,
         String sheet, Integer excelRow, String excelColumn, String message,
-        String organizationName, Integer totalInFile, Integer totalResolved, Integer notTransferred
+        String organizationName, Integer totalInFile, Integer totalResolved, Integer notTransferred,
+        ClientUpsertCommand clientCommand, SnapshotCreateCommand snapshotCommand
 ) {
     public static ImportRowResponse from(ImportRow row)
     {
         return ImportRowResponse.builder()
+                .id(row.getId())
                 .rowNo(row.getRowNo())
                 .action(row.getAction().name())
                 .kcrCode(row.getKcrCode())
@@ -26,6 +28,7 @@ public record ImportRowResponse(
     public static ImportRowResponse from(ImportRow row, ClientUpsertCommand command)
     {
         return ImportRowResponse.builder()
+                .id(row.getId())
                 .rowNo(row.getRowNo())
                 .action(row.getAction().name())
                 .kcrCode(row.getKcrCode())
@@ -35,12 +38,14 @@ public record ImportRowResponse(
                 .excelColumn(row.getExcelColumn())
                 .message(row.getMessage())
                 .organizationName(command.organizationName())
+                .clientCommand(command)
                 .build();
     }
 
     public static ImportRowResponse from(ImportRow row, SnapshotCreateCommand command)
     {
         return ImportRowResponse.builder()
+                .id(row.getId())
                 .rowNo(row.getRowNo())
                 .action(row.getAction().name())
                 .kcrCode(row.getKcrCode())
@@ -52,6 +57,7 @@ public record ImportRowResponse(
                 .totalInFile(command.totalDocuments())
                 .totalResolved(row.getResolvedTotal())
                 .notTransferred(command.notTransferredDocuments())
+                .snapshotCommand(command)
                 .build();
     }
 }
