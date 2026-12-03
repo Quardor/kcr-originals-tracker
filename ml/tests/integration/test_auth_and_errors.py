@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from kcr_ml.api import deps
 from tests.fakes import TEST_INTERNAL_TOKEN, backend_headers
 
 
@@ -86,3 +89,51 @@ def test_validation_error_returns_contract(client: TestClient, admin_headers: di
     body = response.json()
     assert body["code"] == "VALIDATION_FAILED"
     assert body["message"]
+
+
+def test_internal_error_body_has_timestamp(app: Any, admin_headers: dict[str, str]) -> None:
+    """П. 63: тело INTERNAL_ERROR содержит timestamp по контракту §7."""
+
+    def _broken_source() -> None:
+        raise RuntimeError("data source exploded")
+
+    app.dependency_overrides[deps.get_data_source] = _broken_source
+    with TestClient(app, raise_server_exceptions=False) as broken_client:
+        response = broken_client.get("/api/v1/ai/analytics/summary", headers=admin_headers)
+    assert response.status_code == 500
+    body = response.json()
+    assert body["code"] == "INTERNAL_ERROR"
+    assert body["message"] == "Internal server error"
+    assert body["timestamp"]
+    assert "detail" not in body
+
+
+def test_unknown_route_returns_contract_404(client: TestClient) -> None:
+    """П. 63: неизвестный маршрут отдаёт контракт, а не стандартный {"detail": …} FastAPI."""
+    response = client.get("/api/v1/ai/definitely-not-a-route")
+    assert response.status_code == 404
+    body = response.json()
+    assert body["code"] == "RESOURCE_NOT_FOUND"
+    assert body["message"]
+    assert body["timestamp"]
+    assert "detail" not in body
+
+
+def test_wrong_method_returns_contract(client: TestClient, admin_headers: dict[str, str]) -> None:
+    response = client.get("/api/v1/ai/export/xlsx", headers=admin_headers)
+    assert response.status_code == 405
+    body = response.json()
+    assert body["code"] == "VALIDATION_FAILED"
+    assert body["message"]
+    assert body["timestamp"]
+    assert "detail" not in body
+
+
+def test_missing_internal_token_returns_contract_401(client: TestClient) -> None:
+    response = client.get("/api/v1/ai/analytics/summary")
+    assert response.status_code == 401
+    body = response.json()
+    assert body["code"] == "INTERNAL_TOKEN_REJECTED"
+    assert body["message"]
+    assert body["timestamp"]
+    assert "detail" not in body

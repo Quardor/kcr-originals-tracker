@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import AsyncIterator, Mapping
-from datetime import date
+from datetime import date, datetime
 from functools import lru_cache
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import Depends, Request, WebSocket
 
 from kcr_ml.application.ports import ExcelExporterPort, LlmPort
@@ -23,7 +25,7 @@ from kcr_ml.config import Settings
 from kcr_ml.domain.criteria import ScoringWeights
 from kcr_ml.domain.model import Principal
 from kcr_ml.exceptions import AccessDeniedError, AppError, AuthenticationRequiredError, InternalTokenRejectedError
-from kcr_ml.infrastructure.data.backend_api import BackendApiDataSource
+from kcr_ml.infrastructure.data.backend_api import BackendApiDataSource, create_backend_http_client
 from kcr_ml.infrastructure.excel.workbooks import OpenPyxlExporter
 from kcr_ml.infrastructure.llm.factory import create_llm
 
@@ -82,12 +84,30 @@ def require_admin(principal: Annotated[Principal, Depends(get_principal)]) -> Pr
     return principal
 
 
+def get_http_client(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> httpx.AsyncClient:
+    """The one process-wide httpx client, created in the lifespan (item 41)."""
+    client = getattr(request.app.state, "http_client", None)
+    if client is None:  # fallback for apps started without the lifespan
+        client = create_backend_http_client(settings.kcr_backend_base_url)
+        request.app.state.http_client = client
+    return client
+
+
 async def get_data_source(
     principal: Annotated[Principal, Depends(get_principal)],
     settings: Annotated[Settings, Depends(get_settings)],
+    http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> AsyncIterator[BackendApiDataSource]:
-    """Per-request read-only data source acting as the current user."""
-    source = BackendApiDataSource(settings.kcr_backend_base_url, principal.token)
+    """Per-request read-only data source acting as the current user.
+
+    Wraps the shared HTTP client; the user's token travels per request.
+    """
+    source = BackendApiDataSource(
+        settings.kcr_backend_base_url, principal.token, http_client, concurrency=settings.backend_concurrency
+    )
     try:
         yield source
     finally:
@@ -122,9 +142,13 @@ def get_scoring_weights(settings: Annotated[Settings, Depends(get_settings)]) ->
     )
 
 
-def get_today() -> date:
-    """Current date (injectable seam for tests)."""
-    return date.today()
+def get_today(settings: Annotated[Settings, Depends(get_settings)]) -> date:
+    """Current date in the configured business zone (injectable seam for tests).
+
+    ``date.today()`` cannot take a zone, so the same value is derived from
+    ``datetime.now`` — the "today" of ``BUSINESS_ZONE``, not of the machine.
+    """
+    return datetime.now(ZoneInfo(settings.business_zone)).date()
 
 
 # --------------------------------------------------------------------------------------
@@ -149,9 +173,12 @@ def opened_by_backend(websocket: WebSocket, settings: Settings) -> bool:
 async def get_ws_data_source(
     token: Annotated[str, Depends(get_ws_token)],
     settings: Annotated[Settings, Depends(get_settings)],
+    http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> AsyncIterator[BackendApiDataSource]:
     """Per-connection read-only data source (token forwarded verbatim)."""
-    source = BackendApiDataSource(settings.kcr_backend_base_url, token)
+    source = BackendApiDataSource(
+        settings.kcr_backend_base_url, token, http_client, concurrency=settings.backend_concurrency
+    )
     try:
         yield source
     finally:

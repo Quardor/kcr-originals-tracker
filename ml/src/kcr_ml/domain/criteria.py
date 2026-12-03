@@ -11,11 +11,8 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from kcr_ml.domain import dynamics
+from kcr_ml.domain.labels import dynamics_category_label, stage_label
 from kcr_ml.domain.model import ClientView, DynamicsCategory, SnapshotView, WorkStage
-
-# Clients below this untransferred share are not pooled for calls, except newcomers
-# (backend ARCHITECTURE.md §11.2).
-POOL_MIN_PERCENT = 5.0
 
 # Share of the dynamics weight granted per category (worst first).
 DYNAMICS_CATEGORY_WEIGHT: dict[DynamicsCategory, float] = {
@@ -156,16 +153,17 @@ def matches(
     ):
         return False
     percent = latest_untransferred_percent(snapshots)
-    if criteria.min_untransferred_percent is not None and (
-        percent is None or percent < criteria.min_untransferred_percent
-    ):
-        return False
+    if criteria.min_untransferred_percent is not None:
+        # backend parity (WorklistService.matchesDebtFilters): NEWCOMER_RISK is exempt from the floor
+        is_newcomer_risk = dynamics.current_category(snapshots) == DynamicsCategory.NEWCOMER_RISK
+        if not is_newcomer_risk and (percent is None or percent < criteria.min_untransferred_percent):
+            return False
     if criteria.max_untransferred_percent is not None and (
         percent is None or percent > criteria.max_untransferred_percent
     ):
         return False
     if criteria.dynamics_categories:
-        category = dynamics.current_category(snapshots, client.created_at.date() if client.created_at else None)
+        category = dynamics.current_category(snapshots)
         if category is None or category.value not in criteria.dynamics_categories:
             return False
     if criteria.in_work is not None and client.in_work != criteria.in_work:
@@ -202,12 +200,12 @@ def score_client(
         points += weights.untransferred * share
         reasons.append(f"непередано {untransferred} док. ({percent:g}%)")
 
-    category = dynamics.current_category(snapshots, client.created_at.date() if client.created_at else None)
+    category = dynamics.current_category(snapshots)
     if category is not None:
         factor = DYNAMICS_CATEGORY_WEIGHT.get(category, 0.0)
         points += weights.dynamics * factor
         if factor > 0:
-            reasons.append(f"динамика: {category.value}")
+            reasons.append(f"динамика: {dynamics_category_label(category)}")
 
     if client.next_contact_at is not None:
         overdue_days = (today - client.next_contact_at).days
@@ -221,7 +219,7 @@ def score_client(
     stage_factor = STAGE_WEIGHT.get(client.stage, 0.0)
     points += weights.stage * stage_factor
     if stage_factor > 0:
-        reasons.append(f"этап: {client.stage.value}")
+        reasons.append(f"этап: {stage_label(client.stage)}")
 
     if client.is_vip:
         points += weights.vip

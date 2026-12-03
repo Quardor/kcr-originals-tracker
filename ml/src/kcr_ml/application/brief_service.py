@@ -51,12 +51,22 @@ def build_facts(
     events: list[EventView],
     claims: list[ClaimView],
 ) -> tuple[str, str | None, str | None, tuple[tuple[str, str], ...]]:
-    """Compose the deterministic facts block; returns (facts, category, description, periods)."""
-    created_on = client.created_at.date() if client.created_at else None
-    history = dynamics.classify_history(snapshots, created_on)
+    """Compose the deterministic facts block; returns (facts, category, description, periods).
+
+    Categories are the ones saved by kcr-backend on each snapshot (item 42c):
+    the current category is that of the last snapshot; per-period categories are
+    those of the last snapshot of each period. Snapshots without a saved
+    category mean "unknown" — they produce no category row.
+    """
     latest = dynamics.latest_snapshot(snapshots)
-    category = history[-1].category if history else None
+    category = latest.dynamics_category if latest else None
     description = CATEGORY_DESCRIPTIONS.get(category.value) if category else None
+    periods = sorted(
+        dynamics.last_snapshot_per_period(snapshots).items(), key=lambda kv: (kv[1].snapshot_date, kv[1].id)
+    )
+    history = [
+        (period, snapshot.dynamics_category) for period, snapshot in periods if snapshot.dynamics_category is not None
+    ]
 
     lines: list[str] = []
     lines.append(f"Клиент: {client.organization_name}")
@@ -78,8 +88,8 @@ def build_facts(
     if category is not None:
         lines.append(f"Динамика: {category.value} — {description}")
     if history:
-        periods = "; ".join(f"{pc.period}={pc.category.value}" for pc in history)
-        lines.append(f"Категории по периодам: {periods}")
+        categories_line = "; ".join(f"{period}={saved_category.value}" for period, saved_category in history)
+        lines.append(f"Категории по периодам: {categories_line}")
     if not snapshots:
         lines.append("Срезы передачи документов: данных нет")
     if events:
@@ -111,7 +121,7 @@ def build_facts(
         "\n".join(lines),
         category.value if category else None,
         description,
-        tuple((pc.period, pc.category.value) for pc in history),
+        tuple((period, saved_category.value) for period, saved_category in history),
     )
 
 

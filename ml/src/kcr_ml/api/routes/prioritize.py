@@ -59,4 +59,6 @@ async def prioritize_clients(
             for item in result.items
         ],
         explanation=result.explanation,
+        scanned=result.scanned,
+        truncated=result.truncated,
     )

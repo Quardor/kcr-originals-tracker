@@ -1,7 +1,10 @@
 """UC-4: dashboard aggregates — series, distributions and tops (ARCHITECTURE.md §2, §7).
 
 Aggregation happens here, on top of the read-only API of kcr-backend; the LLM is
-not involved at all. Numbers come exclusively from the data source.
+not involved at all. Numbers come exclusively from the data source. Snapshots
+are loaded in bulk (item 41) and every response reports how many clients were
+actually scanned and whether the scan cap truncated the directory. Dynamics
+categories come from the snapshot payload saved by kcr-backend (item 42c).
 """
 
 from __future__ import annotations
@@ -9,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from kcr_ml.application.ports import DataSourcePort, iter_all_clients
+from kcr_ml.application.ports import DataSourcePort, scan_clients
 from kcr_ml.domain import dynamics
 from kcr_ml.domain.model import ClientView, DynamicsCategory, SnapshotView, WorkStage
 
@@ -25,20 +28,33 @@ class ClientWithSnapshots:
     snapshots: list[SnapshotView]
 
 
+@dataclass(frozen=True, slots=True)
+class ClientsScan:
+    """A bounded scan: clients with snapshot histories plus honest scan counters."""
+
+    entries: list[ClientWithSnapshots]
+    scanned: int
+    truncated: bool
+
+
 async def load_clients_with_snapshots(
     source: DataSourcePort,
     max_clients: int,
-) -> list[ClientWithSnapshots]:
-    """Load the client directory plus snapshot histories (bounded by ``max_clients``)."""
-    entries: list[ClientWithSnapshots] = []
-    for client in await iter_all_clients(source, max_clients=max_clients):
-        snapshots = await source.list_snapshots(client.id)
-        entries.append(ClientWithSnapshots(client=client, snapshots=snapshots))
-    return entries
+) -> ClientsScan:
+    """Load the client directory plus snapshot histories in bulk (bounded by ``max_clients``).
 
-
-def _created_on(client: ClientView) -> date | None:
-    return client.created_at.date() if client.created_at else None
+    One bulk request per ~200 clients (bounded concurrency in the adapter)
+    instead of one request per client (item 41). ``scanned`` is the number of
+    clients actually processed; ``truncated`` is true when the cap cut the
+    directory.
+    """
+    scan = await scan_clients(source, max_clients=max_clients)
+    snapshots_by_client = await source.list_snapshots_bulk([client.id for client in scan.clients])
+    entries = [
+        ClientWithSnapshots(client=client, snapshots=list(snapshots_by_client.get(client.id, ())))
+        for client in scan.clients
+    ]
+    return ClientsScan(entries=entries, scanned=len(entries), truncated=scan.truncated)
 
 
 def _now() -> datetime:
@@ -47,13 +63,13 @@ def _now() -> datetime:
 
 async def summary(source: DataSourcePort, max_clients: int) -> dict[str, object]:
     """Counters: dynamics categories, work stages, debt totals."""
-    entries = await load_clients_with_snapshots(source, max_clients)
+    scan = await load_clients_with_snapshots(source, max_clients)
     by_category = {c.value: 0 for c in DynamicsCategory}
     by_stage = {s.value: 0 for s in WorkStage}
     with_debt = 0
     not_transferred_total = 0
-    for entry in entries:
-        category = dynamics.current_category(entry.snapshots, _created_on(entry.client))
+    for entry in scan.entries:
+        category = dynamics.current_category(entry.snapshots)
         if category is not None:
             by_category[category.value] += 1
         by_stage[entry.client.stage.value] += 1
@@ -64,31 +80,38 @@ async def summary(source: DataSourcePort, max_clients: int) -> dict[str, object]
     return {
         "generated_at": _now(),
         "totals": {
-            "clients": len(entries),
+            "clients": scan.scanned,
             "with_debt": with_debt,
             "not_transferred_documents": not_transferred_total,
         },
         "by_dynamics_category": by_category,
         "by_stage": by_stage,
+        "scanned": scan.scanned,
+        "truncated": scan.truncated,
     }
 
 
 async def dynamics_series(source: DataSourcePort, max_clients: int) -> dict[str, object]:
-    """Per-reporting-period counts of each dynamics category (chart-ready)."""
-    entries = await load_clients_with_snapshots(source, max_clients)
+    """Per-reporting-period counts of each dynamics category (chart-ready).
+
+    The category of a period is the saved category of its last snapshot.
+    """
+    scan = await load_clients_with_snapshots(source, max_clients)
     counts: dict[str, dict[str, int]] = {}
     period_last_date: dict[str, date] = {}
-    for entry in entries:
+    for entry in scan.entries:
         for snapshot in entry.snapshots:
             current = period_last_date.get(snapshot.reporting_period)
             if current is None or snapshot.snapshot_date > current:
                 period_last_date[snapshot.reporting_period] = snapshot.snapshot_date
-        for period in dynamics.classify_history(entry.snapshots, _created_on(entry.client)):
-            bucket = counts.setdefault(period.period, dict.fromkeys(DYNAMICS_SERIES_KEYS, 0))
-            bucket[period.category.value.lower()] += 1
+        for period, snapshot in dynamics.last_snapshot_per_period(entry.snapshots).items():
+            if snapshot.dynamics_category is None:  # no saved category — unknown, not counted
+                continue
+            bucket = counts.setdefault(period, dict.fromkeys(DYNAMICS_SERIES_KEYS, 0))
+            bucket[snapshot.dynamics_category.value.lower()] += 1
     ordered_periods = sorted(counts, key=lambda p: (period_last_date.get(p, date.min), p))
     series = [{"period": period, **counts[period]} for period in ordered_periods]
-    return {"series": series, "generated_at": _now()}
+    return {"series": series, "generated_at": _now(), "scanned": scan.scanned, "truncated": scan.truncated}
 
 
 async def top_debt(
@@ -97,9 +120,9 @@ async def top_debt(
     max_clients: int,
 ) -> dict[str, object]:
     """Clients with the highest untransferred share (latest snapshot)."""
-    entries = await load_clients_with_snapshots(source, max_clients)
+    scan = await load_clients_with_snapshots(source, max_clients)
     rows: list[tuple[float, int, ClientView, SnapshotView]] = []
-    for entry in entries:
+    for entry in scan.entries:
         latest = dynamics.latest_snapshot(entry.snapshots)
         if latest is None or latest.not_transferred_documents <= 0:
             continue
@@ -123,12 +146,13 @@ async def top_debt(
         }
         for percent, _count, client, latest in rows[:limit]
     ]
-    return {"items": items, "generated_at": _now()}
+    return {"items": items, "generated_at": _now(), "scanned": scan.scanned, "truncated": scan.truncated}
 
 
 async def operators(source: DataSourcePort, today: date, max_clients: int) -> dict[str, object]:
     """Operator load: clients in work and due for contact today, plus the unassigned pool."""
-    clients = await iter_all_clients(source, max_clients=max_clients)
+    scan = await scan_clients(source, max_clients=max_clients)
+    clients = scan.clients
     per_operator: dict[str, dict[str, int]] = {}
     unassigned_in_pool = 0
     unassigned_due_today = 0
@@ -160,4 +184,6 @@ async def operators(source: DataSourcePort, today: date, max_clients: int) -> di
             "due_today_unassigned": unassigned_due_today,
         },
         "generated_at": _now(),
+        "scanned": len(clients),
+        "truncated": scan.truncated,
     }

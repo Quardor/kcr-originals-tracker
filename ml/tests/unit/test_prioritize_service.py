@@ -9,7 +9,7 @@ import pytest
 from kcr_ml.application.prioritize_service import prioritize
 from kcr_ml.domain.criteria import ScoringWeights
 from kcr_ml.exceptions import LlmInvalidResponseError
-from tests.fakes import TODAY, FakeDataSource, ScriptedLlm, text_script
+from tests.fakes import TODAY, FakeDataSource, ScriptedLlm, synthetic_clients, text_script
 
 PROMPT = "Не VIP, непередано больше 25%, не в работе"
 
@@ -35,13 +35,29 @@ async def test_prioritize_full_flow(source: FakeDataSource) -> None:
         ]
     )
     result = await prioritize(source, llm, PROMPT, limit=10, weights=ScoringWeights(), today=TODAY, max_clients=100)
-    assert [item.client.kcr_code for item in result.items] == ["kcr_0001", "kcr_0010", "kcr_0006"]
+    # kcr_0003 (NEWCOMER_RISK, 2.5%) passes the min percent floor through the backend-parity exemption
+    assert [item.client.kcr_code for item in result.items] == ["kcr_0001", "kcr_0010", "kcr_0006", "kcr_0003"]
     assert result.criteria.min_untransferred_percent == 25
     assert result.criteria.exclude_client_types == ["VIP"]
     assert result.explanation.startswith("Вверху списка")
+    # item 41: snapshots arrive in bulk; the scan counters are honest
+    assert result.scanned == 10
+    assert result.truncated is False
+    assert source.calls.count("list_snapshots_bulk") == 1
+    assert "list_snapshots" not in source.calls
     # second LLM call receives the computed list, not raw data
     explain_prompt = llm.calls[1]["messages"][1]["content"]
     assert "kcr_0001" in explain_prompt
+
+
+async def test_prioritize_reports_truncation() -> None:
+    """A directory larger than the cap: scored over the first max_clients, flag set."""
+    source = FakeDataSource(clients=synthetic_clients(12), snapshots=[], today=TODAY)
+    llm = ScriptedLlm([text_script(CRITERIA_JSON), text_script("Пусто.")])
+    result = await prioritize(source, llm, PROMPT, limit=5, weights=ScoringWeights(), today=TODAY, max_clients=10)
+    assert result.scanned == 10
+    assert result.truncated is True
+    assert result.items == []
 
 
 async def test_criteria_retry_on_invalid_then_valid(source: FakeDataSource) -> None:
@@ -53,7 +69,7 @@ async def test_criteria_retry_on_invalid_then_valid(source: FakeDataSource) -> N
         ]
     )
     result = await prioritize(source, llm, PROMPT, limit=5, weights=ScoringWeights(), today=TODAY, max_clients=100)
-    assert len(result.items) == 3
+    assert len(result.items) == 4
     assert len(llm.calls) == 3  # criteria (x2) + explanation
 
 

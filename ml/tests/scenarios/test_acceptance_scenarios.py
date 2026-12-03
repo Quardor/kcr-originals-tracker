@@ -44,9 +44,17 @@ def test_scenario_1_not_vip_over_25_not_in_work(client: TestClient, llm_factory:
         headers=ADMIN,
     )
     assert response.status_code == 200
-    items = response.json()["items"]
-    # ручной фильтр по данным: Альфа 45% (NOT_IN_WORK), Вектор 30%, Ладога 25%
-    assert [item["kcrCode"] for item in items] == ["kcr_0001", "kcr_0010", "kcr_0006"]
+    body = response.json()
+    items = body["items"]
+    # ручной фильтр по данным: Альфа 45% (NOT_IN_WORK), Вектор 30%, Ладога 25%, Гамма 2.5% —
+    # NEWCOMER_RISK проходит порог 25% (исключение новичков, как в фильтре бэкенда, п. 55в);
+    # Дельта 10% (DECREASING, не новичок) порогом отсечена
+    codes = [item["kcrCode"] for item in items]
+    assert codes == ["kcr_0001", "kcr_0010", "kcr_0006", "kcr_0003"]
+    assert "kcr_0004" not in codes
+    # честный признак скана (п. 41): справочник из 10 клиентов, усечения нет
+    assert body["scanned"] == 10
+    assert body["truncated"] is False
 
 
 # Сценарий 2: «у кого не меняется несколько срезов подряд» — UNCHANGED_OR_GROWING/PERSISTENT.

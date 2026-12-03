@@ -12,6 +12,7 @@ dependencies = [
     "openai>=1.54",
     "openpyxl>=3.1",
     "pandas>=2.2",
+    "tzdata>=2026.6 ; sys_platform == 'win32'",
 ]
 
 [dependency-groups]
@@ -52,3 +53,4 @@ ignore = ["ANN401", "RUF001", "RUF002", "RUF003"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
