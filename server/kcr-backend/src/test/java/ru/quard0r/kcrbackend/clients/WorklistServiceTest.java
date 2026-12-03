@@ -1,8 +1,16 @@
 package ru.quard0r.kcrbackend.clients;
 
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -58,6 +66,27 @@ class WorklistServiceTest
 
     @InjectMocks
     private WorklistService worklistService;
+
+    @Mock
+    private Root<Client> root;
+
+    @Mock
+    private CriteriaQuery<?> criteriaQuery;
+
+    @Mock
+    private CriteriaBuilder criteriaBuilder;
+
+    @Mock
+    private Expression<String> lowerExpression;
+
+    @Mock
+    private Predicate predicate;
+
+    @Captor
+    private ArgumentCaptor<Specification<Client>> specificationCaptor;
+
+    @Captor
+    private ArgumentCaptor<String> likePatternCaptor;
 
     private User admin;
     private Client client1;
@@ -120,7 +149,8 @@ class WorklistServiceTest
     @Test
     void previewCallList_filtersByDebtAndPercentAndLowDynamics()
     {
-        when(clientRepository.findAll(any(Specification.class))).thenReturn(List.of(client1, client2));
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1, client2));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1, snap2));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
@@ -139,7 +169,7 @@ class WorklistServiceTest
     @Test
     void generateCallList_savesItemsAndSetsStageInPool()
     {
-        when(clientRepository.findAll(any(Specification.class))).thenReturn(List.of(client1));
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any())).thenReturn(List.of(client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
@@ -186,5 +216,41 @@ class WorklistServiceTest
     {
         worklistService.clearCallList(admin);
         verify(callListItemRepository).deleteAllFast();
+    }
+
+    @Test
+    void previewCallList_escapesLikeWildcardsInSearch()
+    {
+        when(clientRepository.findAll(specificationCaptor.capture())).thenReturn(List.of());
+        when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
+        when(criteriaBuilder.like(ArgumentMatchers.<Expression<String>>any(), likePatternCaptor.capture(),
+                ArgumentMatchers.eq('\\'))).thenReturn(predicate);
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                "a_50%", null, true, 1, 5.0, null, true, null, null
+        );
+        worklistService.previewCallList(request);
+
+        specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
+
+        assertEquals(List.of("%a\\_50\\%%", "%a\\_50\\%%", "%a\\_50\\%%"), likePatternCaptor.getAllValues());
+    }
+
+    @Test
+    void previewCallList_searchWithoutWildcardsKeepsPlainLikePattern()
+    {
+        when(clientRepository.findAll(specificationCaptor.capture())).thenReturn(List.of());
+        when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
+        when(criteriaBuilder.like(ArgumentMatchers.<Expression<String>>any(), likePatternCaptor.capture(),
+                ArgumentMatchers.eq('\\'))).thenReturn(predicate);
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                "AAA11111", null, true, 1, 5.0, null, true, null, null
+        );
+        worklistService.previewCallList(request);
+
+        specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
+
+        assertEquals(List.of("%aaa11111%", "%aaa11111%", "%aaa11111%"), likePatternCaptor.getAllValues());
     }
 }

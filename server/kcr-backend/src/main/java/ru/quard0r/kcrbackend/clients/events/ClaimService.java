@@ -70,6 +70,7 @@ public class ClaimService {
         Claim claim = getClaim(claimId);
         List<String> changes = new ArrayList<>();
         if (request.status() != null && request.status() != claim.getStatus()) {
+            assertClaimTransitionAllowed(claim.getStatus(), request.status());
             changes.add("статус %s → %s".formatted(claim.getStatus(), request.status()));
             claim.setStatus(request.status());
         }
@@ -83,6 +84,7 @@ public class ClaimService {
             claim.setIncidentNumber(request.incidentNumber());
         }
         if (request.comment() != null && !request.comment().equals(claim.getComment())) {
+            changes.add("комментарий изменён");
             claim.setComment(request.comment());
         }
         if (!changes.isEmpty()) {
@@ -112,11 +114,12 @@ public class ClaimService {
                 .orElseThrow(() -> new DomainException(ErrorCode.SANCTION_NOT_FOUND));
         List<String> changes = new ArrayList<>();
         if (request.status() != null && request.status() != sanction.getStatus()) {
+            assertSanctionTransitionAllowed(sanction.getStatus(), request.status());
             changes.add("статус %s → %s".formatted(sanction.getStatus(), request.status()));
             sanction.setStatus(request.status());
         }
         if (request.name() != null && !request.name().equals(sanction.getName())) {
-            changes.add("название «%s»".formatted(request.name()));
+            changes.add("название «%s» → «%s»".formatted(sanction.getName(), request.name()));
             sanction.setName(request.name());
         }
         Claim claim = sanction.getClaim();
@@ -126,6 +129,34 @@ public class ClaimService {
                             .formatted(sanction.getName(), claim.getNumber(), String.join(", ", changes)));
         }
         return toResponse(claim, sanctionsOf(claim));
+    }
+
+    private void assertClaimTransitionAllowed(ClaimStatus current, ClaimStatus target)
+    {
+        boolean allowed = switch (current)
+        {
+            case NEW -> target == ClaimStatus.SENT;
+            case SENT -> target == ClaimStatus.RECEIVED;
+            case RECEIVED -> target == ClaimStatus.SATISFIED || target == ClaimStatus.CANCELLED;
+            case SATISFIED, CANCELLED -> false;
+        };
+        if (!allowed)
+        {
+            throw new DomainException(ErrorCode.VALIDATION_FAILED);
+        }
+    }
+
+    private void assertSanctionTransitionAllowed(SanctionStatus current, SanctionStatus target)
+    {
+        boolean allowed = switch (current)
+        {
+            case PLANNED -> target == SanctionStatus.APPLIED || target == SanctionStatus.CANCELLED;
+            case APPLIED, CANCELLED -> false;
+        };
+        if (!allowed)
+        {
+            throw new DomainException(ErrorCode.VALIDATION_FAILED);
+        }
     }
 
     private Map<Long, List<Sanction>> loadSanctions(List<Claim> claims) {

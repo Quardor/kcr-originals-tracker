@@ -142,24 +142,52 @@ class ClaimApiIntegrationTest {
                         .content("{\"name\":\"Ещё санкция\"}"))
                 .andExpect(status().isForbidden());
 
+        mockMvc.perform(patch("/api/v1/claims/" + claimId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SENT\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
+
+        mockMvc.perform(patch("/api/v1/claims/" + claimId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":\"Обновлённый комментарий\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Обновлённый комментарий")));
+
+        mockMvc.perform(patch("/api/v1/sanctions/" + sanctionId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Приостановка\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"name\":\"Приостановка\"")));
+
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/claims")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].sanctions.length()").value(1))
-                .andExpect(content().string(containsString("Уведомление о приостановке")));
+                .andExpect(content().string(containsString("Приостановка")));
 
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/events")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(5))
+                .andExpect(jsonPath("$.content.length()").value(7))
                 .andExpect(jsonPath("$.content[0].type").value("SANCTION"))
-                .andExpect(jsonPath("$.content[1].type").value("SANCTION"))
-                .andExpect(jsonPath("$.content[2].type").value("CLAIM"))
-                .andExpect(jsonPath("$.content[3].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[1].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[2].type").value("SANCTION"))
+                .andExpect(jsonPath("$.content[3].type").value("SANCTION"))
                 .andExpect(jsonPath("$.content[4].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[5].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[6].type").value("CLAIM"))
                 .andExpect(content().string(containsString("Претензия №ПР-123 зарегистрирована (статус NEW)")))
                 .andExpect(content().string(containsString("Претензия №ПР-123: статус NEW → SENT")))
-                .andExpect(content().string(containsString("Санкция «Уведомление о приостановке» по претензии №ПР-123: статус PLANNED → APPLIED")));
+                .andExpect(content().string(containsString("Претензия №ПР-123: комментарий изменён")))
+                .andExpect(content().string(containsString(
+                        "Санкция «Приостановка» по претензии №ПР-123: "
+                                + "название «Уведомление о приостановке» → «Приостановка»")))
+                .andExpect(content().string(containsString(
+                        "Санкция «Уведомление о приостановке» по претензии №ПР-123: статус PLANNED → APPLIED")));
     }
 
     private String claimBody() {

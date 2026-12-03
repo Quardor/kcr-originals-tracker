@@ -15,6 +15,7 @@ from kcr_ml.domain.model import (
     ClientQuery,
     ClientType,
     ClientView,
+    DynamicsCategory,
     EventView,
     Page,
     SanctionStatus,
@@ -96,10 +97,24 @@ def _client(n: int, kcr: str, name: str, client_type: ClientType | None = None, 
 Universe = tuple[list[ClientView], list[SnapshotView], list[EventView], list[ClaimView]]
 
 
+def synthetic_clients(count: int, *, id_start: int = 1) -> list[ClientView]:
+    """Plain clients without snapshots — for truncation and large-directory tests (item 41)."""
+    return [
+        ClientView(
+            id=id_start + index,
+            kcr_code=f"kcr_{id_start + index:04d}",
+            inn=f"7700{index:06d}",
+            organization_name=f"Клиент-{id_start + index}",
+        )
+        for index in range(count)
+    ]
+
+
 def build_universe(today: date = TODAY) -> Universe:
     """Deterministic dataset covering every dynamics category and work stage.
 
-    Categories of the latest snapshots:
+    Categories are the ones kcr-backend saves on each snapshot (single source,
+    item 42c); the current category of a client is that of its last snapshot:
       1 Альфа PERSISTENT(45%), 2 Бета REAPPEARED(20%), 3 Гамма NEWCOMER_RISK(2.5%),
       4 Дельта DECREASING(10%), 5 Эпсилон NO_DEBT, 6 Вектор FIRST_OCCURRENCE(30%),
       7 Заря FIRST_OCCURRENCE(10%), 8 Иртыш FIRST_OCCURRENCE(5%), 9 Кедр no data,
@@ -161,7 +176,16 @@ def build_universe(today: date = TODAY) -> Universe:
         _client(10, "kcr_0010", "Ладога", ClientType.WORKS_VIA_MP),
     ]
 
-    def snap(sid: int, cid: int, period: str, day: date, total: int, nt: int) -> SnapshotView:
+    def snap(
+        sid: int,
+        cid: int,
+        period: str,
+        day: date,
+        total: int,
+        nt: int,
+        category: DynamicsCategory | None = None,
+        prev_nt: int | None = None,
+    ) -> SnapshotView:
         return SnapshotView(
             id=sid,
             client_id=cid,
@@ -169,34 +193,36 @@ def build_universe(today: date = TODAY) -> Universe:
             snapshot_date=day,
             total_documents=total,
             not_transferred_documents=nt,
+            dynamics_category=category,
+            previous_not_transferred=prev_nt,
         )
 
     snapshots = [
-        snap(1, 1, P1, D1, 100, 40),
-        snap(2, 1, P2, D2, 100, 45),
-        snap(3, 1, P3, D3, 100, 45),
-        snap(4, 2, P1, D1, 50, 5),
-        snap(5, 2, P2, D2, 50, 0),
-        snap(6, 2, P3, D3, 50, 10),
-        snap(7, 3, P3, D3, 80, 2),
-        snap(8, 4, P1, D1, 100, 30),
-        snap(9, 4, P2, D2, 100, 20),
-        snap(10, 4, P3, D3, 100, 10),
-        snap(11, 5, P1, D1, 100, 0),
-        snap(12, 5, P2, D2, 100, 0),
-        snap(13, 6, P1, D1, 60, 0),
-        snap(14, 6, P2, D2, 60, 0),
-        snap(15, 6, P3, D3, 60, 18),
-        snap(16, 7, P1, D1, 90, 0),
-        snap(17, 7, P2, D2, 90, 0),
-        snap(18, 7, P3, D3, 90, 9),
-        snap(19, 8, P1, D1, 40, 0),
-        snap(20, 8, P2, D2, 40, 0),
-        snap(21, 8, P3, D3, 40, 2),
-        snap(22, 10, P1, D1, 100, 0),
-        snap(23, 10, P2, D2, 100, 0),
-        snap(24, 10, P3, D3, 100, 25),
-        snap(25, 10, P3, D3B, 100, 25),
+        snap(1, 1, P1, D1, 100, 40, DynamicsCategory.FIRST_OCCURRENCE),
+        snap(2, 1, P2, D2, 100, 45, DynamicsCategory.PERSISTENT, prev_nt=40),
+        snap(3, 1, P3, D3, 100, 45, DynamicsCategory.PERSISTENT, prev_nt=45),
+        snap(4, 2, P1, D1, 50, 5, DynamicsCategory.FIRST_OCCURRENCE),
+        snap(5, 2, P2, D2, 50, 0, DynamicsCategory.NO_DEBT, prev_nt=5),
+        snap(6, 2, P3, D3, 50, 10, DynamicsCategory.REAPPEARED, prev_nt=0),
+        snap(7, 3, P3, D3, 80, 2, DynamicsCategory.NEWCOMER_RISK),
+        snap(8, 4, P1, D1, 100, 30, DynamicsCategory.FIRST_OCCURRENCE),
+        snap(9, 4, P2, D2, 100, 20, DynamicsCategory.DECREASING, prev_nt=30),
+        snap(10, 4, P3, D3, 100, 10, DynamicsCategory.DECREASING, prev_nt=20),
+        snap(11, 5, P1, D1, 100, 0, DynamicsCategory.NO_DEBT),
+        snap(12, 5, P2, D2, 100, 0, DynamicsCategory.NO_DEBT, prev_nt=0),
+        snap(13, 6, P1, D1, 60, 0, DynamicsCategory.NO_DEBT),
+        snap(14, 6, P2, D2, 60, 0, DynamicsCategory.NO_DEBT, prev_nt=0),
+        snap(15, 6, P3, D3, 60, 18, DynamicsCategory.FIRST_OCCURRENCE, prev_nt=0),
+        snap(16, 7, P1, D1, 90, 0, DynamicsCategory.NO_DEBT),
+        snap(17, 7, P2, D2, 90, 0, DynamicsCategory.NO_DEBT, prev_nt=0),
+        snap(18, 7, P3, D3, 90, 9, DynamicsCategory.FIRST_OCCURRENCE, prev_nt=0),
+        snap(19, 8, P1, D1, 40, 0, DynamicsCategory.NO_DEBT),
+        snap(20, 8, P2, D2, 40, 0, DynamicsCategory.NO_DEBT, prev_nt=0),
+        snap(21, 8, P3, D3, 40, 2, DynamicsCategory.FIRST_OCCURRENCE, prev_nt=0),
+        snap(22, 10, P1, D1, 100, 0, DynamicsCategory.NO_DEBT),
+        snap(23, 10, P2, D2, 100, 0, DynamicsCategory.NO_DEBT, prev_nt=0),
+        snap(24, 10, P3, D3, 100, 25, DynamicsCategory.FIRST_OCCURRENCE, prev_nt=0),
+        snap(25, 10, P3, D3B, 100, 25, DynamicsCategory.UNCHANGED_OR_GROWING, prev_nt=25),
     ]
 
     events = [
@@ -282,6 +308,7 @@ class FakeDataSource:
         self.claims = list(claims or [])
         self.today = today
         self.calls: list[str] = []
+        self.bulk_calls: list[list[int]] = []  # client id lists of the bulk snapshot requests
 
     # -- helpers ---------------------------------------------------------------------
 
@@ -334,6 +361,25 @@ class FakeDataSource:
         if reporting_period is not None:
             rows = [s for s in rows if s.reporting_period == reporting_period]
         return rows
+
+    async def list_snapshots_bulk(
+        self,
+        client_ids: Sequence[int],
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> dict[int, list[SnapshotView]]:
+        self.calls.append("list_snapshots_bulk")
+        self.bulk_calls.append(list(client_ids))
+        result: dict[int, list[SnapshotView]] = {}
+        for client_id in client_ids:
+            rows = self.snapshots_of(client_id)
+            if date_from is not None:
+                rows = [s for s in rows if s.snapshot_date >= date_from]
+            if date_to is not None:
+                rows = [s for s in rows if s.snapshot_date <= date_to]
+            if rows:
+                result[client_id] = rows
+        return result
 
     async def list_events(self, client_id: int, page: int = 0, size: int = 20) -> Page:
         self.calls.append("list_events")

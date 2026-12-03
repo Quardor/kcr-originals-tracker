@@ -17,7 +17,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
-from kcr_ml.api.deps import get_settings, get_ws_data_source, get_ws_llm, opened_by_backend
+from kcr_ml.api.deps import get_settings, get_today, get_ws_data_source, get_ws_llm, opened_by_backend
 from kcr_ml.api.schemas.ws import (
     WsAssistantDelta,
     WsAssistantDone,
@@ -61,6 +61,7 @@ async def chat_endpoint(
     source: Annotated[DataSourcePort, Depends(get_ws_data_source)],
     llm: Annotated[LlmPort, Depends(get_ws_llm)],
     settings: Annotated[Settings, Depends(get_settings)],
+    today: Annotated[date, Depends(get_today)],
 ) -> None:
     """One connection = one chat session with bounded in-memory history."""
     if not opened_by_backend(websocket, settings):
@@ -71,7 +72,7 @@ async def chat_endpoint(
     session = ChatSession(
         source,
         llm,
-        today=date.today(),
+        today=today,
         history_limit=settings.ai_chat_history_limit,
         max_tool_iterations=settings.ai_max_tool_iterations,
         max_table_rows=settings.ai_max_table_rows,

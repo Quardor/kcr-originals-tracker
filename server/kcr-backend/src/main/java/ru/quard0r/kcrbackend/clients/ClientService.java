@@ -1,6 +1,6 @@
 package ru.quard0r.kcrbackend.clients;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -27,20 +27,38 @@ import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
 @Service
-@RequiredArgsConstructor
 public class ClientService {
 
     private final ClientRepository clientRepository;
     private final DocumentTransferSnapshotRepository snapshotRepository;
     private final UserRepository userRepository;
     private final ClientEventService eventService;
+    private final Clock clock;
+    private final ZoneId businessZone;
+
+    public ClientService(ClientRepository clientRepository,
+                         DocumentTransferSnapshotRepository snapshotRepository,
+                         UserRepository userRepository,
+                         ClientEventService eventService,
+                         Clock clock,
+                         @Value("${app.business-zone:Europe/Moscow}") String businessZone)
+    {
+        this.clientRepository = clientRepository;
+        this.snapshotRepository = snapshotRepository;
+        this.userRepository = userRepository;
+        this.eventService = eventService;
+        this.clock = clock;
+        this.businessZone = ZoneId.of(businessZone);
+    }
 
     @Transactional(readOnly = true)
     public PageResponse<ClientResponse> findClients(String search, ClientType clientType, Boolean kcrActive,
@@ -62,9 +80,10 @@ public class ClientService {
 
     @Transactional(readOnly = true)
     public PageResponse<ClientResponse> findDueToday(User actor, Pageable pageable) {
+        LocalDate businessToday = LocalDate.now(clock.withZone(businessZone));
         List<Specification<Client>> specifications = new ArrayList<>();
         specifications.add((root, query, cb) ->
-                cb.lessThanOrEqualTo(root.get("nextContactAt"), LocalDate.now()));
+                cb.lessThanOrEqualTo(root.get("nextContactAt"), businessToday));
         if (actor.getRole() == Role.OPERATOR) {
             specifications.add((root, query, cb) ->
                     cb.equal(root.get("assignee").get("id"), actor.getId()));
@@ -174,17 +193,27 @@ public class ClientService {
 
     @Transactional
     public ClientResponse take(Long clientId, User operator) {
-        int updated = clientRepository.assignAssigneeIfFree(clientId, operator.getId());
+        int updated = clientRepository.takeIfFreeInPool(clientId, operator.getId(), WorkStage.FIRST_CALL);
         if (updated == 0) {
-            if (!clientRepository.existsById(clientId)) {
-                throw new DomainException(ErrorCode.CLIENT_NOT_FOUND);
-            }
-            throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+            throw takeRejection(clientId);
         }
         Client client = getExistingClient(clientId);
         eventService.record(client, operator, ClientEventType.ASSIGNEE_CHANGED,
                 "Взят в работу: %s".formatted(operator.getUsername()));
+        eventService.record(client, operator, ClientEventType.STAGE_CHANGED,
+                "Этап: %s → %s".formatted(WorkStage.IN_POOL, WorkStage.FIRST_CALL));
         return ClientResponse.from(client);
+    }
+
+    private DomainException takeRejection(Long clientId)
+    {
+        Client client = clientRepository.findById(clientId)
+                .orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
+        if (client.getAssignee() != null)
+        {
+            return new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+        }
+        return new DomainException(ErrorCode.CLIENT_NOT_IN_POOL);
     }
 
     @Transactional
@@ -236,11 +265,20 @@ public class ClientService {
             if (!isNotBlank(search)) {
                 return cb.conjunction();
             }
-            String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+            String pattern = likePattern(search);
             return cb.or(
-                    cb.like(cb.lower(root.get("kcrCode")), pattern),
-                    cb.like(cb.lower(root.get("inn")), pattern));
+                    cb.like(cb.lower(root.get("kcrCode")), pattern, '\\'),
+                    cb.like(cb.lower(root.get("inn")), pattern, '\\'));
         };
+    }
+
+    private String likePattern(String search)
+    {
+        String escaped = search.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     private Specification<Client> matchEquals(String field, Object value) {

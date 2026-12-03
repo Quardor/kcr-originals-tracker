@@ -63,7 +63,7 @@ class OperatorCycleIntegrationTest {
     void operatorCycleFlow() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String kcrCode = oprCode(suffix);
-        Long clientId = insertClient(kcrCode);
+        Long clientId = insertClient(kcrCode, "IN_POOL");
 
         String operatorToken = registerAndLogin("opr-a-" + suffix, false);
         String otherOperatorToken = registerAndLogin("opr-b-" + suffix, false);
@@ -74,7 +74,7 @@ class OperatorCycleIntegrationTest {
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("\"assigneeUsername\":\"opr-a-" + suffix + "\"")))
-                .andExpect(content().string(containsString("\"stage\":\"NOT_IN_WORK\"")));
+                .andExpect(content().string(containsString("\"stage\":\"FIRST_CALL\"")));
 
         mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
                         .header("Authorization", "Bearer " + otherOperatorToken))
@@ -113,7 +113,7 @@ class OperatorCycleIntegrationTest {
                 .andExpect(jsonPath("$.content[1].type").value("STAGE_CHANGED"))
                 .andExpect(jsonPath("$.content[2].type").value("ASSIGNEE_CHANGED"))
                 .andExpect(content().string(containsString("Взят в работу: opr-a-" + suffix)))
-                .andExpect(content().string(containsString("Этап: NOT_IN_WORK → FIRST_CALL")));
+                .andExpect(content().string(containsString("Этап: IN_POOL → FIRST_CALL")));
 
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/events")
                         .param("size", "2").param("page", "1")
@@ -258,7 +258,7 @@ class OperatorCycleIntegrationTest {
     @Test
     void takeIsAtomicUnderConcurrentOperators() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        Long clientId = insertClient(oprCode(suffix));
+        Long clientId = insertClient(oprCode(suffix), "IN_POOL");
         String firstToken = registerAndLogin("opr-c-" + suffix, false);
         String secondToken = registerAndLogin("opr-d-" + suffix, false);
 
@@ -300,10 +300,77 @@ class OperatorCycleIntegrationTest {
         }
     }
 
-    private Long insertClient(String kcrCode) {
+    @Test
+    void takeRejectsClientOutsidePool() throws Exception
+    {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Long clientId = insertClient(oprCode(suffix), "NOT_IN_WORK");
+        String operatorToken = registerAndLogin("opr-e-" + suffix, false);
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("CLIENT_NOT_IN_POOL")));
+
+        String stage = jdbcTemplate.queryForObject(
+                "SELECT stage FROM clients WHERE id = ?", String.class, clientId);
+        assertEquals("NOT_IN_WORK", stage);
+    }
+
+    @Test
+    void eventsRequireOwnershipForOperatorsAndAllowAdmin() throws Exception
+    {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Long clientId = insertClient(oprCode(suffix), "IN_POOL");
+        String operatorToken = registerAndLogin("opr-f-" + suffix, false);
+        String otherOperatorToken = registerAndLogin("opr-g-" + suffix, false);
+        String adminToken = registerAndLogin("opr-adm-" + suffix, true);
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/events")
+                        .header("Authorization", "Bearer " + otherOperatorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"COMMENT\",\"comment\":\"Чужой клиент\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(containsString("ACCESS_DENIED")));
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/events")
+                        .header("Authorization", "Bearer " + operatorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"COMMENT\",\"comment\":\"Свой клиент\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/events")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"COMMENT\",\"comment\":\"Комментарий администратора\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(content().string(containsString("\"authorUsername\":\"opr-adm-" + suffix + "\"")));
+    }
+
+    @Test
+    void eventsForbiddenForOperatorOnUnassignedClient() throws Exception
+    {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Long clientId = insertClient(oprCode(suffix), "IN_POOL");
+        String operatorToken = registerAndLogin("opr-h-" + suffix, false);
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/events")
+                        .header("Authorization", "Bearer " + operatorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"COMMENT\",\"comment\":\"Клиент ещё не взят\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(containsString("ACCESS_DENIED")));
+    }
+
+    private Long insertClient(String kcrCode, String stage)
+    {
         jdbcTemplate.update(
-                "INSERT INTO clients (kcr_code, inn, organization_name) VALUES (?, ?, ?)",
-                kcrCode, "123456789012", "Cycle Organization");
+                "INSERT INTO clients (kcr_code, inn, organization_name, stage) VALUES (?, ?, ?, ?)",
+                kcrCode, "123456789012", "Cycle Organization", stage);
         return jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
     }
 

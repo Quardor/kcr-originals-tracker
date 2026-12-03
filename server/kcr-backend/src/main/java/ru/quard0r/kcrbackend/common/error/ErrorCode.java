@@ -24,6 +24,7 @@ public enum ErrorCode {
     IMPORT_PERIOD_NOT_FOUND(HttpStatus.BAD_REQUEST, "No sheet matches the selected reporting period"),
 
     CLIENT_ALREADY_TAKEN(HttpStatus.CONFLICT, "Client is already taken by another operator"),
+    CLIENT_NOT_IN_POOL(HttpStatus.CONFLICT, "Client is not available for taking in its current stage"),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "User not found"),
     STAGE_CHANGE_FORBIDDEN(HttpStatus.FORBIDDEN, "Stage change is not allowed for this operator"),
     EVENT_TYPE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "This event type cannot be created manually"),
@@ -36,6 +37,9 @@ public enum ErrorCode {
     MALFORMED_REQUEST_BODY(HttpStatus.BAD_REQUEST, "Malformed request body"),
     INVALID_REQUEST_PARAMETER(HttpStatus.BAD_REQUEST, "Invalid request parameter"),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "Resource not found"),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "HTTP method is not allowed for this endpoint"),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
+    ACCESS_DENIED(HttpStatus.FORBIDDEN, "Access denied"),
     DATA_CONFLICT(HttpStatus.CONFLICT, "Data integrity violation"),
 
     AI_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI service is unavailable"),

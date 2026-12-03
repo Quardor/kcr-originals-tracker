@@ -77,6 +77,16 @@ class ClientApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
+        mockMvc.perform(get("/api/v1/clients").param("search", "%")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(kcrCode))));
+
+        mockMvc.perform(get("/api/v1/clients").param("search", "%999%")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(kcrCode))));
+
         mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientType", "VIP")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())

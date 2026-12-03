@@ -117,6 +117,8 @@ class PrioritizeOut(ApiModel):
     criteria: CriteriaOut
     items: list[PrioritizedItemOut] = Field(default_factory=list)
     explanation: str
+    scanned: int
+    truncated: bool
 
 
 # --------------------------------------------------------------------------------------
@@ -130,17 +132,26 @@ class SummaryTotalsOut(ApiModel):
     not_transferred_documents: int
 
 
+# `scanned` + `truncated` (item 41) are flat fields on every analytics response
+# below and on PrioritizeOut: how many clients were actually processed and
+# whether AI_MAX_SCAN_CLIENTS cut the directory.
+
+
 class AnalyticsSummaryOut(ApiModel):
     generated_at: datetime
     totals: SummaryTotalsOut
     by_dynamics_category: dict[str, int]
     by_stage: dict[str, int]
+    scanned: int
+    truncated: bool
 
 
 class AnalyticsDynamicsOut(ApiModel):
     # Series keys are the canonical lower-cased DynamicsCategory names per §7.
     series: list[dict[str, JsonValue]]
     generated_at: datetime
+    scanned: int
+    truncated: bool
 
 
 class TopDebtItemOut(ApiModel):
@@ -157,6 +168,8 @@ class TopDebtItemOut(ApiModel):
 class AnalyticsTopDebtOut(ApiModel):
     items: list[TopDebtItemOut] = Field(default_factory=list)
     generated_at: datetime
+    scanned: int
+    truncated: bool
 
 
 class OperatorLoadOut(ApiModel):
@@ -176,6 +189,8 @@ class AnalyticsOperatorsOut(ApiModel):
     operators: list[OperatorLoadOut] = Field(default_factory=list)
     totals: OperatorsTotalsOut
     generated_at: datetime
+    scanned: int
+    truncated: bool
 
 
 # --------------------------------------------------------------------------------------

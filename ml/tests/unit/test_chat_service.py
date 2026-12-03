@@ -99,6 +99,21 @@ async def test_unknown_tool_returns_error_payload_not_crash() -> None:
     assert "unknown tool" in tool_message["content"]
 
 
+async def test_unexpected_enum_value_is_recoverable_tool_error() -> None:
+    """A handler ValueError (bogus enum from the model) must not break the iteration (item 55d)."""
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("search_clients", {"stage": "NOT_A_STAGE"}), StreamDone("tool_calls", None)],
+            text_script("Уточню этап из списка допустимых."),
+        ]
+    )
+    events = await collect(make_session(source, llm), "клиенты на этапе")
+    assert isinstance(events[-1], DoneEvent)  # the loop survived and finished the turn
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert "NOT_A_STAGE" in payload["error"]
+
+
 async def test_iteration_limit_raises_controlled_error() -> None:
     source = FakeDataSource(today=TODAY)
     scripts = [

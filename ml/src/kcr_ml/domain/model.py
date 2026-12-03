@@ -75,8 +75,10 @@ class SanctionStatus(StrEnum):
 class DynamicsCategory(StrEnum):
     """Snapshot dynamics categories — canonical 7 values (backend ARCHITECTURE.md §11.2).
 
-    kcr-backend will compute them at import (migration V11); until then kcr-ml
-    computes them deterministically from snapshot history (domain/dynamics.py).
+    Single source of the rules is kcr-backend (Java DynamicsService): the category
+    is computed there at snapshot import (migration V11) and arrives in the
+    snapshot payload (``dynamicsCategory``); kcr-ml never classifies snapshots
+    itself (item 42c).
     """
 
     NO_DEBT = "NO_DEBT"
@@ -120,13 +122,23 @@ class ClientView:
 
     @property
     def in_work(self) -> bool:
-        """A client is "in work" once an operator picked it out of the pool."""
-        return self.stage not in (WorkStage.NOT_IN_WORK, WorkStage.IN_POOL)
+        """In work = has an assignee or a working stage (item 55a).
+
+        Taking a client does not change its stage (item 44), so a client picked
+        from the pool into work may still sit on IN_POOL — the assignee counts.
+        """
+        return self.assignee_id is not None or self.stage not in (WorkStage.NOT_IN_WORK, WorkStage.IN_POOL)
 
 
 @dataclass(frozen=True, slots=True)
 class SnapshotView:
-    """One document transfer snapshot (backend SnapshotResponse)."""
+    """One document transfer snapshot (backend SnapshotResponse).
+
+    ``dynamics_category`` and ``previous_not_transferred`` are the values saved
+    by the backend at snapshot import — kcr-ml takes them as is (item 42c).
+    ``dynamics_category is None`` means the backend has no category for the
+    snapshot: consumers must treat it as "unknown", not guess one.
+    """
 
     id: int
     client_id: int
@@ -135,6 +147,8 @@ class SnapshotView:
     total_documents: int | None
     not_transferred_documents: int
     percent_not_transferred: float | None = None
+    dynamics_category: DynamicsCategory | None = None
+    previous_not_transferred: int | None = None
 
     @property
     def untransferred_percent(self) -> float | None:

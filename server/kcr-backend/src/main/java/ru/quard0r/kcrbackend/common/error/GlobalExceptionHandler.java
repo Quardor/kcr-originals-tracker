@@ -8,6 +8,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -15,9 +17,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
-import ru.quard0r.kcrbackend.common.error.ErrorResponse;
 
+import java.io.IOException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -67,6 +71,17 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler
+    ResponseEntity<ErrorResponse> exceptionHandler(MultipartException e)
+    {
+        if (hasIoCause(e))
+        {
+            log.error("Unhandled exception", e);
+            return respond(ErrorCode.INTERNAL_ERROR, new ErrorResponse(ErrorCode.INTERNAL_ERROR));
+        }
+        return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE, new ErrorResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE));
+    }
+
+    @ExceptionHandler
     ResponseEntity<ErrorResponse> exceptionHandler(HttpMessageNotReadableException e) {
         return respond(ErrorCode.MALFORMED_REQUEST_BODY, new ErrorResponse(ErrorCode.MALFORMED_REQUEST_BODY));
     }
@@ -86,6 +101,29 @@ public class GlobalExceptionHandler {
     ResponseEntity<ErrorResponse> exceptionHandler(MissingServletRequestParameterException e) {
         return respond(ErrorCode.INVALID_REQUEST_PARAMETER, new ErrorResponse(ErrorCode.INVALID_REQUEST_PARAMETER,
                 "Missing request parameter: " + e.getParameterName()));
+    }
+
+    @ExceptionHandler
+    ResponseEntity<ErrorResponse> exceptionHandler(HttpRequestMethodNotSupportedException e)
+    {
+        return respond(ErrorCode.METHOD_NOT_ALLOWED, new ErrorResponse(ErrorCode.METHOD_NOT_ALLOWED));
+    }
+
+    @ExceptionHandler
+    ResponseEntity<ErrorResponse> exceptionHandler(HttpMediaTypeNotSupportedException e)
+    {
+        return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE, new ErrorResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE));
+    }
+
+    @ExceptionHandler
+    ResponseEntity<ErrorResponse> exceptionHandler(MissingServletRequestPartException e)
+    {
+        if ("file".equals(e.getRequestPartName()))
+        {
+            return respond(ErrorCode.IMPORT_FILE_REQUIRED, new ErrorResponse(ErrorCode.IMPORT_FILE_REQUIRED));
+        }
+        ErrorCode errorCode = ErrorCode.VALIDATION_FAILED;
+        return respond(errorCode, new ErrorResponse(errorCode, "Missing request part: " + e.getRequestPartName()));
     }
 
     @ExceptionHandler
@@ -118,9 +156,22 @@ public class GlobalExceptionHandler {
         return matcher.find() ? matcher.group(1) : null;
     }
 
+    private boolean hasIoCause(Throwable e)
+    {
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause())
+        {
+            if (cause instanceof IOException)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @ExceptionHandler
-    void exceptionHandler(AccessDeniedException e) throws AccessDeniedException {
-        throw e;
+    ResponseEntity<ErrorResponse> exceptionHandler(AccessDeniedException e)
+    {
+        return respond(ErrorCode.ACCESS_DENIED, new ErrorResponse(ErrorCode.ACCESS_DENIED));
     }
 
     @ExceptionHandler

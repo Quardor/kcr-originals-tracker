@@ -4,6 +4,9 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
+import ru.quard0r.kcrbackend.clients.events.CallResult;
+import ru.quard0r.kcrbackend.clients.events.ClientEventType;
+import ru.quard0r.kcrbackend.clients.events.dto.EventCreateRequest;
 import ru.quard0r.kcrbackend.common.validation.Inn;
 import ru.quard0r.kcrbackend.common.validation.KcrCode;
 import ru.quard0r.kcrbackend.common.validation.Kpp;
@@ -11,6 +14,7 @@ import ru.quard0r.kcrbackend.common.validation.Kpp;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientRequestValidationTest {
@@ -82,6 +86,48 @@ class ClientRequestValidationTest {
                         null, null, null, null, null, null));
         assertEquals(1, violations.size());
         assertEquals("inn", violations.iterator().next().getPropertyPath().toString());
+    }
+
+    @Test
+    void eventCreateRequestAcceptsAbsoluteHttpAndHttpsRecordUrl()
+    {
+        EventCreateRequest https = new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "https://calls.local/rec/123", null);
+        assertTrue(validator.validate(https).isEmpty());
+
+        EventCreateRequest http = new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "http://calls.local/rec/123", null);
+        assertTrue(validator.validate(http).isEmpty());
+    }
+
+    @Test
+    void eventCreateRequestRejectsRecordUrlWithUnsupportedScheme()
+    {
+        Set<ConstraintViolation<EventCreateRequest>> javascript = validator.validate(new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "javascript:alert(1)", null));
+        assertEquals(1, javascript.size());
+        assertEquals("recordUrl", javascript.iterator().next().getPropertyPath().toString());
+
+        Set<ConstraintViolation<EventCreateRequest>> dataUrl = validator.validate(new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "data:text/html,<script>", null));
+        assertEquals(1, dataUrl.size());
+        assertEquals("recordUrl", dataUrl.iterator().next().getPropertyPath().toString());
+    }
+
+    @Test
+    void eventCreateRequestTreatsNullAndBlankRecordUrlAsValid()
+    {
+        assertTrue(validator.validate(new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null, null, null)).isEmpty());
+
+        EventCreateRequest blank = new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null, "   ", null);
+        assertTrue(validator.validate(blank).isEmpty());
+        assertNull(blank.recordUrl());
     }
 
     private Set<ConstraintViolation<Sample>> violations(Sample sample) {

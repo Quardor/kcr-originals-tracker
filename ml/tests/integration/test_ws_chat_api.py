@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+from datetime import date
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from kcr_ml.api import deps
 from kcr_ml.application.ports import StreamDone, ToolCall
 from tests.fakes import TEST_INTERNAL_TOKEN, ScriptedLlm, backend_headers, text_script
 
@@ -73,6 +75,20 @@ def test_chat_invalid_frame_closes_with_error(client: TestClient, admin_headers:
         # the server closes the connection afterwards; the transport then raises
         with contextlib.suppress(Exception):
             ws.receive_text()
+
+
+def test_chat_uses_injected_today(
+    app: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    """The WS endpoint takes «today» from the injectable get_today dependency (item 63)."""
+    injected = date(2026, 1, 15)
+    app.dependency_overrides[deps.get_today] = lambda: injected
+    llm = llm_factory(ScriptedLlm([text_script("Принято.")]))
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "вопрос"}))
+        _receive_until(ws, "assistant_done")
+    system_message = llm.calls[0]["messages"][0]
+    assert "Сегодня: 2026-01-15." in system_message["content"]
 
 
 def test_chat_refuses_foreign_callers_before_accept(client: TestClient) -> None:

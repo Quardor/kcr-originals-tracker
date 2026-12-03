@@ -15,7 +15,7 @@ os.environ.setdefault("LLM_BASE_URL", "http://llm.test/v1")
 os.environ.setdefault("LLM_API_KEY", "test-key")
 os.environ.setdefault("LLM_MODEL", "test-model")
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -45,14 +45,31 @@ def fake_source() -> FakeDataSource:
     return FakeDataSource(today=TODAY)
 
 
-@pytest.fixture
-def app(settings: Settings, fake_source: FakeDataSource) -> Any:
+def _install_app(
+    settings: Settings,
+    source: FakeDataSource,
+) -> Any:
     application = create_app(settings)
     application.dependency_overrides[deps.get_settings] = lambda: settings
-    application.dependency_overrides[deps.get_data_source] = lambda: fake_source
-    application.dependency_overrides[deps.get_ws_data_source] = lambda: fake_source
+    application.dependency_overrides[deps.get_data_source] = lambda: source
+    application.dependency_overrides[deps.get_ws_data_source] = lambda: source
     application.dependency_overrides[deps.get_today] = lambda: TODAY
     return application
+
+
+@pytest.fixture
+def app(settings: Settings, fake_source: FakeDataSource) -> Any:
+    return _install_app(settings, fake_source)
+
+
+@pytest.fixture
+def app_factory(settings: Settings) -> Callable[[FakeDataSource, dict[str, Any]], Any]:
+    """Build an app with a given data source and overridden setting values."""
+
+    def _make(source: FakeDataSource, **setting_overrides: Any) -> Any:
+        return _install_app(settings.model_copy(update=setting_overrides), source)
+
+    return _make
 
 
 @pytest.fixture
