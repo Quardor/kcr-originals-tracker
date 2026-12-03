@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 
@@ -22,4 +23,19 @@ public interface DocumentTransferSnapshotRepository extends JpaRepository<Docume
            "ORDER BY s.client.id ASC, s.snapshotDate ASC, s.id ASC")
     List<DocumentTransferSnapshot> findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(
             @Param("clientIds") Collection<Long> clientIds);
+
+    List<DocumentTransferSnapshot>
+    findByClientIdInAndSnapshotDateGreaterThanEqualOrderByClientIdAscSnapshotDateAscIdAsc(
+            Collection<Long> clientIds, LocalDate from);
+
+    List<DocumentTransferSnapshot> findByClientIdInAndSnapshotDateLessThanEqualOrderByClientIdAscSnapshotDateAscIdAsc(
+            Collection<Long> clientIds, LocalDate to);
+
+    @Query("SELECT s FROM DocumentTransferSnapshot s WHERE s.client.id IN :clientIds " +
+           "AND s.snapshotDate >= :from AND s.snapshotDate <= :to " +
+           "ORDER BY s.client.id ASC, s.snapshotDate ASC, s.id ASC")
+    List<DocumentTransferSnapshot> findByClientIdInAndSnapshotDateBetweenOrderByClientIdAscSnapshotDateAscIdAsc(
+            @Param("clientIds") Collection<Long> clientIds,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
 }
