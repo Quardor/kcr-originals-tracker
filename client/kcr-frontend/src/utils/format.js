@@ -62,6 +62,14 @@ export function formatPercent(value) {
   return `${Number.isInteger(value) ? value : Math.round(value * 10) / 10}%`;
 }
 
+/** Размер файла: «512 Б», «12.3 КБ» или «1.5 МБ»; нет значения — «—». */
+export function formatFileSize(bytes) {
+  if (bytes == null) return '—';
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
 export function initials(name) {
   if (!name) return '?';
   const parts = String(name).trim().split(/[\s._-]+/).filter(Boolean);

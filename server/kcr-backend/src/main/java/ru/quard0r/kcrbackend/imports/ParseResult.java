@@ -20,8 +20,4 @@ public final class ParseResult<T> {
         this.issues = List.copyOf(issues);
         this.skippedSheets = List.copyOf(skippedSheets);
     }
-
-    public boolean hasErrors() {
-        return !issues.isEmpty();
-    }
 }

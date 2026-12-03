@@ -1,0 +1,144 @@
+.import-session {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.import-session-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.import-session-title h3 {
+  margin: 0;
+  word-break: break-all;
+}
+
+.import-session-meta {
+  margin-top: var(--space-1);
+  font-size: var(--fs-sm);
+  color: var(--color-ink-muted);
+}
+
+.badge-import-previewed {
+  background: var(--color-warn-bg);
+  color: var(--color-warn);
+}
+
+.badge-import-applied {
+  background: var(--color-ok-bg);
+  color: var(--color-ok);
+}
+
+.badge-import-rejected {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+/* Предупреждение об устаревании: классификация разошлась с текущей базой. */
+.import-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-warn-bg);
+  color: var(--color-warn);
+  border-radius: var(--radius);
+}
+
+.import-session-counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius);
+}
+
+.import-counter {
+  display: flex;
+  flex-direction: column;
+}
+
+.import-counter-value {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.import-counter-label {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+}
+
+.import-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.import-session-codes {
+  margin-top: var(--space-4);
+}
+
+.import-session-rows {
+  margin-top: var(--space-4);
+}
+
+.import-session-rows .table-wrap {
+  margin-top: var(--space-3);
+}
+
+.codes-list {
+  margin: var(--space-3) 0;
+}
+
+.codes-items {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Строка с формой правки: выделяется на фоне таблицы. */
+.import-row-edit-row {
+  background: var(--color-surface-tint);
+}
+
+.import-row-edit-cell {
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+
+.import-row-edit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.import-row-edit-problem {
+  font-size: var(--fs-sm);
+  color: var(--color-ink-muted);
+}
+
+.import-row-edit-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* Тихая строка статуса после успешной правки строки. */
+.import-row-notice {
+  margin: var(--space-3) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-muted);
+}

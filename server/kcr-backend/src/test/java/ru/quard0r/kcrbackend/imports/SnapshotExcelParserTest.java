@@ -23,13 +23,13 @@ class SnapshotExcelParserTest {
     private final LocalDate snapshotDate = LocalDate.of(2026, 10, 20);
 
     @Test
-    void importsOnlySheetsOfSelectedPeriod() throws IOException {
+    void parsesTheOnlySheetOfTheFile() throws IOException {
         ParseResult<SnapshotCreateCommand> result = parser.parse(
                 new ByteArrayInputStream(snapshotWorkbook()), snapshotDate, "1 кв 2026");
 
         assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
         assertEquals(2, result.getCommands().size());
-        assertEquals(List.of("2 кв 2026"), result.getSkippedSheets());
+        assertTrue(result.getSkippedSheets().isEmpty());
 
         SnapshotCreateCommand first = result.getCommands().get(0);
         assertEquals("BTT76330", first.kcrCode());
@@ -40,66 +40,49 @@ class SnapshotExcelParserTest {
     }
 
     @Test
-    void matchesPeriodIgnoringCaseAndSpacing() throws IOException {
-        ParseResult<SnapshotCreateCommand> result = parser.parse(
-                new ByteArrayInputStream(snapshotWorkbook()), snapshotDate, "  1 КВ 2026  ");
+    void takesReportingPeriodFromRequestNotFromSheetName() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Произвольный лист");
+            header(sheet);
+            row(sheet, 2, "BTT76330", 96, 25);
+            workbook.write(out);
 
-        assertEquals(2, result.getCommands().size());
-        assertEquals("1 КВ 2026", result.getCommands().get(0).reportingPeriod());
+            ParseResult<SnapshotCreateCommand> result = parser.parse(
+                    new ByteArrayInputStream(out.toByteArray()), snapshotDate, "  1 кв 2026  ");
+
+            assertEquals(1, result.getCommands().size());
+            assertEquals("1 кв 2026", result.getCommands().get(0).reportingPeriod());
+        }
     }
 
     @Test
-    void reportsDuplicatesWithinSelectedPeriodSheet() throws IOException {
+    void reportsEverySheetAsSkippedWhenWorkbookHasSeveralSheets() throws IOException {
+        ParseResult<SnapshotCreateCommand> result = parser.parse(
+                new ByteArrayInputStream(severalSheetsWorkbook()), snapshotDate, "1 кв 2026");
+
+        assertEquals(0, result.getCommands().size());
+        assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
+        assertEquals(List.of("1 кв 2026", "2 кв 2026", "3 кв 2026"), result.getSkippedSheets());
+    }
+
+    @Test
+    void reportsDuplicatesWithinTheSheet() throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet first = workbook.createSheet("1 кв 2026");
-            header(first);
-            row(first, 2, "ISE83063", 100, 10);
-            row(first, 3, "ISE83063", 100, 12);
-            Sheet second = workbook.createSheet("2 кв 2026");
-            header(second);
-            row(second, 2, "ISE83063", 90, 5);
+            Sheet sheet = workbook.createSheet("1 кв 2026");
+            header(sheet);
+            row(sheet, 2, "ISE83063", 100, 10);
+            row(sheet, 3, "ISE83063", 100, 12);
             workbook.write(out);
 
             ParseResult<SnapshotCreateCommand> result =
                     parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "1 кв 2026");
 
             assertEquals(0, result.getCommands().size());
-            assertEquals(List.of("2 кв 2026"), result.getSkippedSheets());
             assertEquals(2, result.getIssues().size());
             assertEquals("1 кв 2026", result.getIssues().get(0).sheet());
             assertEquals(3, result.getIssues().get(0).row());
             assertEquals(4, result.getIssues().get(1).row());
         }
-    }
-
-    @Test
-    void reportsDuplicatesAcrossSheetsOfSamePeriod() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet first = workbook.createSheet("1 кв 2026");
-            header(first);
-            row(first, 2, "ISE83063", 100, 10);
-            Sheet second = workbook.createSheet("1  кв 2026");
-            header(second);
-            row(second, 2, "ISE83063", 90, 5);
-            workbook.write(out);
-
-            ParseResult<SnapshotCreateCommand> result =
-                    parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "1 кв 2026");
-
-            assertEquals(0, result.getCommands().size());
-            assertEquals(2, result.getIssues().size());
-            assertTrue(result.getIssues().get(0).message().contains("Duplicate KCR code"));
-        }
-    }
-
-    @Test
-    void reportsSkippedSheetsWhenNothingMatches() throws IOException {
-        ParseResult<SnapshotCreateCommand> result = parser.parse(
-                new ByteArrayInputStream(snapshotWorkbook()), snapshotDate, "9 кв 2026");
-
-        assertEquals(0, result.getCommands().size());
-        assertTrue(result.getIssues().isEmpty());
-        assertEquals(List.of("1 кв 2026", "2 кв 2026"), result.getSkippedSheets());
     }
 
     @Test
@@ -150,38 +133,13 @@ class SnapshotExcelParserTest {
     }
 
     @Test
-    void skipsSheetsOfOtherPeriodsWithoutIssues() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet other = workbook.createSheet("1 кв 2026");
-            other.createRow(0).createCell(0).setCellValue("данные другого периода");
-            Sheet good = workbook.createSheet("2 кв 2026");
-            header(good);
-            row(good, 2, "BTT76330", 69, 17);
-            workbook.write(out);
-
-            ParseResult<SnapshotCreateCommand> result =
-                    parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "2 кв 2026");
-
-            assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
-            assertEquals(1, result.getCommands().size());
-            assertEquals("2 кв 2026", result.getCommands().get(0).reportingPeriod());
-            assertEquals(69, result.getCommands().get(0).totalDocuments());
-            assertEquals(List.of("1 кв 2026"), result.getSkippedSheets());
-        }
-    }
-
-    @Test
-    void reportsSelectedPeriodSheetWithoutCounterColumn() throws IOException {
+    void reportsSheetWithoutCounterColumn() throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet broken = workbook.createSheet("1 кв 2026");
             Row brokenHeader = broken.createRow(1);
             brokenHeader.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
             Row brokenData = broken.createRow(2);
             brokenData.createCell(0).setCellValue("BTT76330");
-
-            Sheet good = workbook.createSheet("2 кв 2026");
-            header(good);
-            row(good, 2, "BTT76330", 69, 17);
             workbook.write(out);
 
             ParseResult<SnapshotCreateCommand> result =
@@ -244,6 +202,17 @@ class SnapshotExcelParserTest {
     }
 
     private byte[] snapshotWorkbook() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("1 кв 2026");
+            header(sheet);
+            row(sheet, 2, "BTT76330", 96, 25);
+            row(sheet, 3, "ORJ23818", 450, 88);
+            workbook.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private byte[] severalSheetsWorkbook() throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet first = workbook.createSheet("1 кв 2026");
             header(first);

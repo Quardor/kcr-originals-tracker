@@ -21,7 +21,15 @@ public enum ErrorCode {
 
     IMPORT_FILE_REQUIRED(HttpStatus.BAD_REQUEST, "Import file is required"),
     IMPORT_FILE_UNREADABLE(HttpStatus.BAD_REQUEST, "Unable to read the file as an Excel workbook"),
-    IMPORT_PERIOD_NOT_FOUND(HttpStatus.BAD_REQUEST, "No sheet matches the selected reporting period"),
+    IMPORT_SINGLE_SHEET_REQUIRED(HttpStatus.BAD_REQUEST, "Snapshot import file must contain exactly one sheet"),
+    IMPORT_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "Import session not found"),
+    IMPORT_SESSION_ALREADY_APPLIED(HttpStatus.CONFLICT, "Import session is already applied"),
+    IMPORT_SESSION_REJECTED(HttpStatus.CONFLICT, "Import session is rejected"),
+    IMPORT_SESSION_STALE(HttpStatus.CONFLICT, "Import session is stale: the data changed since the preview"),
+    IMPORT_ROW_NOT_FOUND(HttpStatus.NOT_FOUND, "Import row not found in the session"),
+    IMPORT_ROW_NOT_EDITABLE(HttpStatus.CONFLICT, "Import row cannot be edited in this session"),
+    IMPORT_ROW_KCR_CODE_DUPLICATE(HttpStatus.CONFLICT, "KCR code is already used by another row of this session"),
+    IMPORT_ROW_COUNTS_INVALID(HttpStatus.BAD_REQUEST, "Not transferred documents must not exceed total documents"),
 
     CLIENT_ALREADY_TAKEN(HttpStatus.CONFLICT, "Client is already taken by another operator"),
     CLIENT_NOT_IN_POOL(HttpStatus.CONFLICT, "Client is not available for taking in its current stage"),

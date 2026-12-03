@@ -2,12 +2,17 @@ package ru.quard0r.kcrbackend.imports;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellReference;
 import ru.quard0r.kcrbackend.common.validation.KcrCodeValidator;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,6 +38,11 @@ final class ExcelCells {
     private static final int CODE_COLUMN_SAMPLE_ROWS = 200;
     private static final int CODE_COLUMN_MIN_SAMPLE = 5;
     private static final double CODE_COLUMN_MATCH_RATE = 0.9;
+
+    private static final List<DateTimeFormatter> DATE_FORMATTERS = List.of(
+            DateTimeFormatter.ofPattern("d.M.uuuu").withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ISO_LOCAL_DATE);
 
     private ExcelCells() {
     }
@@ -96,6 +106,34 @@ final class ExcelCells {
 
     static boolean matchesKcrCode(String value) {
         return value != null && KCR_CODE_PATTERN.matcher(value).matches();
+    }
+
+    static LocalDate localDate(Cell cell) {
+        if (cell == null) {
+            return null;
+        }
+        if (cachedType(cell) == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+            return cell.getLocalDateTimeCellValue().toLocalDate();
+        }
+        String text = text(cell);
+        if (text == null) {
+            return null;
+        }
+        for (DateTimeFormatter formatter : DATE_FORMATTERS) {
+            LocalDate date = parseDate(text, formatter);
+            if (date != null) {
+                return date;
+            }
+        }
+        return null;
+    }
+
+    private static LocalDate parseDate(String text, DateTimeFormatter formatter) {
+        try {
+            return LocalDate.parse(text, formatter);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     static String columnLetter(int columnIndex) {
@@ -192,8 +230,10 @@ final class ExcelCells {
         }
         int best = -1;
         for (int column : aliasedColumns) {
-            if (codeMatches.getOrDefault(column, 0) > 0
-                    && (best == -1 || codeMatches.get(column) > codeMatches.get(best))) {
+            if (filled.getOrDefault(column, 0) == 0) {
+                continue;
+            }
+            if (best == -1 || codeMatches.getOrDefault(column, 0) > codeMatches.getOrDefault(best, 0)) {
                 best = column;
             }
         }

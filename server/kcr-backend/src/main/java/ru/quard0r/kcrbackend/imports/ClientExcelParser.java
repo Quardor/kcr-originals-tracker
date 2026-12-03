@@ -12,6 +12,7 @@ import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -119,6 +120,7 @@ public class ClientExcelParser {
 
         Boolean kcrActive = parseActive(sheetName, rowNumber, row, columns, rowIssues);
         Boolean kcrBlocked = parseBlocked(sheetName, rowNumber, row, columns, rowIssues);
+        LocalDate workStartDate = parseWorkStartDate(sheetName, rowNumber, row, columns, rowIssues);
 
         String flagsText = text(row, columns, Field.FLAGS);
         List<String> flags = flagsText == null ? null
@@ -144,6 +146,7 @@ public class ClientExcelParser {
                     .contactPerson(text(row, columns, Field.CONTACT_PERSON))
                     .contactPhone(text(row, columns, Field.CONTACT_PHONE))
                     .contactEmail(text(row, columns, Field.CONTACT_EMAIL))
+                    .workStartDate(workStartDate)
                     .build()));
         } else {
             issues.addAll(rowIssues);
@@ -184,6 +187,23 @@ public class ClientExcelParser {
         rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.KCR_BLOCKED),
                 "Unknown blockage value '%s', expected 'да' or 'нет'".formatted(value)));
         return null;
+    }
+
+    private LocalDate parseWorkStartDate(String sheetName, int rowNumber, Row row,
+                                         Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues) {
+        ColumnBinding binding = columns.get(Field.WORK_START_DATE);
+        if (binding == null) {
+            return null;
+        }
+        Cell cell = row.getCell(binding.index());
+        LocalDate workStartDate = ExcelCells.localDate(cell);
+        String text = ExcelCells.text(cell);
+        if (workStartDate == null && text != null) {
+            rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.WORK_START_DATE),
+                    "Work start date '%s' is not a valid date, expected DD.MM.YYYY or YYYY-MM-DD"
+                            .formatted(text)));
+        }
+        return workStartDate;
     }
 
     private void excludeDuplicateCodes(List<RowCommand> rows, List<ParseIssue> issues) {
@@ -263,7 +283,8 @@ public class ClientExcelParser {
         FLAGS("спец. признаки", "спец признаки", "специальные признаки", "признаки"),
         CONTACT_PERSON("контактное лицо"),
         CONTACT_PHONE("контактный телефон", "телефон"),
-        CONTACT_EMAIL("контактный email", "email", "e-mail", "почта");
+        CONTACT_EMAIL("контактный email", "email", "e-mail", "почта"),
+        WORK_START_DATE("дата начала работы", "дата начала работы с кцр", "дата начала сотрудничества");
 
         final List<String> aliases;
 
