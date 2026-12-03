@@ -1,5 +1,7 @@
 package ru.quard0r.kcrbackend.imports;
 
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -10,6 +12,7 @@ import ru.quard0r.kcrbackend.clients.model.ClientType;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -230,6 +233,147 @@ class ClientExcelParserTest {
             assertEquals(1, result.getIssues().size());
             assertNull(result.getIssues().get(0).sheet());
             assertTrue(result.getIssues().get(0).message().contains("No data rows found"));
+        }
+    }
+
+    @Test
+    void parsesWorkStartDateFromExcelDateCell() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Дата начала работы");
+            CellStyle dateStyle = workbook.createCellStyle();
+            dateStyle.setDataFormat(workbook.createDataFormat().getFormat("dd.mm.yyyy"));
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue("SSO90000");
+            Cell dateCell = data.createCell(2);
+            dateCell.setCellStyle(dateStyle);
+            dateCell.setCellValue(LocalDate.of(2026, 4, 1));
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
+            assertEquals(1, result.getCommands().size());
+            assertEquals(LocalDate.of(2026, 4, 1), result.getCommands().get(0).workStartDate());
+        }
+    }
+
+    @Test
+    void parsesWorkStartDateFromText() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Дата начала работы");
+            String[] values = {"01.04.2026", "2026-04-01", "1.4.2026", "01/04/2026"};
+            for (int i = 0; i < values.length; i++) {
+                Row data = sheet.createRow(i + 2);
+                data.createCell(1).setCellValue("SSO9000" + i);
+                data.createCell(2).setCellValue(values[i]);
+            }
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
+            assertEquals(4, result.getCommands().size());
+            for (ClientUpsertCommand command : result.getCommands()) {
+                assertEquals(LocalDate.of(2026, 4, 1), command.workStartDate());
+            }
+        }
+    }
+
+    @Test
+    void workStartDateIsOptional() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Дата начала работы");
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue("SSO90000");
+            data.createCell(2);
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
+            assertEquals(1, result.getCommands().size());
+            assertNull(result.getCommands().get(0).workStartDate());
+        }
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue("SSO90000");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
+            assertEquals(1, result.getCommands().size());
+            assertNull(result.getCommands().get(0).workStartDate());
+        }
+    }
+
+    @Test
+    void rejectsInvalidWorkStartDate() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Дата начала работы");
+            String[] values = {"31.02.2026", "начало 2026", "01.01.26"};
+            for (int i = 0; i < values.length; i++) {
+                Row data = sheet.createRow(i + 2);
+                data.createCell(1).setCellValue("SSO9000" + i);
+                data.createCell(2).setCellValue(values[i]);
+            }
+            Row numeric = sheet.createRow(5);
+            numeric.createCell(1).setCellValue("SSO90004");
+            numeric.createCell(2).setCellValue(2026);
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(4, result.getIssues().size());
+            for (ParseIssue issue : result.getIssues()) {
+                assertEquals("Дата начала работы", issue.column());
+                assertTrue(issue.message().startsWith("Work start date '"));
+            }
+        }
+    }
+
+    @Test
+    void recognizesWorkStartDateHeaderAliases() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet first = workbook.createSheet("Все КЦР");
+            Row firstHeader = first.createRow(1);
+            firstHeader.createCell(1).setCellValue("Код КЦР");
+            firstHeader.createCell(2).setCellValue("Дата начала работы с КЦР");
+            Row firstData = first.createRow(2);
+            firstData.createCell(1).setCellValue("SSO90000");
+            firstData.createCell(2).setCellValue("01.04.2026");
+            Sheet second = workbook.createSheet("Все КЦР 2");
+            Row secondHeader = second.createRow(1);
+            secondHeader.createCell(1).setCellValue("Код КЦР");
+            secondHeader.createCell(2).setCellValue("Дата начала сотрудничества");
+            Row secondData = second.createRow(2);
+            secondData.createCell(1).setCellValue("JFM31276");
+            secondData.createCell(2).setCellValue("2026-04-01");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
+            assertEquals(2, result.getCommands().size());
+            assertEquals(LocalDate.of(2026, 4, 1), result.getCommands().get(0).workStartDate());
+            assertEquals(LocalDate.of(2026, 4, 1), result.getCommands().get(1).workStartDate());
         }
     }
 
