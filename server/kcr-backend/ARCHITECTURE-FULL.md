@@ -134,16 +134,32 @@ ru.quard0r.kcrbackend
 │                             method-validation параметров и catch-all 500 (п. 32 §10)
 ├── config/                 — конфигурация Spring (SecurityConfig: security-цепочка, CORS, бины;
 │                             JpaAuditingConfig — @CreatedDate, п. 24 §10)
-├── imports/                — Excel-импорт (feature-пакет §11.5, включает ImportController;
-│                             `import` — ключевое слово Java):
-│                             ClientExcelParser / SnapshotExcelParser — тонкие адаптеры реальных
-│                             выгрузок → командные DTO (§11.6); форматы ИНН/КПП/кода KCR
-│                             проверяются общими правилами common/validation; ExcelCells —
-│                             чтение ячеек, нормализация заголовков, поиск колонки кода KCR;
-│                             ParseResult/ParseIssue; dto/ (командные DTO + отчёты preview/apply);
-│                             ClientUpsertService / SnapshotImportService — upsert и применение
-│                             (записывают события IMPORT в историю, §11.2);
-│                             REST-эндпоинты — ImportController (§11.4, 2026-11-04)
+├── imports/                — импорт Excel через сессии загрузок (2026-12-03, feature-пакет
+│                             §11.5; `import` — ключевое слово Java): ImportController —
+│                             /api/v1/import/clients|snapshots/preview, ImportSessionController
+│                             — /api/v1/import/sessions/** (список/карточка/строки/файл,
+│                             apply/refresh/discard, §11.4); ImportSessionService — жизненный
+│                             цикл сессии: создание-предпросмотр (разбор файла, план и
+│                             сохранение сессии, строк и файла в одной транзакции), применение
+│                             по id сессии (блокировка строки, проверка статуса и устаревания),
+│                             пересчёт, отзыв, список, карточка, файл; ImportRowService —
+│                             staging-строки: сериализация/разбор payload, сохранение и
+│                             перезапись классификации при пересчёте, сравнение с планом,
+│                             счётчики; ClientUpsertService / SnapshotImportService разбиты на
+│                             parse / plan (только читает базу) / apply(plan, sessionId,
+│                             author) — записывают события IMPORT в историю (§11.2);
+│                             ClientExcelParser / SnapshotExcelParser — тонкие адаптеры
+│                             реальных выгрузок → командные DTO (§11.6); форматы ИНН/КПП/
+│                             кода KCR проверяются общими правилами common/validation;
+│                             ExcelCells — чтение ячеек, нормализация заголовков, поиск
+│                             колонки кода KCR; ParseResult/ParseIssue; model/ —
+│                             ImportSession, ImportSessionFile, ImportRow, enum'ы ImportType/
+│                             ImportSessionStatus/ImportRowAction; repository/ —
+│                             ImportSessionRepository (PESSIMISTIC_WRITE, @EntityGraph),
+│                             ImportSessionFileRepository, ImportRowRepository; dto/ —
+│                             командные DTO (ClientUpsertCommand, SnapshotCreateCommand)
+│                             и ответы сессий (ImportSessionResponse,
+│                             ImportSessionDetailResponse, ImportRowResponse)
 ├── security/               — JWT-инфраструктура (JwtService — выдача access-токенов,
 │                             JwtAuthenticationConverter — валидированный токен →
 │                             аутентификация (Caffeine-кэш principal'ов),
@@ -174,7 +190,7 @@ security  → users, common
 clients   → snapshots, users, common      (clients.events → clients — тот же домен)
 snapshots → clients.model                 (только Client: FK и createdAt для правила «новичок»)
 imports   → clients (+ clients.events, включая репозитории — ради батчевой записи),
-            snapshots, users.model
+            snapshots, users.model, common
 config    → security, ai                  (регистрация WebSocket-хендлера чата)
 ```
 
@@ -189,12 +205,13 @@ config    → security, ai                  (регистрация WebSocket-х
 ## 4. Доменная модель
 
 Раздел описывает реализованные сущности. Все целевые таблицы ТЗ созданы миграциями
-`V1`–`V13` (схемы таблиц — в SQL-файлах `src/main/resources/db/migration`); ИИ-помощник реализован
+`V1`–`V14` (схемы таблиц — в SQL-файлах `src/main/resources/db/migration`); ИИ-помощник реализован
 отдельным сервисом `ml/` и своих таблиц в этой БД не имеет.
 
-Первичные ключи — суррогатные `id`. У `clients`, `client_events` и `document_transfer_snapshots`
-единственный генератор id — sequence с шагом 50 (`clients_seq`, `client_events_seq`,
-`document_transfer_snapshots_seq`; `V12__batch_sequences.sql`, `V13__identity_to_sequences.sql`).
+Первичные ключи — суррогатные `id`. У `clients`, `client_events`, `document_transfer_snapshots`
+и `import_row` единственный генератор id — sequence с шагом 50 (`clients_seq`, `client_events_seq`,
+`document_transfer_snapshots_seq`; `V12__batch_sequences.sql`, `V13__identity_to_sequences.sql`;
+`import_row_seq` — `V14__import_sessions.sql`).
 Hibernate берёт у sequence пул id и выдаёт их подряд (`@GeneratedValue(strategy = SEQUENCE)` +
 `allocationSize = 50` — это позволяет батчить INSERT при импорте); вставка мимо Hibernate (сырой
 INSERT без `id`: `JdbcTemplate`, ручной SQL) получает значение из той же sequence через
@@ -403,6 +420,110 @@ ClaimStatus: `NEW`, `SENT`, `RECEIVED`, `SATISFIED`, `CANCELLED`; SanctionStatus
 `APPLIED`, `CANCELLED` (наборы приняты 2026-11-08, вопрос 3 §11.7; расширение — миграцией
 CHECK-констрейнта). Хранятся varchar + CHECK, PATCH-семантика «null = не менять».
 
+### ImportSession (`import_session`)
+Загрузка Excel как единица работы (`V14__import_sessions.sql`, 2026-12-03): импорт переведён на
+staging — предпросмотр разбирает файл один раз и в одной транзакции сохраняет сессию (статус
+`PREVIEWED`) со строками (`import_row`), файлом (`import_session_file` — bytea, связь 1:1,
+unique `session_id`, ON DELETE CASCADE) и счётчиками; применение, пересчёт и отзыв идут по id
+сессии (`imports/ImportSessionService`), повторной загрузки файла не требуется. Доменные правила:
+
+- жизненный цикл `PREVIEWED` → `APPLIED` (подтверждение) | `REJECTED` (отзыв); подтверждать может
+  любой администратор, не только загрузивший, — автор событий `IMPORT` и есть подтверждающий
+  (в комментарии события — номер загрузки);
+- применение — одна транзакция: строка сессии читается с блокировкой (`PESSIMISTIC_WRITE`),
+  статус проверяется (`APPLIED` → 409 `IMPORT_SESSION_ALREADY_APPLIED`, `REJECTED` → 409
+  `IMPORT_SESSION_REJECTED`), план строится заново по текущей базе; расхождение с сохранённой
+  классификацией строк — 409 `IMPORT_SESSION_STALE`, ничего не записывается: пользователь
+  пересчитывает превью (`POST …/refresh`) и подтверждает заново;
+- пересчёт и отзыв доступны только для `PREVIEWED`; отзыв сразу удаляет строки и файл — у
+  отклонённой сессии остаются заголовок и счётчики;
+- признак устаревания (`stale` в карточке) считается только в карточке, при пересчёте и применении,
+  в списке его нет;
+- `duplicateSession` — зарезервирован: на стадии 2 туда запишется id последней применённой сессии
+  с тем же типом, хешем файла и параметрами среза (предупреждение о повторной загрузке того же
+  файла; сама загрузка не блокируется).
+
+| Поле | Тип | Ограничения |
+|---|---|---|
+| id | Long | PK, IDENTITY |
+| importType | ImportType | not null — `CLIENTS`/`SNAPSHOTS`, varchar + CHECK |
+| status | ImportSessionStatus | not null — `PREVIEWED`/`APPLIED`/`REJECTED`, varchar + CHECK |
+| fileName | String | not null — имя из загрузки без фрагментов пути, обрезано до 255 символов, пустое → `import.xlsx` |
+| fileSize | long | not null — размер файла в байтах |
+| fileSha256 | String | not null, `varchar(64)` — SHA-256 содержимого файла, шестнадцатеричная строка |
+| snapshotDate | LocalDate | опционален — дата среза (только `SNAPSHOTS`); при применении больше не передаётся — берётся из сессии |
+| reportingPeriod | String | опционален — отчётный период как введён администратор (только `SNAPSHOTS`) |
+| skippedSheets | List\<String\> | колонка `skipped_sheets varchar(255)[]`, как `flags` у `Client` |
+| rowsTotal, createCount, updateCount, unchangedCount, unmatchedCount, issueCount | int | not null — счётчики строк по действиям; `unchangedCount` до стадии 3 всегда 0; `issueCount` считает `ISSUE` и `SKIPPED` вместе |
+| duplicateSession | ImportSession | @ManyToOne LAZY, опционален — `duplicate_session_id`, зарезервирован (стадия 2) |
+| createdBy | User | @ManyToOne LAZY, not null — кто загрузил |
+| createdAt, previewedAt | Instant | not null — момент создания и предпросмотра (`previewedAt` обновляется при пересчёте) |
+| appliedBy, appliedAt | User, Instant | опциональны — проставляются при применении |
+| rejectedBy, rejectedAt | User, Instant | опциональны — проставляются при отзыве |
+
+Индексы (`V14`): `idx_import_session_status_created_at (status, created_at DESC)` и
+`idx_import_session_created_by_status (created_by_id, status)` — список загрузок с фильтрами по
+статусу и «Мои загрузки»; `idx_import_session_type_sha256 (import_type, file_sha256)` — поиск
+последней применённой сессии с тем же файлом (стадия 2).
+
+### ImportRow (`import_row`)
+Staging-строка сессии (`V14__import_sessions.sql`): одна строка на команду (`ClientUpsertCommand`
+или `SnapshotCreateCommand`, сериализованную в `payload`) или на ошибку разбора; после применения
+остаётся в таблице как журнал загрузки — версии записей клиентов и срезов не заводятся. Загрузка
+команд, перезапись классификации при пересчёте и сравнение с планом — `imports/ImportRowService`.
+
+| Поле | Тип | Ограничения |
+|---|---|---|
+| id | Long | PK, SEQUENCE `import_row_seq` (шаг 50, `allocationSize = 50` — строки вставляются батчем; `V14`) |
+| session | ImportSession | @ManyToOne LAZY, not null — FK `session_id`, ON DELETE CASCADE |
+| rowNo | int | not null, колонка `row_no` — сквозной номер: команды в порядке разбора, затем ошибки разбора |
+| action | ImportRowAction | not null — `CREATE`/`UPDATE`/`UNCHANGED`/`UNMATCHED`/`ISSUE`/`SKIPPED`, varchar + CHECK |
+| kcrCode | String | опционален — код KCR строки, заполняется там, где он есть |
+| targetClientId | Long | опционален — id затронутого клиента; обычная колонка, ассоциации с `Client` нет |
+| sheet, excelRow, excelColumn | String, Integer, String | опциональны — адрес строки в файле (для ошибок разбора) |
+| message | String | varchar(1024), опционален — причина отбрасывания (`ISSUE`/`SKIPPED`) |
+| resolvedTotal | Integer | опционален — только у срезов: итог, который будет записан (из файла или унаследованный) |
+| payload | String | колонка `payload jsonb` — команда как JSON; у `ISSUE` пусто |
+
+Классификация: `CREATE` — будет создан клиент или срез; `UPDATE` — поля клиента будут обновлены;
+`UNCHANGED` — «поля не изменятся», зарезервирован до стадии 3 (настоящий расчёт различия полей
+не сделан, любая команда обновления пока классифицируется как `UPDATE` и пишет событие `IMPORT` —
+п. 50 §10); `UNMATCHED` — кода KCR нет среди клиентов (срезы); `SKIPPED` — команду применить нельзя
+(новый клиент без ИНН или названия), причина в `message`; `ISSUE` — строка отброшена при разборе
+файла, `payload` нет, адрес — в `sheet`/`excel_row`/`excel_column`. Индексы (`V14`):
+`idx_import_row_session_action (session_id, action)` и `idx_import_row_session_row_no
+(session_id, row_no)` — постраничная выдача строк карточки с фильтром по действию. Ориентир
+объёма: загрузка клиентов — около 6 тыс. строк на файл, `payload` — около 0,5 КБ.
+
+**Правка строки (2026-12-04).** Проблемную строку сессии (`ISSUE`, `SKIPPED`, `UNMATCHED`) можно
+исправить, пока сессия в статусе `PREVIEWED`: `PUT /api/v1/import/sessions/{id}/rows/{rowId}/client`
+(сессии `CLIENTS`, тело `ImportClientRowRequest`) и `PUT …/rows/{rowId}/snapshot` (сессии
+`SNAPSHOTS`, тело `ImportSnapshotRowRequest`), обе операции — только `ADMIN`. Запрос заменяет
+команду строки (`payload`); строка повторно классифицируется по текущей базе тем же `plan`, что
+и предпросмотр (для одной команды), — обновляются `action`, `kcr_code`, `target_client_id`,
+`resolved_total`, `message`, адрес ошибки разбора (`sheet`, `excel_row`, `excel_column`)
+сбрасывается, счётчики сессии пересчитываются; `previewed_at` не меняется — правка не является
+пересчётом. Ответ — обновлённый `ImportRowResponse`; теперь он несёт и `id`, `clientCommand`,
+`snapshotCommand` (сохранённая команда; у строк без `payload` — null). Валидация — те же правила
+формата, что при разборе файла: код KCR (`KcrCodeValidator.REGEX`), ИНН (10 или 12 цифр, если
+заполнен), КПП (9 цифр, если заполнен); у срезов счётчики — целые неотрицательные,
+`notTransferredDocuments` обязателен и не превышает `totalDocuments` (400
+`IMPORT_ROW_COUNTS_INVALID`), нарушение формата полей — 400 `VALIDATION_FAILED`; дату среза и
+отчётный период срез берёт из сессии, не из запроса. Пустые строки сохраняются как null, код KCR
+обрезается и приводится к верхнему регистру. Код KCR не должен совпадать с кодом другой строки
+той же сессии (409 `IMPORT_ROW_KCR_CODE_DUPLICATE`) — иначе применение сессии упрётся в дубль;
+строки нет в сессии — 404 `IMPORT_ROW_NOT_FOUND`; действие не в редактируемом наборе или тип
+эндпоинта не совпал с типом сессии — 409 `IMPORT_ROW_NOT_EDITABLE`; применённая/отозванная сессия
+— 409 `IMPORT_SESSION_ALREADY_APPLIED`/`IMPORT_SESSION_REJECTED`. Код:
+`ImportSessionService.updateClientRow`/`updateSnapshotRow` (блокировка строки и проверка статуса
+как у apply/refresh, через `lockedSession`), `ImportRowService.rewriteRow` (две перегрузки),
+`ImportRowRepository.findBySessionIdAndId` и `existsBySessionIdAndKcrCodeAndIdNot`; фронтенд —
+кнопка «Изменить» и инлайн-форма `ImportRowEditForm` на проблемных строках панели предпросмотра
+(`ImportSessionView`). Ограничения — п. 66 §10: правка не логируется — кто, когда и что изменил,
+не сохраняется, прежний `payload` затирается и исходные значения остаются только в скачиваемом
+файле; у строк, отброшенных парсером (`ISSUE`), хранятся только причина и адрес — значения их
+полей потеряны, и форма правки для них стартует пустой.
+
 ## 5. Аутентификация (JWT)
 
 Схема stateless, без сессий (`SessionCreationPolicy.STATELESS`), CSRF отключён.
@@ -595,7 +716,15 @@ HTTP-статус и сообщение по умолчанию, имя конс
 | `INVALID_SORT_FIELD` / `INVALID_SORT_DIRECTION` | 400 | GET /clients (whitelist сортировки) |
 | `IMPORT_FILE_REQUIRED` | 400 | импорт Excel: часть `file` отсутствует в запросе (`MissingServletRequestPartException`) либо пуста (§11.4) |
 | `IMPORT_FILE_UNREADABLE` | 400 | импорт Excel: файл не разбирается как книга Excel (недоверенный ввод; это клиентская ошибка, не внутренняя — причина логируется, в ответ не попадает) |
-| `IMPORT_PERIOD_NOT_FOUND` | 400 | импорт срезов: ни один лист файла не совпал с выбранным отчётным периодом (фильтр по периоду, §9) |
+| `IMPORT_SINGLE_SHEET_REQUIRED` | 400 | импорт срезов: в файле не ровно один лист (§9) |
+| `IMPORT_SESSION_NOT_FOUND` | 404 | сессия загрузки по id не существует (карточка, строки, файл, apply/refresh/discard) |
+| `IMPORT_SESSION_ALREADY_APPLIED` | 409 | `POST /api/v1/import/sessions/{id}/apply`: сессия уже применена — повторное подтверждение |
+| `IMPORT_SESSION_REJECTED` | 409 | `POST /api/v1/import/sessions/{id}/apply`: сессия отозвана |
+| `IMPORT_SESSION_STALE` | 409 | `POST /api/v1/import/sessions/{id}/apply`: план, перестроенный по текущей базе, разошёлся с сохранённой классификацией строк (данные изменились со времени предпросмотра) — ничего не записано, сессию нужно пересчитать и подтвердить заново (§9) |
+| `IMPORT_ROW_NOT_FOUND` | 404 | правка строки сессии (2026-12-04, `PUT …/sessions/{id}/rows/{rowId}/client|snapshot`): строки с таким id в этой сессии нет |
+| `IMPORT_ROW_NOT_EDITABLE` | 409 | правка строки сессии: действие строки не в редактируемом наборе (`ISSUE`/`SKIPPED`/`UNMATCHED`) либо тип эндпоинта (client/snapshot) не совпал с типом сессии |
+| `IMPORT_ROW_KCR_CODE_DUPLICATE` | 409 | правка строки сессии: код KCR уже используется другой строкой той же сессии — применение сессии упёрлось бы в дубликат |
+| `IMPORT_ROW_COUNTS_INVALID` | 400 | правка строки среза: `notTransferredDocuments` обязателен и не должен превышать `totalDocuments` |
 | `CLIENT_ALREADY_TAKEN` | 409 | `POST /clients/{id}/take`: клиент уже занят другим ответственным |
 | `CLIENT_NOT_IN_POOL` | 409 | `POST /clients/{id}/take`: клиент не в `IN_POOL` (взятие только из пула, §11.4) |
 | `USER_NOT_FOUND` | 404 | `PATCH /clients/{id}/assignment`: назначаемый пользователь не существует |
@@ -706,7 +835,7 @@ kcr-ml нужен `ML_INTERNAL_TOKEN`, короче 32 байт бэкенд н�
 Часовой пояс контейнера — UTC: cron очистки токенов `0 0 4 * * *` срабатывает в 07:00 МСК;
 «сегодня» от даты UTC больше не зависит — считается в бизнес-зоне (п. 54 §10).
 
-Схема БД управляется Flyway: SQL-миграции в `src/main/resources/db/migration` (`V1`–`V13`,
+Схема БД управляется Flyway: SQL-миграции в `src/main/resources/db/migration` (`V1`–`V14`,
 перечень ниже) применяются при старте приложения до
 инициализации JPA; история — в таблице `flyway_schema_history`. В Boot 4 автоконфигурация Flyway
 вынесена в отдельный модуль `spring-boot-flyway` (зависимость вместо голого `flyway-core`,
@@ -728,6 +857,7 @@ kcr-ml нужен `ML_INTERNAL_TOKEN`, короче 32 байт бэкенд н�
 | `V11__snapshot_dynamics_and_call_list.sql` | `dynamics_category`, `previous_not_transferred`; `call_list_items` |
 | `V12__batch_sequences.sql` | sequence-ы `clients_seq`, `client_events_seq`, `document_transfer_snapshots_seq` (шаг 50, `MINVALUE 0`) для батчинга; счётчики инициализируются текущим `MAX(id)` |
 | `V13__identity_to_sequences.sql` | у `clients`, `client_events`, `document_transfer_snapshots` снят IDENTITY, колонка `id` получает `DEFAULT nextval('<таблица>_seq'::regclass)`, sequence привязана к колонке (`OWNED BY`, `MINVALUE 0`), счётчик пересинхронизирован с `MAX(id)` |
+| `V14__import_sessions.sql` | сессии загрузок импорта: `import_session`, `import_session_file`, `import_row`; sequence `import_row_seq` (порция 50) |
 
 Файлы миграций после применения не редактируются — любое изменение схемы в новую `V<n>__*.sql`.
 Единственное исключение сделано 2026-11-28 для `V12` с разрешения владельца проекта: миграция ещё
@@ -790,8 +920,11 @@ docker compose down              # остановить; down -v — вмест�
 - аутентификация: register/login/refresh/logout, ротация refresh-токенов с reuse-detection,
   антибрутфорс (rate limiting + блокировка аккаунта), bootstrap администратора (§5);
 - клиенты: CRUD, поиск и фильтры, атомарное взятие, переназначение, этапы (§4, §11.4);
-- Excel-импорт клиентов и срезов: предпросмотр/применение, фильтр листов по отчётному периоду,
-  наследование итога, батчевая запись (§3, §11.4);
+- Excel-импорт клиентов и срезов — переведён на сессии загрузок (2026-12-03): предпросмотр разбирает
+  файл один раз и сохраняет сессию со строками и файлом, подтверждение — по id сессии с проверкой
+  устаревания (409 `IMPORT_SESSION_STALE`), есть история загрузок и повторное подтверждение после
+  пересчёта; у срезов один лист в файле, период и дата — параметры предпросмотра, наследование
+  итога, батчевая запись (§3, §11.4);
 - операторский цикл: единая история клиента, ручные события, «сегодня нужно», претензии и санкции;
 - динамика: 7 категорий, сохранение в срезе, сводка `ClientDebtInfo`;
 - единый закреплённый список на обзвон: preview / generate / call-list / clear;
@@ -809,7 +942,7 @@ docker compose down              # остановить; down -v — вмест�
 | Живой прогон контракта ошибок | подтверждены пробелы из §6 — закрыты 2026-12-03 (§6) |
 
 Известные проблемы и требуемые изменения — §10 (открыты пп. 18, 19, 21, 22, 24–26, 33–37,
-40, 41, 44–54, 56 и 58–64). Остаток плана ТЗ — §11.8.
+40, 41, 44–54, 56 и 58–65). Остаток плана ТЗ — §11.8.
 
 ### Хронология работ
 
@@ -904,9 +1037,10 @@ docker compose down              # остановить; down -v — вмест�
   (команды + `ParseIssue` с листом/строкой/колонкой/причиной; строки с ошибками в команды не
   попадают). Толерантность к реальным файлам: заголовок ищется в первых 10 строках по
   нормализованным алиасам (регистр, ё, пробелы, включая опечатки вида «Наитменование»,
-  «Уникальны обезличинный»); колонка кода KCR — по алиасам с фолбэком на содержимое
-  (в выгрузке клиентов заголовок «Код КЦР» стоит над пустой колонкой, коды — в колонке A без
-  заголовка); паттерн кода `^[A-Za-z]{3}\d{5}$` + верхний регистр; ИНН 10/12 цифр, КПП 9 цифр;
+  «Уникальны обезличинный»); колонка кода KCR — первично по заголовку «Код КЦР» (и его алиасам),
+  поиск по содержимому — фолбэк для старого лейаута экспорта (в выгрузке клиентов заголовок
+  «Код КЦР» стоит над пустой колонкой, коды — в колонке A без заголовка); паттерн кода
+  `^[A-Za-z]{3}\d{5}$` + верхний регистр; ИНН 10/12 цифр, КПП 9 цифр;
   булевы словари («Дейсвующий»/«Не действующий» — с опечаткой источника, «да»/«нет»);
   счётчики — целые, ≥ 0, долг ≤ всего (зеркало CHECK V4); вставленные текстом ошибки Excel
   («#N/A» и др.) трактуются как пустые значения, но строка с ними не считается пустой —
@@ -1319,6 +1453,79 @@ docker compose down              # остановить; down -v — вмест�
   (категория и `previousNotTransferred` берутся из `SnapshotResponse`), русские подписи `reasons`,
   `in_work` = «есть ответственный или рабочий этап», нейтрализация формул в экспорте xlsx,
   `BUSINESS_ZONE`/`BACKEND_CONCURRENCY` — его ARCHITECTURE.md.
+- в импорте клиентов появилась необязательная колонка «Дата начала работы» (2026-12-03): алиасы —
+  «Дата начала работы с КЦР», «Дата начала сотрудничества»; значением может быть ячейка Excel
+  с датным форматом либо текст DD.MM.YYYY / D.M.YYYY / YYYY-MM-DD / DD/MM/YYYY со строгой проверкой
+  календаря («31.02.2026» — ошибка, а не перенос на март); пустая ячейка и отсутствие колонки дают
+  null без замечаний, невалидное значение — ParseIssue («Work start date …») и строка в команды
+  не попадает; дата пока только парсится в `ClientUpsertCommand`, на клиенте не хранится.
+- колонка с заголовком «Код КЦР» (и её алиасами) стала первичным источником кодов KCR (2026-12-03):
+  она используется, если в выборке строк есть хоть одно значение, — без требования совпадения с
+  паттерном (раньше нужен был хотя бы один код, иначе парсер угадывал колонку по содержимому);
+  поиск по содержимому остался только для старого лейаута экспорта (коды в колонке A без
+  заголовка, «Код КЦР» пуст); невалидные коды под заголовком теперь дают построчное
+  «Value … does not look like a KCR code» вместо листового «KCR code column not found».
+
+- импорт срезов отвязан от названия листа (2026-12-03): выгрузка срезов гарантированно содержит
+  один лист, поэтому импортируется единственный лист файла независимо от его имени; отчётный
+  период и дата среза — то, что вводит администратор при импорте (параметр `reportingPeriod`
+  обязателен, хранится как введённый, `strip`; решение пользователя — период остаётся полем, а не
+  именем листа); листов в файле не ровно один → 400 `IMPORT_SINGLE_SHEET_REQUIRED` (заменил
+  `IMPORT_PERIOD_NOT_FOUND` — подбор листа по имени больше не нужен); `skippedSheets` удалён из
+  отчётов preview/apply; подсказка поля периода больше не связывает его с именем листа.
+
+- импорт переведён на сессии загрузок (2026-12-03, ветка `feature/import-staging`, не слито в
+  develop): стадия 1. Предпросмотр (`POST /api/v1/import/clients|snapshots/preview`) разбирает файл
+  один раз и в одной транзакции сохраняет сессию (`import_session`, миграция `V14`), строки
+  (`import_row` — команда или ошибка разбора, `payload` jsonb) и сам файл (`import_session_file`);
+  подтверждение — по id сессии (`POST …/sessions/{id}/apply`): блокировка строки, проверка статуса
+  (повторное подтверждение — 409 `IMPORT_SESSION_ALREADY_APPLIED`, отозванная — 409
+  `IMPORT_SESSION_REJECTED`), план перестраивается по текущей базе, расхождение с сохранённой
+  классификацией — 409 `IMPORT_SESSION_STALE` без записи (после «Пересчитать превью» —
+  `POST …/refresh` — подтверждают заново); отзыв удаляет строки и файл сразу; события `IMPORT`
+  пишет подтверждающий (номер загрузки в комментарии). Применение по файлу (`POST
+  /api/v1/import/clients`, `POST /api/v1/import/snapshots`) и record'ы preview/report удалены;
+  фронтенд: `ImportPage` работает с сессией (карточка `ImportSessionView` с постраничными строками
+  и действиями по статусу), новая страница «История загрузок» (`/import/sessions`) с фильтрами по
+  статусу и «Мои загрузки». Хеш файла `file_sha256` — `varchar(64)`, а не `char(64)` из задачи:
+  Hibernate при `ddl-auto=validate` отклоняет CHAR-колонку для обычного String (PostgreSQL отдаёт
+  её как `bpchar`). Осталось на стадии 2–3: определение повтора файла по хешу с
+  предупреждением (`duplicate_session_id` зарезервирован), настоящий расчёт различия полей клиентов
+  (`UNCHANGED`, события `IMPORT` только при реальных изменениях — п. 50 §10) и автоотклонение
+  устаревших превью, retention файлов и строк применённых сессий — п. 65 §10.
+
+- правка проблемных строк в предпросмотре загрузки (2026-12-04, ветка `feature/import-staging`,
+  не слито в develop): заказана пользователем как дополнение к работе по сессиям загрузок, между
+  её стадией 1 и стадией 2. Проблемную строку (`ISSUE`/`SKIPPED`/`UNMATCHED`) сессии в статусе
+  `PREVIEWED` можно исправить прямо из предпросмотра: `PUT /api/v1/import/sessions/{id}/rows/{rowId}/client`
+  (тип `CLIENTS`, тело `ImportClientRowRequest`) и `PUT …/rows/{rowId}/snapshot` (тип `SNAPSHOTS`,
+  тело `ImportSnapshotRowRequest`), только `ADMIN`. Запрос заменяет команду строки (`payload`),
+  строка переклассифицируется по текущей базе тем же `plan`, что и предпросмотр (для одной
+  команды), — обновляются `action`, `kcr_code`, `target_client_id`, `resolved_total`, `message`,
+  адрес ошибки разбора сбрасывается, счётчики сессии пересчитываются, `previewed_at` не меняется
+  (правка — не пересчёт); ответ — обновлённый `ImportRowResponse`, теперь с `id`, `clientCommand`,
+  `snapshotCommand`. Валидация — те же правила формата, что при разборе файла: код KCR по
+  `KcrCodeValidator.REGEX`, ИНН (10 или 12 цифр, если заполнен), КПП (9 цифр, если заполнен);
+  у срезов — целые неотрицательные счётчики, `notTransferredDocuments` обязателен и не больше
+  `totalDocuments` (400 `IMPORT_ROW_COUNTS_INVALID`), нарушение формата полей — 400
+  `VALIDATION_FAILED`; пустые строки сохраняются как null, код KCR обрезается и приводится к
+  верхнему регистру; дату среза и отчётный период срез берёт из сессии, не из запроса. Код KCR
+  не должен совпадать с кодом другой строки той же сессии — 409 `IMPORT_ROW_KCR_CODE_DUPLICATE`
+  (иначе применение сессии упрётся в дубликат). Новые коды ошибок: `IMPORT_ROW_NOT_FOUND` (404 —
+  строки нет в этой сессии), `IMPORT_ROW_NOT_EDITABLE` (409 — действие не в редактируемом наборе
+  либо тип эндпоинта не совпал с типом сессии), `IMPORT_ROW_KCR_CODE_DUPLICATE` (409),
+  `IMPORT_ROW_COUNTS_INVALID` (400); применённая/отозванная сессия — те же 409, что у apply.
+  Код: `ImportSessionService.updateClientRow`/`updateSnapshotRow` (блокировка строки и проверка
+  статуса как у apply/refresh, через `lockedSession`), `ImportRowService.rewriteRow` (две
+  перегрузки), `ImportRowRepository.findBySessionIdAndId` и
+  `existsBySessionIdAndKcrCodeAndIdNot`, request-record'ы `imports/dto/ImportClientRowRequest`
+  и `imports/dto/ImportSnapshotRowRequest`, методы контроллера `ImportSessionController`;
+  фронтенд — кнопка «Изменить» и инлайн-форма `ImportRowEditForm` на проблемных строках панели
+  предпросмотра (`ImportSessionView`). Тесты: интеграционные сценарии в
+  `ImportApiIntegrationTest`, юнит-тесты `rewriteRow` в `ImportRowServiceTest`. Ограничения —
+  п. 66 §10: правка не логируется (кто/когда/что изменил — не сохраняется, прежний `payload`
+  затирается, исходные значения остаются только в скачиваемом файле), а у строк, отброшенных
+  парсером (`ISSUE`), значения полей потеряны — форма правки стартует пустой.
 
 Выявленные проблемы и требуемые изменения собраны в §10 (архитектурные ревью 2026-10-24,
 2026-10-29 и 2026-11-28); ранее перечислявшиеся здесь «известные особенности» включены туда.
@@ -1453,16 +1660,22 @@ docker compose down              # остановить; down -v — вмест�
     изменении полей и с их перечнем в комментарии; для срезов — одно событие на клиента на импорт
     с дельтой («не передано 12 → 9»); в ленте — группировка/фильтр по типу.
 
-51. **Импорт: идемпотентность и канонический период.** (а) Нет защиты от повторного применения
+51. **Импорт: идемпотентность и канонический период.** (а) ~~Нет защиты от повторного применения
     того же файла за тот же период и дату — каждый apply создаёт новые строки срезов и события
-    (двойная отправка дублирует тысячи строк и искажает динамику); (б) `reporting_period`
-    хранится как введённый администратором текст, а лист подбирается по нормализованному имени —
-    один лист, загруженный как «1 кв 2026» и «1 квартал 2026», даёт два разных периода, наследование
-    итога и фильтры ломаются; (в) ~~исключения парсера гасятся в `IMPORT_FILE_UNREADABLE` без лога
+    (двойная отправка дублирует тысячи строк и искажает динамику);~~ закрыто 2026-12-03 (§9):
+    применение идёт по id сессии загрузки — блокировка строки и проверка статуса, повторное
+    подтверждение отклоняется 409 `IMPORT_SESSION_ALREADY_APPLIED`; повторная загрузка того же
+    файла не блокируется (осталось): на стадии 2 в предпросмотре появится только предупреждение
+    со ссылкой на прошлую загрузку (`duplicate_session_id`); (б) `reporting_period`
+    хранится как введённый администратором текст (с 2026-12-03 лист в файле один и берётся независимо
+    от имени, но период по-прежнему свободный текст) — один файл, загруженный как «1 кв 2026» и
+    «1 квартал 2026», даёт два разных периода, наследование итога и фильтры ломаются; (в)
+    ~~исключения парсера гасятся в `IMPORT_FILE_UNREADABLE` без лога
     причины;~~ закрыто 2026-11-28: причина логируется — WARN с классом и сообщением исключения одной
     строкой, полный стек — DEBUG (§9); (г) скачиваемый файл проблемных строк из ТЗ не сделан (только
-    JSON). Целевое решение: отклонять либо заменять по `(клиент, период, дата)` (решение); хранить имя
-    листа как период; выгрузка проблемных строк в xlsx.
+    JSON). Целевое решение: отклонять либо заменять по `(клиент, период, дата)` (решение); по (б)
+    вариант «хранить имя листа как период» отклонён пользователем 2026-12-03 (период — поле, которое
+    вводит администратор), целевое решение не выбрано; выгрузка проблемных строк в xlsx.
 
 52. **Список на обзвон: фильтры, расхождение предпросмотра и фиксации, аудит.**
     (а) у `WorklistFilterRequest` нет критериев по этапу/ответственному/«не в работе» — администратор
@@ -1511,8 +1724,10 @@ docker compose down              # остановить; down -v — вмест�
     инструментов падают с 401, нужно переподключение; ~~для него требуется свежий токен;~~ закрыто
     2026-11-28: каждое подключение берёт ticket через `apiFetch`, то есть со свежим токеном;
     (в) нет ErrorBoundary —
-    любое исключение рендера даёт белый экран (уже случалось дважды); (г) `ImportPage` рендерит все
-    строки предпросмотра (для реального файла срезов — свыше 12 тыс. строк); (д) фильтр периода
+    любое исключение рендера даёт белый экран (уже случалось дважды); (г) ~~`ImportPage` рендерит
+    все строки предпросмотра (для реального файла срезов — свыше 12 тыс. строк);~~ закрыто
+    2026-12-03 (§9, §11.4): строки предпросмотра хранятся в сессии загрузки и выдаются постранично
+    (`GET /api/v1/import/sessions/{id}/rows`); (д) фильтр периода
     в карточке — точное совпадение на сервере, а выглядит как поиск по подстроке; (е) карточка не
     показывает `dynamicsCategory`/`previousNotTransferred`, хотя API их отдаёт (критерий ТЗ
     «динамика относительно предыдущего среза»); (ж) в проекте нет ESLint, Prettier и тестов.
@@ -1559,6 +1774,22 @@ docker compose down              # остановить; down -v — вмест�
     решение; критерий приёмки — совпадение вывода парсеров на реальных файлах с текущим (сравнение
     по дайджесту). Альтернатива без переписки — лимит ~3–4 МБ (реальный файл клиентов 2,4 МБ) и
     явный `-Xmx` контейнера.
+
+65. **Retention файлов и строк применённых сессий загрузок.** `import_session_file.content`
+    (bytea) и `import_row` сессий в статусе `APPLIED` не удаляются автоматически: строки
+    намеренно остаются в staging-таблице как журнал загрузки, но без политики хранения обе
+    таблицы растут неограниченно. Ориентир объёма: одна загрузка клиентов — файл ≈ 3 МБ плюс
+    ≈ 6 тыс. строк по ≈ 0,5 КБ `payload` (jsonb) каждая. Целевое решение: настраиваемый срок
+    retention и джоба очистки, удаляющая файл и строки применённых сессий старше него
+    (заголовок сессии со счётчиками остаётся).
+
+66. **Правка строки импорта: журнал правок и значения строк `ISSUE`.** Правка проблемной строки
+    в предпросмотре (2026-12-04, `PUT …/sessions/{id}/rows/{rowId}/client|snapshot`) не
+    логируется: кто, когда и что изменил — не сохраняется, прежний `payload` затирается,
+    исходные значения строки остаются только в скачиваемом файле загрузки. Строкам, отброшенным
+    парсером (`ISSUE`), в `import_row` доступны только причина (`message`) и адрес
+    (`sheet`/`excel_row`/`excel_column`) — значения полей таких строк потеряны, и форма правки
+    для них стартует пустой.
 
 ### P3 — качество (ревью 2026-11-28)
 
@@ -1933,10 +2164,17 @@ sequence с шагом 50 (ради батчинга при импорте), д�
 
 | Метод и путь | Доступ | Назначение |
 |---|---|---|
-| `POST /api/v1/import/clients/preview` | админ | валидация без записи: `toCreate`, `toUpdate`, `issues` (лист/строка/колонка/причина) |
-| `POST /api/v1/import/clients` | админ | upsert по коду KCR (patch-семантика обновления); отчёт `created`/`updated`/`issues`; событие `IMPORT` на каждого затронутого клиента |
-| `POST /api/v1/import/snapshots/preview` | админ | query-параметры `snapshotDate` (ISO-дата) и `reportingPeriod`; импортируются только листы с совпадающим именем; отчёт `rows`, `unmatchedKcrCodes`, `skippedSheets`, `issues` |
-| `POST /api/v1/import/snapshots` | админ | применение: новые строки срезов (итог наследуется, категория динамики считается), событие `IMPORT` на каждый срез; 400 `IMPORT_PERIOD_NOT_FOUND`, если лист периода не найден |
+| `POST /api/v1/import/clients/preview` | админ | предпросмотр: файл разбирается один раз, в одной транзакции создаётся сессия `PREVIEWED` со строками и файлом; ответ — `ImportSessionDetailResponse` (карточка сессии + признак устаревания `stale`) |
+| `POST /api/v1/import/snapshots/preview` | админ | то же для срезов; `snapshotDate` (ISO-дата) и `reportingPeriod` (свободный текст) сохраняются в сессии; в файле ровно один лист, импортируется независимо от имени, иначе 400 `IMPORT_SINGLE_SHEET_REQUIRED` |
+| `GET /api/v1/import/sessions` | админ | история загрузок: постранично, новые первыми; фильтры `status`, `mine` (загрузки текущего пользователя) |
+| `GET /api/v1/import/sessions/{id}` | админ | карточка сессии: заголовок, skipped-листы, счётчики по действиям, авторы и времена, признак устаревания `stale` |
+| `GET /api/v1/import/sessions/{id}/rows` | админ | строки сессии по `row_no`, постранично; фильтр `action` (список через запятую) |
+| `PUT /api/v1/import/sessions/{id}/rows/{rowId}/client` | админ | правка проблемной строки (`ISSUE`/`SKIPPED`/`UNMATCHED`) сессии `PREVIEWED` (2026-12-04): тело `ImportClientRowRequest` заменяет команду (`payload`), строка переклассифицируется по текущей базе тем же `plan`, обновляются `action`, `kcr_code`, `target_client_id`, `resolved_total`, `message` и счётчики сессии; `previewedAt` не меняется; ответ — обновлённый `ImportRowResponse` (с `id`, `clientCommand`, `snapshotCommand`); правила и коды ошибок — §4, §6 |
+| `PUT /api/v1/import/sessions/{id}/rows/{rowId}/snapshot` | админ | то же для сессий `SNAPSHOTS`, тело `ImportSnapshotRowRequest`; счётчики — целые неотрицательные, `notTransferredDocuments` ≤ `totalDocuments`; дату среза и отчётный период сессия берёт из себя, не из запроса |
+| `POST /api/v1/import/sessions/{id}/apply` | админ | применение по сессии: блокировка строки; статус `APPLIED`/`REJECTED` → 409 `IMPORT_SESSION_ALREADY_APPLIED`/`IMPORT_SESSION_REJECTED`; план перестраивается по текущей базе, расхождение с сохранённой классификацией строк → 409 `IMPORT_SESSION_STALE` без записи; события `IMPORT` пишет подтверждающий (номер загрузки в комментарии) |
+| `POST /api/v1/import/sessions/{id}/refresh` | админ | пересчёт превью (только `PREVIEWED`): классификация строк и счётчики перезаписываются по текущей базе, обновляется `previewedAt` |
+| `POST /api/v1/import/sessions/{id}/discard` | админ | отзыв (только `PREVIEWED` → `REJECTED`): строки и файл удаляются сразу, остаются заголовок и счётчики |
+| `GET /api/v1/import/sessions/{id}/file` | админ | скачивание исходного файла загрузки: `Content-Disposition: attachment` с именем по RFC 5987, `X-Content-Type-Options: nosniff` |
 
 Запланированные, но не реализованные: `GET /api/v1/worklist/available` (свободные клиенты пула —
 пока оператор берёт из `GET /worklist/call-list`) и `GET /api/v1/stats/summary` (счётчики по

@@ -50,7 +50,7 @@
 | `auth/` | `/api/v1/auth/**`: регистрация, вход, ротация refresh-токенов, блокировка аккаунта, очистка токенов |
 | `clients/` | `/api/v1/clients/**`, `/api/v1/worklist/**`, смена этапа по ролям (`StagePolicy`); `events/` — история, претензии, санкции (сущности и репозитории лежат прямо в пакете, без `model/` и `repository/`) |
 | `snapshots/` | срезы и расчёт категорий динамики (`DynamicsService`) |
-| `imports/` | Excel-импорт: парсеры-адаптеры → командные DTO, upsert/применение |
+| `imports/` | Excel-импорт через сессии загрузок: парсеры-адаптеры → командные DTO, staging-строки сессии, применение по id сессии |
 | `users/` | пользователи, bootstrap администратора (`AdminBootstrap`) |
 | `common/` | `error/` (контракт ошибок), `validation/` (`@Inn`/`@Kpp`/`@KcrCode` — единые правила формата для DTO и парсеров), нормализаторы, `PageLimits` + `PageResponse` |
 | `security/` | JWT-инфраструктура, `AuthRateLimiter` |
@@ -65,7 +65,7 @@ security  → users, common
 clients   → snapshots, users, common      (clients.events → clients — тот же домен)
 snapshots → clients.model                 (только Client: FK и createdAt для правила «новичок»)
 imports   → clients (+ clients.events, включая репозитории — ради батчевой записи),
-            snapshots, users.model
+            snapshots, users.model, common
 config    → security, ai                  (регистрация WebSocket-хендлера чата)
 ```
 
@@ -77,10 +77,12 @@ config    → security, ai                  (регистрация WebSocket-х
 
 ## 4. Доменная модель
 
-Таблицы полей и ограничений — §4 ARCHITECTURE-FULL.md; все таблицы созданы миграциями `V1`–`V13`.
+Таблицы полей и ограничений — §4 ARCHITECTURE-FULL.md; все таблицы созданы миграциями `V1`–`V14`.
 Связи — `@ManyToOne LAZY`: к `User` — `RefreshToken`, `Client.assignee`, `ClientEvent.author`,
-`CallListItem.createdBy`; к `Client` — `DocumentTransferSnapshot`, `ClientEvent`, `Claim`,
-`CallListItem` (уникален: клиент в списке не более одного раза); к `Claim` — `Sanction`.
+`CallListItem.createdBy`, авторы `ImportSession` (`createdBy`/`appliedBy`/`rejectedBy`); к `Client` —
+`DocumentTransferSnapshot`, `ClientEvent`, `Claim`, `CallListItem` (уникален: клиент в списке не
+более одного раза); к `Claim` — `Sanction`; к `ImportSession` — `ImportRow`, `ImportSessionFile`
+(1:1), `ImportSession.duplicateSession` (на неё же).
 
 | Сущность (таблица) | Главные инварианты |
 |---|---|
@@ -91,6 +93,10 @@ config    → security, ai                  (регистрация WebSocket-х
 | `CallListItem` (`call_list_items`) | единый список на обзвон: один для всех операторов, изменяет и пересоставляет только администратор |
 | `ClientEvent` (`client_events`) | единая история: любая мутация оставляет запись с автором и временем, выдача от новых к старым; поля звонка разрешены только `CALL`, результат звонка для `CALL` обязателен |
 | `Claim` (`claims`), `Sanction` (`sanctions`) | добавляет и меняет только администратор; `number` претензии иммутабелен; название санкции — свободный текст; каждая мутация дублируется событием `CLAIM`/`SANCTION` |
+| `ImportSession` (`import_session`) | загрузка Excel как единица работы: статус `PREVIEWED` → `APPLIED`/`REJECTED`; имя/размер/SHA-256 файла, дата среза и период, skipped-листы, счётчики по действиям; файл — отдельно в `import_session_file` (bytea, 1:1, удаляется вместе с сессией); `duplicate_session_id` зарезервирован до стадии 2; подтверждает любой админ — автор событий `IMPORT` |
+| `ImportRow` (`import_row`) | staging-журнал сессии: одна строка на команду или ошибку разбора; `action` — `CREATE`/`UPDATE`/`UNCHANGED`/`UNMATCHED`/`ISSUE`/`SKIPPED` (`UNCHANGED` — стадия 3); `payload` — команда как JSON (jsonb); строки применённой сессии остаются как журнал и автоматически не удаляются; проблемную строку
+(`ISSUE`/`SKIPPED`/`UNMATCHED`) можно исправить из предпросмотра, пока сессия `PREVIEWED`
+(`PUT …/rows/{rowId}/client|snapshot`) |
 
 Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список); расширение справочника —
 новая миграция с заменой CHECK. Значения остальных справочников — §4 ARCHITECTURE-FULL.md.
@@ -113,9 +119,9 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
   (`ClientEventService.record`). `CALL` может сменить этап (отдельное событие `STAGE_CHANGED` в
   той же транзакции) и задаёт `clients.next_contact_at`.
 
-Первичные ключи — суррогатные `id`: у `clients`, `client_events`, `document_transfer_snapshots`
-единственный генератор — sequence с шагом 50 (`allocationSize = 50`, батчинг INSERT; `V12`,
-`V13`), в том числе для вставок мимо Hibernate; остальные таблицы — `IDENTITY`.
+Первичные ключи — суррогатные `id`: у `clients`, `client_events`, `document_transfer_snapshots`,
+`import_row` единственный генератор — sequence с шагом 50 (`allocationSize = 50`, батчинг INSERT;
+`V12`, `V13`, `V14`), в том числе для вставок мимо Hibernate; остальные таблицы — `IDENTITY`.
 
 ## 5. Аутентификация (JWT)
 
@@ -176,11 +182,15 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
 
 Коды по статусам: 401 — `AUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS`, `INVALID_REFRESH_TOKEN`;
 403 — `STAGE_CHANGE_FORBIDDEN`, `ACCESS_DENIED`; 404 — `CLIENT_NOT_FOUND`, `USER_NOT_FOUND`,
-`CLAIM_NOT_FOUND`, `SANCTION_NOT_FOUND`, `RESOURCE_NOT_FOUND`; 405 — `METHOD_NOT_ALLOWED`;
-409 — `CLIENT_ALREADY_TAKEN`, `CLIENT_NOT_IN_POOL`, `DATA_CONFLICT` и коды уникальности из
-пункта выше; 415 — `UNSUPPORTED_MEDIA_TYPE`; 429 — `TOO_MANY_AUTH_ATTEMPTS`; 503 —
-`AI_SERVICE_UNAVAILABLE`; 500 — `INTERNAL_ERROR`, `SHA256_UNAVAILABLE`; остальные — 400
-(валидация `VALIDATION_FAILED`, разбор запроса, правила домена). Полный реестр с источниками —
+`CLAIM_NOT_FOUND`, `SANCTION_NOT_FOUND`, `IMPORT_SESSION_NOT_FOUND`, `IMPORT_ROW_NOT_FOUND`,
+`RESOURCE_NOT_FOUND`;
+405 — `METHOD_NOT_ALLOWED`; 409 — `CLIENT_ALREADY_TAKEN`, `CLIENT_NOT_IN_POOL`, `DATA_CONFLICT`,
+коды уникальности из пункта выше и `IMPORT_SESSION_ALREADY_APPLIED`, `IMPORT_SESSION_REJECTED`,
+`IMPORT_SESSION_STALE`, `IMPORT_ROW_NOT_EDITABLE`, `IMPORT_ROW_KCR_CODE_DUPLICATE`; 415 —
+`UNSUPPORTED_MEDIA_TYPE`; 429 — `TOO_MANY_AUTH_ATTEMPTS`; 503 — `AI_SERVICE_UNAVAILABLE`; 500 —
+`INTERNAL_ERROR`, `SHA256_UNAVAILABLE`; остальные — 400 (валидация `VALIDATION_FAILED`, разбор
+запроса, правила домена, счётчики строки импорта `IMPORT_ROW_COUNTS_INVALID`). Полный реестр
+с источниками —
 §6 ARCHITECTURE-FULL.md.
 
 Прежние пробелы контракта (403 с пустым телом, 500 `INTERNAL_ERROR` вместо 405/415/400) закрыты
@@ -188,6 +198,14 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
 405 `METHOD_NOT_ALLOWED`; неподдерживаемый `Content-Type` и не-multipart-тело в multipart-эндпоинте
 (без `IOException` в цепочке причин) — 415 `UNSUPPORTED_MEDIA_TYPE`; multipart-запрос импорта без
 части `file` — 400 `IMPORT_FILE_REQUIRED`.
+
+Ошибки правки строки сессии (2026-12-04): строки нет в этой сессии — 404 `IMPORT_ROW_NOT_FOUND`;
+строка не из редактируемого набора (`ISSUE`/`SKIPPED`/`UNMATCHED`) либо тип эндпоинта не совпал
+с типом сессии — 409 `IMPORT_ROW_NOT_EDITABLE`; код KCR уже у другой строки той же сессии — 409
+`IMPORT_ROW_KCR_CODE_DUPLICATE`; «непереданных» больше, чем «всего», — 400
+`IMPORT_ROW_COUNTS_INVALID`; нарушение формата полей — 400 `VALIDATION_FAILED`; применённая или
+отозванная сессия даёт те же 409, что и применение (`IMPORT_SESSION_ALREADY_APPLIED` /
+`IMPORT_SESSION_REJECTED`).
 
 ## 7. Конфигурация
 
@@ -216,7 +234,7 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
   `app.security.account-lockout.max-failed-attempts` (5) с `lock-duration` (15m); kcr-ml —
   `app.ml.base-url`, `app.ml.internal-token`; бизнес-зона расчётов «сегодня» —
   `app.business-zone` (env `BUSINESS_ZONE`, по умолчанию `Europe/Moscow`, 2026-12-03).
-- Схема БД — Flyway: миграции `V1`–`V13` в `src/main/resources/db/migration` применяются при
+- Схема БД — Flyway: миграции `V1`–`V14` в `src/main/resources/db/migration` применяются при
   старте до инициализации JPA (перечень — §7 ARCHITECTURE-FULL.md). Применённые файлы не
   редактируются — любое изменение схемы в новую `V<n>__*.sql`.
 - Задача Gradle `test` без переменной окружения подставляет заглушку `ML_INTERNAL_TOKEN` —
@@ -263,7 +281,7 @@ docker compose down              # остановить; down -v — вмест�
 | §4 Доменная модель | таблицы полей и индексов, алгоритм `classifySnapshot`, автокомментарии |
 | §5 Аутентификация | обоснование решений, параметры антибрутфорса, ticket чата |
 | §6 Исключения и контракт ошибок | полный реестр кодов с источниками |
-| §7 Конфигурация | таблица переменных, миграции `V1`–`V13`, `.env` и compose |
+| §7 Конфигурация | таблица переменных, миграции `V1`–`V14`, `.env` и compose |
 | §8 Сборка и запуск | устройство `Dockerfile` |
 | §9 Текущее состояние | что реализовано и состояние проверок («Сводка»); что, когда и почему сделано («Хронология работ») |
 | §10 Требуемые изменения | открытые проблемы и целевые решения (пункты с постоянной нумерацией): перед правкой домена посмотри, нет ли пункта про него |
