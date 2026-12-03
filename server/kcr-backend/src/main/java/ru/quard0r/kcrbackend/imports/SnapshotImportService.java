@@ -19,13 +19,16 @@ import ru.quard0r.kcrbackend.imports.dto.SnapshotPreviewRow;
 import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
+import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -78,6 +81,7 @@ public class SnapshotImportService {
         Map<Long, List<DocumentTransferSnapshot>> historyByClientId =
                 loadHistory(matching.matched(), clients);
 
+        Map<Long, List<DocumentTransferSnapshot>> createdSnapshotsByClientId = new LinkedHashMap<>();
         List<DocumentTransferSnapshot> toSave = new ArrayList<>(matching.matched().size());
         List<ClientEvent> events = new ArrayList<>(matching.matched().size());
         for (SnapshotCreateCommand command : matching.matched()) {
@@ -85,22 +89,15 @@ public class SnapshotImportService {
             List<DocumentTransferSnapshot> existing =
                     historyByClientId.getOrDefault(client.getId(), List.of());
 
-            Integer previousNotTransferred = existing.isEmpty() ? null
-                    : existing.get(existing.size() - 1).getNotTransferredDocuments();
-
             DocumentTransferSnapshot snapshot = DocumentTransferSnapshot.builder()
                     .client(client)
                     .reportingPeriod(command.reportingPeriod())
                     .snapshotDate(command.snapshotDate())
                     .totalDocuments(resolveTotalFromHistory(existing, command))
                     .notTransferredDocuments(command.notTransferredDocuments())
-                    .previousNotTransferred(previousNotTransferred)
                     .build();
 
-            List<DocumentTransferSnapshot> history = new ArrayList<>(existing);
-            history.add(snapshot);
-            snapshot.setDynamicsCategory(dynamicsService.classifySnapshot(history, client.getCreatedAt()));
-
+            createdSnapshotsByClientId.computeIfAbsent(client.getId(), ignored -> new ArrayList<>()).add(snapshot);
             toSave.add(snapshot);
             events.add(ClientEvent.builder()
                     .client(client)
@@ -112,11 +109,49 @@ public class SnapshotImportService {
                     .build());
         }
 
-        snapshotRepository.saveAll(toSave);
+        List<DocumentTransferSnapshot> toUpdate = new ArrayList<>();
+        for (Map.Entry<Long, List<DocumentTransferSnapshot>> entry : createdSnapshotsByClientId.entrySet())
+        {
+            Client client = entry.getValue().get(0).getClient();
+            List<DocumentTransferSnapshot> merged = mergedHistory(
+                    historyByClientId.getOrDefault(entry.getKey(), List.of()), entry.getValue());
+            for (DocumentTransferSnapshot snapshot : merged)
+            {
+                Integer previousNotTransferred = dynamicsService.previousNotTransferred(snapshot, merged);
+                DynamicsCategory category =
+                        dynamicsService.classifySnapshot(snapshot, merged, client.getCreatedAt());
+                if (snapshot.getId() == null)
+                {
+                    snapshot.setPreviousNotTransferred(previousNotTransferred);
+                    snapshot.setDynamicsCategory(category);
+                } else if (!Objects.equals(snapshot.getPreviousNotTransferred(), previousNotTransferred)
+                        || snapshot.getDynamicsCategory() != category)
+                {
+                    snapshot.setPreviousNotTransferred(previousNotTransferred);
+                    snapshot.setDynamicsCategory(category);
+                    toUpdate.add(snapshot);
+                }
+            }
+        }
+
+        List<DocumentTransferSnapshot> toPersist = new ArrayList<>(toSave.size() + toUpdate.size());
+        toPersist.addAll(toSave);
+        toPersist.addAll(toUpdate);
+        snapshotRepository.saveAll(toPersist);
         eventRepository.saveAll(events);
 
         return new SnapshotImportReport(toSave.size(), matching.unmatchedKcrCodes(),
                 result.getSkippedSheets(), result.getIssues());
+    }
+
+    private List<DocumentTransferSnapshot> mergedHistory(List<DocumentTransferSnapshot> stored,
+                                                         List<DocumentTransferSnapshot> created)
+    {
+        List<DocumentTransferSnapshot> merged = new ArrayList<>(stored.size() + created.size());
+        merged.addAll(stored);
+        merged.addAll(created);
+        merged.sort(DynamicsService.snapshotOrder());
+        return merged;
     }
 
     private ParseResult<SnapshotCreateCommand> parse(MultipartFile file, LocalDate snapshotDate,
