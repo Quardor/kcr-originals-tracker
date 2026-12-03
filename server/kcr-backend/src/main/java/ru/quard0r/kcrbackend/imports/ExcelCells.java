@@ -230,8 +230,10 @@ final class ExcelCells {
         }
         int best = -1;
         for (int column : aliasedColumns) {
-            if (codeMatches.getOrDefault(column, 0) > 0
-                    && (best == -1 || codeMatches.get(column) > codeMatches.get(best))) {
+            if (filled.getOrDefault(column, 0) == 0) {
+                continue;
+            }
+            if (best == -1 || codeMatches.getOrDefault(column, 0) > codeMatches.getOrDefault(best, 0)) {
                 best = column;
             }
         }

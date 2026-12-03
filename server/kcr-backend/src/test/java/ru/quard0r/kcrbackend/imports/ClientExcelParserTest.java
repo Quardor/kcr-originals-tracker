@@ -222,6 +222,32 @@ class ClientExcelParserTest {
     }
 
     @Test
+    void reportsInvalidCodesUnderAliasedCodeHeader() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            row(sheet, 2, "ABC-12");
+            row(sheet, 3, "1234567");
+            row(sheet, 4, "abc12");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(3, result.getIssues().size());
+            assertTrue(result.getIssues().stream()
+                    .noneMatch(issue -> issue.message().contains("KCR code column not found")));
+            for (int i = 0; i < result.getIssues().size(); i++) {
+                assertEquals("Код КЦР", result.getIssues().get(i).column());
+                assertEquals(i + 3, result.getIssues().get(i).row());
+                assertTrue(result.getIssues().get(i).message().startsWith("Value '"));
+                assertTrue(result.getIssues().get(i).message().contains("does not look like a KCR code"));
+            }
+        }
+    }
+
+    @Test
     void reportsEmptyFile() throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             workbook.createSheet("Пусто");
