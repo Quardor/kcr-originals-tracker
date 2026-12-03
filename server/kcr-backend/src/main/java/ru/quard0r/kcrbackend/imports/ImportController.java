@@ -10,10 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import ru.quard0r.kcrbackend.imports.dto.ClientImportPreview;
-import ru.quard0r.kcrbackend.imports.dto.ClientImportReport;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotImportPreview;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotImportReport;
+import ru.quard0r.kcrbackend.imports.dto.ImportSessionDetailResponse;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 
 import java.time.LocalDate;
@@ -23,44 +20,26 @@ import java.time.LocalDate;
 @RequiredArgsConstructor
 public class ImportController {
 
-    private final ClientUpsertService clientUpsertService;
-    private final SnapshotImportService snapshotImportService;
+    private final ImportSessionService importSessionService;
 
     @PostMapping("/clients/preview")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ClientImportPreview> previewClients(@RequestParam("file") MultipartFile file)
-    {
-        return ResponseEntity.ok(clientUpsertService.preview(file));
-    }
-
-    @PostMapping("/clients")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ClientImportReport> importClients(
+    public ResponseEntity<ImportSessionDetailResponse> previewClients(
             @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal CustomUserDetails userDetails)
     {
-        return ResponseEntity.ok(clientUpsertService.apply(file, userDetails.user()));
+        return ResponseEntity.ok(importSessionService.createClientSession(file, userDetails.user()));
     }
 
     @PostMapping("/snapshots/preview")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<SnapshotImportPreview> previewSnapshots(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate,
-            @RequestParam("reportingPeriod") String reportingPeriod)
-    {
-        return ResponseEntity.ok(snapshotImportService.preview(file, snapshotDate, reportingPeriod));
-    }
-
-    @PostMapping("/snapshots")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<SnapshotImportReport> importSnapshots(
+    public ResponseEntity<ImportSessionDetailResponse> previewSnapshots(
             @RequestParam("file") MultipartFile file,
             @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate,
             @RequestParam("reportingPeriod") String reportingPeriod,
             @AuthenticationPrincipal CustomUserDetails userDetails)
     {
-        return ResponseEntity.ok(snapshotImportService.apply(file, snapshotDate, reportingPeriod,
+        return ResponseEntity.ok(importSessionService.createSnapshotSession(file, snapshotDate, reportingPeriod,
                 userDetails.user()));
     }
 }

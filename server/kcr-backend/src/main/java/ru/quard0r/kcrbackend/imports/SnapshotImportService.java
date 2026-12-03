@@ -5,22 +5,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-import ru.quard0r.kcrbackend.common.error.DomainException;
-import ru.quard0r.kcrbackend.common.error.ErrorCode;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotImportPreview;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotImportReport;
 import ru.quard0r.kcrbackend.clients.events.ClientEvent;
 import ru.quard0r.kcrbackend.clients.events.ClientEventRepository;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotPreviewRow;
-import ru.quard0r.kcrbackend.users.model.User;
+import ru.quard0r.kcrbackend.common.error.DomainException;
+import ru.quard0r.kcrbackend.common.error.ErrorCode;
+import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
+import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
+import ru.quard0r.kcrbackend.users.model.User;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -43,57 +41,79 @@ public class SnapshotImportService {
     private final DynamicsService dynamicsService;
     private final SnapshotExcelParser parser = new SnapshotExcelParser();
 
+    public ParseResult<SnapshotCreateCommand> parse(MultipartFile file, LocalDate snapshotDate, String reportingPeriod) {
+        if (file == null || file.isEmpty()) {
+            throw new DomainException(ErrorCode.IMPORT_FILE_REQUIRED);
+        }
+        if (reportingPeriod == null || reportingPeriod.isBlank()) {
+            throw new DomainException(ErrorCode.INVALID_REQUEST_PARAMETER);
+        }
+        ParseResult<SnapshotCreateCommand> result;
+        try {
+            result = parser.parse(file.getInputStream(), snapshotDate, reportingPeriod);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Snapshot import file rejected: {}", e.toString());
+            log.debug("Snapshot import file parsing failure", e);
+            throw new DomainException(ErrorCode.IMPORT_FILE_UNREADABLE);
+        }
+        if (!result.getSkippedSheets().isEmpty()) {
+            throw new DomainException(ErrorCode.IMPORT_SINGLE_SHEET_REQUIRED);
+        }
+        return result;
+    }
+
     @Transactional(readOnly = true)
-    public SnapshotImportPreview preview(MultipartFile file, LocalDate snapshotDate, String reportingPeriod) {
-        ParseResult<SnapshotCreateCommand> result = parse(file, snapshotDate, reportingPeriod);
-        Map<String, Client> clients = loadClients(result.getCommands());
-        Matching matching = matchClients(result.getCommands(), clients);
-
-        List<SnapshotCreateCommand> inheritingTotal = matching.matched().stream()
-                .filter(command -> command.totalDocuments() == null)
+    public SnapshotImportPlan plan(List<SnapshotCreateCommand> commands) {
+        Map<String, Client> clients = loadClients(commands);
+        List<SnapshotCreateCommand> matched = commands.stream()
+                .filter(command -> clients.containsKey(command.kcrCode()))
                 .toList();
-        Map<Long, List<DocumentTransferSnapshot>> historyByClientId = loadHistory(inheritingTotal, clients);
-
-        List<SnapshotPreviewRow> rows = new ArrayList<>(matching.matched().size());
-        for (SnapshotCreateCommand command : matching.matched()) {
+        List<Long> matchedClientIds = matched.stream()
+                .map(command -> clients.get(command.kcrCode()).getId())
+                .distinct()
+                .toList();
+        Map<Long, List<DocumentTransferSnapshot>> historyByClientId = loadHistory(matchedClientIds);
+        List<SnapshotRowPlan> rows = new ArrayList<>(commands.size());
+        for (SnapshotCreateCommand command : commands) {
             Client client = clients.get(command.kcrCode());
+            if (client == null) {
+                rows.add(new SnapshotRowPlan(command, ImportRowAction.UNMATCHED, null, null));
+                continue;
+            }
             List<DocumentTransferSnapshot> existing =
                     historyByClientId.getOrDefault(client.getId(), List.of());
-            rows.add(new SnapshotPreviewRow(command.kcrCode(), command.reportingPeriod(),
-                    command.snapshotDate(), command.totalDocuments(),
-                    resolveTotalFromHistory(existing, command), command.notTransferredDocuments()));
+            rows.add(new SnapshotRowPlan(command, ImportRowAction.CREATE, client,
+                    resolveTotalFromHistory(existing, command)));
         }
-        return new SnapshotImportPreview(rows, matching.unmatchedKcrCodes(), result.getSkippedSheets(),
-                result.getIssues());
+        return new SnapshotImportPlan(rows);
     }
 
     @Transactional
-    public SnapshotImportReport apply(MultipartFile file, LocalDate snapshotDate,
-                                      String reportingPeriod, User author) {
-        ParseResult<SnapshotCreateCommand> result = parse(file, snapshotDate, reportingPeriod);
-        Map<String, Client> clients = loadClients(result.getCommands());
-        Matching matching = matchClients(result.getCommands(), clients);
-        if (matching.matched().isEmpty()) {
-            return new SnapshotImportReport(0, matching.unmatchedKcrCodes(), result.getSkippedSheets(),
-                    result.getIssues());
+    public void apply(SnapshotImportPlan plan, long sessionId, User author) {
+        List<SnapshotRowPlan> createRows = plan.rows().stream()
+                .filter(row -> row.action() == ImportRowAction.CREATE)
+                .toList();
+        if (createRows.isEmpty()) {
+            return;
         }
 
-        Map<Long, List<DocumentTransferSnapshot>> historyByClientId =
-                loadHistory(matching.matched(), clients);
+        List<Long> clientIds = createRows.stream()
+                .map(row -> row.target().getId())
+                .distinct()
+                .toList();
+        Map<Long, List<DocumentTransferSnapshot>> historyByClientId = loadHistory(clientIds);
 
         Map<Long, List<DocumentTransferSnapshot>> createdSnapshotsByClientId = new LinkedHashMap<>();
-        List<DocumentTransferSnapshot> toSave = new ArrayList<>(matching.matched().size());
-        List<ClientEvent> events = new ArrayList<>(matching.matched().size());
-        for (SnapshotCreateCommand command : matching.matched()) {
-            Client client = clients.get(command.kcrCode());
-            List<DocumentTransferSnapshot> existing =
-                    historyByClientId.getOrDefault(client.getId(), List.of());
-
+        List<DocumentTransferSnapshot> toSave = new ArrayList<>(createRows.size());
+        List<ClientEvent> events = new ArrayList<>(createRows.size());
+        for (SnapshotRowPlan row : createRows) {
+            SnapshotCreateCommand command = row.command();
+            Client client = row.target();
             DocumentTransferSnapshot snapshot = DocumentTransferSnapshot.builder()
                     .client(client)
                     .reportingPeriod(command.reportingPeriod())
                     .snapshotDate(command.snapshotDate())
-                    .totalDocuments(resolveTotalFromHistory(existing, command))
+                    .totalDocuments(row.resolvedTotal())
                     .notTransferredDocuments(command.notTransferredDocuments())
                     .build();
 
@@ -103,8 +123,8 @@ public class SnapshotImportService {
                     .client(client)
                     .author(author)
                     .type(ClientEventType.IMPORT)
-                    .comment("Импорт срезов (период «%s», срез %s): не передано %d"
-                            .formatted(command.reportingPeriod(), command.snapshotDate(),
+                    .comment("Импорт срезов (загрузка №%d, период «%s», срез %s): не передано %d"
+                            .formatted(sessionId, command.reportingPeriod(), command.snapshotDate(),
                                     command.notTransferredDocuments()))
                     .build());
         }
@@ -139,9 +159,6 @@ public class SnapshotImportService {
         toPersist.addAll(toUpdate);
         snapshotRepository.saveAll(toPersist);
         eventRepository.saveAll(events);
-
-        return new SnapshotImportReport(toSave.size(), matching.unmatchedKcrCodes(),
-                result.getSkippedSheets(), result.getIssues());
     }
 
     private List<DocumentTransferSnapshot> mergedHistory(List<DocumentTransferSnapshot> stored,
@@ -154,29 +171,6 @@ public class SnapshotImportService {
         return merged;
     }
 
-    private ParseResult<SnapshotCreateCommand> parse(MultipartFile file, LocalDate snapshotDate,
-                                                     String reportingPeriod) {
-        if (file == null || file.isEmpty()) {
-            throw new DomainException(ErrorCode.IMPORT_FILE_REQUIRED);
-        }
-        if (reportingPeriod == null || reportingPeriod.isBlank()) {
-            throw new DomainException(ErrorCode.INVALID_REQUEST_PARAMETER);
-        }
-        ParseResult<SnapshotCreateCommand> result;
-        try {
-            result = parser.parse(file.getInputStream(), snapshotDate, reportingPeriod);
-        } catch (IOException | RuntimeException e) {
-            log.warn("Snapshot import file rejected: {}", e.toString());
-            log.debug("Snapshot import file parsing failure", e);
-            throw new DomainException(ErrorCode.IMPORT_FILE_UNREADABLE);
-        }
-        if (result.getCommands().isEmpty() && result.getIssues().isEmpty()
-                && !result.getSkippedSheets().isEmpty()) {
-            throw new DomainException(ErrorCode.IMPORT_PERIOD_NOT_FOUND);
-        }
-        return result;
-    }
-
     private Map<String, Client> loadClients(List<SnapshotCreateCommand> commands) {
         if (commands.isEmpty()) {
             return Map.of();
@@ -186,28 +180,10 @@ public class SnapshotImportService {
                 .collect(Collectors.toMap(Client::getKcrCode, Function.identity()));
     }
 
-    private Matching matchClients(List<SnapshotCreateCommand> commands, Map<String, Client> clients) {
-        List<SnapshotCreateCommand> matched = new ArrayList<>();
-        List<String> unmatchedKcrCodes = new ArrayList<>();
-        for (SnapshotCreateCommand command : commands) {
-            if (clients.containsKey(command.kcrCode())) {
-                matched.add(command);
-            } else {
-                unmatchedKcrCodes.add(command.kcrCode());
-            }
-        }
-        return new Matching(matched, unmatchedKcrCodes);
-    }
-
-    private Map<Long, List<DocumentTransferSnapshot>> loadHistory(List<SnapshotCreateCommand> commands,
-                                                                   Map<String, Client> clients) {
-        if (commands.isEmpty()) {
+    private Map<Long, List<DocumentTransferSnapshot>> loadHistory(List<Long> clientIds) {
+        if (clientIds.isEmpty()) {
             return Map.of();
         }
-        List<Long> clientIds = commands.stream()
-                .map(command -> clients.get(command.kcrCode()).getId())
-                .distinct()
-                .toList();
         return snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(clientIds)
                 .stream()
                 .collect(Collectors.groupingBy(snapshot -> snapshot.getClient().getId()));
@@ -227,6 +203,9 @@ public class SnapshotImportService {
         return null;
     }
 
-    private record Matching(List<SnapshotCreateCommand> matched, List<String> unmatchedKcrCodes) {
+    record SnapshotImportPlan(List<SnapshotRowPlan> rows) {
+    }
+
+    record SnapshotRowPlan(SnapshotCreateCommand command, ImportRowAction action, Client target, Integer resolvedTotal) {
     }
 }

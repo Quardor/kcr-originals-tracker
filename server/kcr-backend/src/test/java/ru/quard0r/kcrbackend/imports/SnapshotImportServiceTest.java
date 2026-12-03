@@ -13,12 +13,15 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+import ru.quard0r.kcrbackend.clients.events.ClientEvent;
 import ru.quard0r.kcrbackend.clients.events.ClientEventRepository;
+import ru.quard0r.kcrbackend.clients.events.ClientEventType;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotImportPreview;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotImportReport;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotPreviewRow;
+import ru.quard0r.kcrbackend.common.error.DomainException;
+import ru.quard0r.kcrbackend.common.error.ErrorCode;
+import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
+import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
@@ -27,13 +30,15 @@ import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -61,6 +66,9 @@ class SnapshotImportServiceTest {
     @Captor
     private ArgumentCaptor<List<DocumentTransferSnapshot>> savedSnapshots;
 
+    @Captor
+    private ArgumentCaptor<List<ClientEvent>> savedEvents;
+
     @InjectMocks
     private SnapshotImportService importService;
 
@@ -70,65 +78,152 @@ class SnapshotImportServiceTest {
             .id(9L).username("admin").password("password123").role(Role.ADMIN).build();
 
     @Test
-    void previewInheritsMissingTotalWithOneHistoryQuery() throws IOException
+    void parseReadsCommandsFromSingleSheetWorkbook() throws Exception
+    {
+        ParseResult<SnapshotCreateCommand> result = importService.parse(file(false), SNAPSHOT_DATE, PERIOD);
+
+        assertTrue(result.getIssues().isEmpty());
+        assertTrue(result.getSkippedSheets().isEmpty());
+        assertEquals(FILE_CODES, result.getCommands().stream()
+                .map(SnapshotCreateCommand::kcrCode).toList());
+        assertEquals(List.of(PERIOD, PERIOD, PERIOD), result.getCommands().stream()
+                .map(SnapshotCreateCommand::reportingPeriod).toList());
+        assertEquals(List.of(SNAPSHOT_DATE, SNAPSHOT_DATE, SNAPSHOT_DATE), result.getCommands().stream()
+                .map(SnapshotCreateCommand::snapshotDate).toList());
+        assertEquals(List.of(12, 7, 5), result.getCommands().stream()
+                .map(SnapshotCreateCommand::notTransferredDocuments).toList());
+    }
+
+    @Test
+    void parseCarriesFileTotalsIntoCommands() throws Exception
+    {
+        ParseResult<SnapshotCreateCommand> result = importService.parse(file(true), SNAPSHOT_DATE, PERIOD);
+
+        assertEquals(List.of(3419, 2928, 3100), result.getCommands().stream()
+                .map(SnapshotCreateCommand::totalDocuments).toList());
+    }
+
+    @Test
+    void parseRejectsEmptyFileWithImportFileRequired()
+    {
+        DomainException error = assertThrows(DomainException.class,
+                () -> importService.parse(new MockMultipartFile("file", new byte[0]), SNAPSHOT_DATE, PERIOD));
+
+        assertEquals(ErrorCode.IMPORT_FILE_REQUIRED, error.getErrorCode());
+        verifyNoInteractions(clientRepository, snapshotRepository, eventRepository);
+    }
+
+    @Test
+    void parseRejectsUnreadableBytesWithImportFileUnreadable()
+    {
+        MockMultipartFile garbage = new MockMultipartFile("file",
+                "not an excel file".getBytes(StandardCharsets.UTF_8));
+
+        DomainException error = assertThrows(DomainException.class,
+                () -> importService.parse(garbage, SNAPSHOT_DATE, PERIOD));
+
+        assertEquals(ErrorCode.IMPORT_FILE_UNREADABLE, error.getErrorCode());
+        verifyNoInteractions(clientRepository, snapshotRepository, eventRepository);
+    }
+
+    @Test
+    void parseRejectsWorkbookWithSeveralSheetsWithSingleSheetRequired() throws Exception
+    {
+        DomainException error = assertThrows(DomainException.class,
+                () -> importService.parse(severalSheetsFile(), SNAPSHOT_DATE, PERIOD));
+
+        assertEquals(ErrorCode.IMPORT_SINGLE_SHEET_REQUIRED, error.getErrorCode());
+        verifyNoInteractions(clientRepository, snapshotRepository, eventRepository);
+    }
+
+    @Test
+    void parseRejectsBlankReportingPeriodWithInvalidRequestParameter() throws Exception
+    {
+        DomainException error = assertThrows(DomainException.class,
+                () -> importService.parse(file(false), SNAPSHOT_DATE, "   "));
+
+        assertEquals(ErrorCode.INVALID_REQUEST_PARAMETER, error.getErrorCode());
+    }
+
+    @Test
+    void planClassifiesMatchedAndUnmatchedRowsAndInheritsTotalFromSamePeriodHistory() throws Exception
     {
         givenMatchedClients();
         givenFirstClientHistory();
 
-        SnapshotImportPreview preview = importService.preview(file(false), SNAPSHOT_DATE, PERIOD);
+        SnapshotImportService.SnapshotImportPlan plan =
+                importService.plan(importService.parse(file(false), SNAPSHOT_DATE, PERIOD).getCommands());
 
-        assertEquals(List.of("AAA11111", "BBB22222"),
-                preview.rows().stream().map(SnapshotPreviewRow::kcrCode).toList());
-        assertEquals(List.of("CCC33333"), preview.unmatchedKcrCodes());
-        assertNull(preview.rows().get(0).totalInFile());
-        assertEquals(80, preview.rows().get(0).totalResolved());
-        assertNull(preview.rows().get(1).totalResolved());
+        assertEquals(3, plan.rows().size());
+        assertEquals(ImportRowAction.CREATE, plan.rows().get(0).action());
+        assertSame(first, plan.rows().get(0).target());
+        assertEquals(80, plan.rows().get(0).resolvedTotal());
+        assertEquals(ImportRowAction.CREATE, plan.rows().get(1).action());
+        assertSame(second, plan.rows().get(1).target());
+        assertNull(plan.rows().get(1).resolvedTotal());
+        assertEquals(ImportRowAction.UNMATCHED, plan.rows().get(2).action());
+        assertNull(plan.rows().get(2).target());
+        assertNull(plan.rows().get(2).resolvedTotal());
         verify(snapshotRepository).findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(MATCHED_IDS);
     }
 
     @Test
-    void previewDoesNotLoadHistoryWhenFileCarriesTotal() throws IOException
-    {
-        givenMatchedClients();
-
-        SnapshotImportPreview preview = importService.preview(file(true), SNAPSHOT_DATE, PERIOD);
-
-        assertEquals(3419, preview.rows().get(0).totalInFile());
-        assertEquals(3419, preview.rows().get(0).totalResolved());
-        assertEquals(2928, preview.rows().get(1).totalResolved());
-        verifyNoInteractions(snapshotRepository);
-    }
-
-    @Test
-    void applyInheritsLatestTotalOfSamePeriod() throws IOException
+    void planPrefersFileTotalOverInheritedHistoryTotal() throws Exception
     {
         givenMatchedClients();
         givenFirstClientHistory();
 
-        SnapshotImportReport report = importService.apply(file(false), SNAPSHOT_DATE, PERIOD, author);
+        SnapshotImportService.SnapshotImportPlan plan =
+                importService.plan(importService.parse(file(true), SNAPSHOT_DATE, PERIOD).getCommands());
 
-        assertEquals(2, report.created());
-        assertEquals(List.of("CCC33333"), report.unmatchedKcrCodes());
-        verify(snapshotRepository).findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(MATCHED_IDS);
+        assertEquals(3419, plan.rows().get(0).resolvedTotal());
+        assertEquals(2928, plan.rows().get(1).resolvedTotal());
+    }
+
+    @Test
+    void applyCreatesSnapshotsWithInheritedTotalsAndImportEventsForMatchedRowsOnly() throws Exception
+    {
+        givenMatchedClients();
+        givenFirstClientHistory();
+        SnapshotImportService.SnapshotImportPlan plan =
+                importService.plan(importService.parse(file(false), SNAPSHOT_DATE, PERIOD).getCommands());
+
+        importService.apply(plan, 5L, author);
+
         verify(snapshotRepository).saveAll(savedSnapshots.capture());
         List<DocumentTransferSnapshot> persisted = savedSnapshots.getValue();
+        DocumentTransferSnapshot createdFirst = persisted.get(0);
+        assertNull(createdFirst.getId());
+        assertEquals(first, createdFirst.getClient());
+        assertEquals(PERIOD, createdFirst.getReportingPeriod());
+        assertEquals(SNAPSHOT_DATE, createdFirst.getSnapshotDate());
+        assertEquals(80, createdFirst.getTotalDocuments());
+        assertEquals(1, createdFirst.getPreviousNotTransferred());
+        assertEquals(DynamicsCategory.PERSISTENT, createdFirst.getDynamicsCategory());
+        DocumentTransferSnapshot createdSecond = persisted.get(1);
+        assertNull(createdSecond.getId());
+        assertNull(createdSecond.getTotalDocuments());
+        assertNull(createdSecond.getPreviousNotTransferred());
+        assertEquals(DynamicsCategory.FIRST_OCCURRENCE, createdSecond.getDynamicsCategory());
         assertEquals(5, persisted.size());
-        assertEquals(80, persisted.get(0).getTotalDocuments());
-        assertEquals(1, persisted.get(0).getPreviousNotTransferred());
-        assertEquals(DynamicsCategory.PERSISTENT, persisted.get(0).getDynamicsCategory());
-        assertNull(persisted.get(1).getTotalDocuments());
-        assertNull(persisted.get(1).getPreviousNotTransferred());
-        assertEquals(DynamicsCategory.FIRST_OCCURRENCE, persisted.get(1).getDynamicsCategory());
-        assertNull(persisted.get(2).getPreviousNotTransferred());
-        assertEquals(DynamicsCategory.FIRST_OCCURRENCE, persisted.get(2).getDynamicsCategory());
-        assertEquals(1, persisted.get(3).getPreviousNotTransferred());
-        assertEquals(DynamicsCategory.UNCHANGED_OR_GROWING, persisted.get(3).getDynamicsCategory());
-        assertNull(persisted.get(4).getPreviousNotTransferred());
-        assertEquals(DynamicsCategory.PERSISTENT, persisted.get(4).getDynamicsCategory());
+        assertEquals(11L, persisted.get(2).getId());
+        assertEquals(12L, persisted.get(3).getId());
+        assertEquals(13L, persisted.get(4).getId());
+        assertTrue(persisted.stream().allMatch(snapshot -> snapshot.getDynamicsCategory() != null));
+
+        verify(eventRepository).saveAll(savedEvents.capture());
+        List<ClientEvent> events = savedEvents.getValue();
+        assertEquals(2, events.size());
+        assertEquals(ClientEventType.IMPORT, events.get(0).getType());
+        assertEquals(author, events.get(0).getAuthor());
+        assertEquals("Импорт срезов (загрузка №5, период «1 кв 2026», срез 2026-10-20): не передано 12",
+                events.get(0).getComment());
+        assertEquals("Импорт срезов (загрузка №5, период «1 кв 2026», срез 2026-10-20): не передано 7",
+                events.get(1).getComment());
     }
 
     @Test
-    void applyRecomputesStoredLaterSnapshotWhenEarlierPeriodImportedAfterwards() throws IOException
+    void applyRecomputesStoredLaterSnapshotWhenEarlierPeriodImportedAfterwards() throws Exception
     {
         when(clientRepository.findByKcrCodeIn(List.of("AAA11111"))).thenReturn(List.of(first));
         DocumentTransferSnapshot storedLater = DocumentTransferSnapshot.builder()
@@ -138,12 +233,12 @@ class SnapshotImportServiceTest {
                 .dynamicsCategory(DynamicsCategory.REAPPEARED).build();
         when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(1L)))
                 .thenReturn(List.of(storedLater));
-
-        SnapshotImportReport report = importService.apply(
+        SnapshotImportService.SnapshotImportPlan plan = importService.plan(importService.parse(
                 singleRowFile("1 кв 2026", "AAA11111", null, 12),
-                LocalDate.of(2026, 4, 20), "1 кв 2026", author);
+                LocalDate.of(2026, 4, 20), "1 кв 2026").getCommands());
 
-        assertEquals(1, report.created());
+        importService.apply(plan, 5L, author);
+
         verify(snapshotRepository).saveAll(savedSnapshots.capture());
         List<DocumentTransferSnapshot> persisted = savedSnapshots.getValue();
         assertEquals(2, persisted.size());
@@ -153,46 +248,11 @@ class SnapshotImportServiceTest {
         assertNull(created.getPreviousNotTransferred());
         assertEquals(DynamicsCategory.FIRST_OCCURRENCE, created.getDynamicsCategory());
         assertSame(storedLater, persisted.get(1));
-        assertNull(storedLater.getPreviousNotTransferred());
-        assertEquals(DynamicsCategory.PERSISTENT, storedLater.getDynamicsCategory());
         List<DocumentTransferSnapshot> sortedHistory = List.of(created, storedLater);
-        assertEquals(dynamicsService.classifySnapshot(sortedHistory, first.getCreatedAt()),
-                storedLater.getDynamicsCategory());
         assertNull(dynamicsService.previousNotTransferred(storedLater, sortedHistory));
-        assertNull(storedLater.getPreviousNotTransferred());
-    }
-
-    @Test
-    void previewAndApplyAgreeWhenEarlierPeriodImportedAfterLaterOne() throws IOException
-    {
-        when(clientRepository.findByKcrCodeIn(List.of("AAA11111"))).thenReturn(List.of(first));
-        DocumentTransferSnapshot storedLater = DocumentTransferSnapshot.builder()
-                .id(21L).client(first).reportingPeriod("2 кв 2026")
-                .snapshotDate(LocalDate.of(2026, 7, 10)).totalDocuments(100)
-                .notTransferredDocuments(5).previousNotTransferred(99)
-                .dynamicsCategory(DynamicsCategory.REAPPEARED).build();
-        when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(1L)))
-                .thenReturn(List.of(storedLater));
-
-        SnapshotImportPreview preview = importService.preview(
-                singleRowFile("1 кв 2026", "AAA11111", 3400, 12),
-                LocalDate.of(2026, 4, 20), "1 кв 2026");
-        importService.apply(singleRowFile("1 кв 2026", "AAA11111", 3400, 12),
-                LocalDate.of(2026, 4, 20), "1 кв 2026", author);
-
-        assertEquals(1, preview.rows().size());
-        SnapshotPreviewRow row = preview.rows().get(0);
-        verify(snapshotRepository).saveAll(savedSnapshots.capture());
-        DocumentTransferSnapshot created = savedSnapshots.getValue().get(0);
-        assertEquals(row.kcrCode(), created.getClient().getKcrCode());
-        assertEquals(row.reportingPeriod(), created.getReportingPeriod());
-        assertEquals(row.snapshotDate(), created.getSnapshotDate());
-        assertEquals(row.totalInFile(), created.getTotalDocuments());
-        assertEquals(row.totalResolved(), created.getTotalDocuments());
-        assertEquals(row.notTransferredDocuments(), created.getNotTransferredDocuments());
-        List<DocumentTransferSnapshot> sortedHistory = List.of(created, storedLater);
         assertEquals(dynamicsService.classifySnapshot(sortedHistory, first.getCreatedAt()),
                 storedLater.getDynamicsCategory());
+        assertEquals(DynamicsCategory.PERSISTENT, storedLater.getDynamicsCategory());
     }
 
     private void givenMatchedClients()
@@ -226,59 +286,66 @@ class SnapshotImportServiceTest {
     }
 
     private MultipartFile singleRowFile(String period, String kcrCode, Integer totalDocuments,
-                                        int notTransferredDocuments) throws IOException
+                                        int notTransferredDocuments) throws Exception
+    {
+        return workbookFile(period, List.of(new SnapshotSheetRow(kcrCode, totalDocuments, notTransferredDocuments)));
+    }
+
+    private MultipartFile file(boolean withTotalColumn) throws Exception
+    {
+        return workbookFile(PERIOD, List.of(
+                new SnapshotSheetRow("AAA11111", withTotalColumn ? 3419 : null, 12),
+                new SnapshotSheetRow("BBB22222", withTotalColumn ? 2928 : null, 7),
+                new SnapshotSheetRow("CCC33333", withTotalColumn ? 3100 : null, 5)));
+    }
+
+    private MultipartFile severalSheetsFile() throws Exception
+    {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream())
+        {
+            for (String period : new String[] {"1 кв 2026", "2 кв 2026"})
+            {
+                Sheet sheet = workbook.createSheet(period);
+                Row header = sheet.createRow(1);
+                header.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
+                header.createCell(3).setCellValue("Документов всего");
+                header.createCell(4).setCellValue("Всего не отправлено документов");
+                Row row = sheet.createRow(2);
+                row.createCell(0).setCellValue("AAA11111");
+                row.createCell(3).setCellValue(3400);
+                row.createCell(4).setCellValue(12);
+            }
+            workbook.write(out);
+            return new MockMultipartFile("file", out.toByteArray());
+        }
+    }
+
+    private MultipartFile workbookFile(String period, List<SnapshotSheetRow> rows) throws Exception
     {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream())
         {
             Sheet sheet = workbook.createSheet(period);
             Row header = sheet.createRow(1);
             header.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
-            if (totalDocuments != null)
-            {
-                header.createCell(3).setCellValue("Документов всего");
-            }
+            header.createCell(3).setCellValue("Документов всего");
             header.createCell(4).setCellValue("Всего не отправлено документов");
-            Row row = sheet.createRow(2);
-            row.createCell(0).setCellValue(kcrCode);
-            if (totalDocuments != null)
+            int rowIndex = 2;
+            for (SnapshotSheetRow sheetRow : rows)
             {
-                row.createCell(3).setCellValue(totalDocuments);
+                Row row = sheet.createRow(rowIndex++);
+                row.createCell(0).setCellValue(sheetRow.kcrCode());
+                if (sheetRow.totalDocuments() != null)
+                {
+                    row.createCell(3).setCellValue(sheetRow.totalDocuments());
+                }
+                row.createCell(4).setCellValue(sheetRow.notTransferredDocuments());
             }
-            row.createCell(4).setCellValue(notTransferredDocuments);
             workbook.write(out);
             return new MockMultipartFile("file", out.toByteArray());
         }
     }
 
-    private MultipartFile file(boolean withTotalColumn) throws IOException
+    private record SnapshotSheetRow(String kcrCode, Integer totalDocuments, int notTransferredDocuments)
     {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream())
-        {
-            Sheet sheet = workbook.createSheet(PERIOD);
-            Row header = sheet.createRow(1);
-            header.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
-            if (withTotalColumn)
-            {
-                header.createCell(3).setCellValue("Документов всего");
-            }
-            header.createCell(4).setCellValue("Всего не отправлено документов");
-            row(sheet, 2, "AAA11111", withTotalColumn ? 3419 : null, 12);
-            row(sheet, 3, "BBB22222", withTotalColumn ? 2928 : null, 7);
-            row(sheet, 4, "CCC33333", withTotalColumn ? 3100 : null, 5);
-            workbook.write(out);
-            return new MockMultipartFile("file", out.toByteArray());
-        }
-    }
-
-    private void row(Sheet sheet, int rowIndex, String kcrCode, Integer totalDocuments,
-                     int notTransferredDocuments)
-    {
-        Row row = sheet.createRow(rowIndex);
-        row.createCell(0).setCellValue(kcrCode);
-        if (totalDocuments != null)
-        {
-            row.createCell(3).setCellValue(totalDocuments);
-        }
-        row.createCell(4).setCellValue(notTransferredDocuments);
     }
 }

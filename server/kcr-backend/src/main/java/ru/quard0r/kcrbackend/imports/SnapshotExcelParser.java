@@ -30,8 +30,7 @@ public class SnapshotExcelParser {
                                                     String reportingPeriod) throws IOException {
         Objects.requireNonNull(snapshotDate, "snapshotDate must not be null");
         Objects.requireNonNull(reportingPeriod, "reportingPeriod must not be null");
-        String normalizedPeriod = ExcelCells.normalizeHeader(reportingPeriod);
-        if (normalizedPeriod == null) {
+        if (reportingPeriod.isBlank()) {
             throw new IllegalArgumentException("reportingPeriod must not be blank");
         }
         String canonicalPeriod = reportingPeriod.strip();
@@ -39,10 +38,11 @@ public class SnapshotExcelParser {
         List<ParseIssue> issues = new ArrayList<>();
         List<String> skippedSheets = new ArrayList<>();
         try (Workbook workbook = WorkbookFactory.create(inputStream)) {
-            for (Sheet sheet : workbook) {
-                if (normalizedPeriod.equals(ExcelCells.normalizeHeader(sheet.getSheetName()))) {
-                    parseSheet(sheet, canonicalPeriod, snapshotDate, rowCommands, issues);
-                } else if (ExcelCells.hasData(sheet)) {
+            if (workbook.getNumberOfSheets() == 1) {
+                Sheet sheet = workbook.getSheetAt(0);
+                parseSheet(sheet, canonicalPeriod, snapshotDate, rowCommands, issues);
+            } else {
+                for (Sheet sheet : workbook) {
                     skippedSheets.add(sheet.getSheetName());
                 }
             }

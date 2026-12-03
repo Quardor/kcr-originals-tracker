@@ -61,7 +61,7 @@ class ErrorContractIntegrationTest
     {
         String adminToken = registerAndLogin("iterr-med-" + uniqueSuffix(), true);
 
-        mockMvc.perform(post("/api/v1/import/clients")
+        mockMvc.perform(post("/api/v1/import/clients/preview")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
@@ -74,7 +74,7 @@ class ErrorContractIntegrationTest
     {
         String adminToken = registerAndLogin("iterr-prt-" + uniqueSuffix(), true);
 
-        mockMvc.perform(multipart("/api/v1/import/clients")
+        mockMvc.perform(multipart("/api/v1/import/clients/preview")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("IMPORT_FILE_REQUIRED"));

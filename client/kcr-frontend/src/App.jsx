@@ -10,6 +10,7 @@ import ClientCardPage from './pages/ClientCardPage/ClientCardPage';
 import ClientFormPage from './pages/ClientFormPage/ClientFormPage';
 import ClientsPage from './pages/ClientsPage/ClientsPage';
 import ImportPage from './pages/ImportPage/ImportPage';
+import ImportSessionsPage from './pages/ImportSessionsPage/ImportSessionsPage';
 import LoginPage from './pages/LoginPage/LoginPage';
 import NotFoundPage from './pages/NotFoundPage/NotFoundPage';
 import TodayPage from './pages/TodayPage/TodayPage';
@@ -66,6 +67,14 @@ export default function App() {
               element={
                 <Protected adminOnly>
                   <ImportPage />
+                </Protected>
+              }
+            />
+            <Route
+              path="import/sessions"
+              element={
+                <Protected adminOnly>
+                  <ImportSessionsPage />
                 </Protected>
               }
             />
