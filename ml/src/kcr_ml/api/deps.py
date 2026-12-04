@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, Request, WebSocket
+from starlette.requests import HTTPConnection
 
 from kcr_ml.application.ports import ExcelExporterPort, LlmPort
 from kcr_ml.config import Settings
@@ -85,14 +86,18 @@ def require_admin(principal: Annotated[Principal, Depends(get_principal)]) -> Pr
 
 
 def get_http_client(
-    request: Request,
+    connection: HTTPConnection,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> httpx.AsyncClient:
-    """The one process-wide httpx client, created in the lifespan (item 41)."""
-    client = getattr(request.app.state, "http_client", None)
+    """The one process-wide httpx client, created in the lifespan (item 41).
+
+    ``HTTPConnection`` is the base of ``Request`` and ``WebSocket``, so the same
+    dependency serves HTTP routes and the chat WebSocket.
+    """
+    client = getattr(connection.app.state, "http_client", None)
     if client is None:  # fallback for apps started without the lifespan
         client = create_backend_http_client(settings.kcr_backend_base_url)
-        request.app.state.http_client = client
+        connection.app.state.http_client = client
     return client
 
 
