@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -193,6 +194,11 @@ class ClientExcelParserTest {
             assertTrue(result.getIssues().get(0).message().contains("Unknown KCR status"));
             assertTrue(result.getIssues().get(1).message().contains("Unknown blockage value"));
             assertTrue(result.getIssues().get(2).message().contains("Unknown client type"));
+            assertEquals(Map.of("kcrActive", "вроде бы", "kcrBlocked", "наверное"),
+                    result.getIssues().get(0).problemFields());
+            assertEquals(Map.of("kcrActive", "вроде бы", "kcrBlocked", "наверное"),
+                    result.getIssues().get(1).problemFields());
+            assertEquals(Map.of("clientType", "Непонятный"), result.getIssues().get(2).problemFields());
         }
     }
 
@@ -368,9 +374,11 @@ class ClientExcelParserTest {
 
             assertTrue(result.getCommands().isEmpty());
             assertEquals(4, result.getIssues().size());
-            for (ParseIssue issue : result.getIssues()) {
-                assertEquals("Дата начала работы", issue.column());
-                assertTrue(issue.message().startsWith("Work start date '"));
+            String[] rawDates = {"31.02.2026", "начало 2026", "01.01.26", "2026"};
+            for (int i = 0; i < result.getIssues().size(); i++) {
+                assertEquals("Дата начала работы", result.getIssues().get(i).column());
+                assertTrue(result.getIssues().get(i).message().startsWith("Work start date '"));
+                assertEquals(Map.of("workStartDate", rawDates[i]), result.getIssues().get(i).problemFields());
             }
         }
     }
@@ -400,6 +408,183 @@ class ClientExcelParserTest {
             assertEquals(2, result.getCommands().size());
             assertEquals(LocalDate.of(2026, 4, 1), result.getCommands().get(0).workStartDate());
             assertEquals(LocalDate.of(2026, 4, 1), result.getCommands().get(1).workStartDate());
+        }
+    }
+
+    @Test
+    void keepsRowValuesInIssueWhenCodeIsInvalid() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Название");
+            header.createCell(3).setCellValue("ИНН");
+            header.createCell(9).setCellValue("ФИО менеджера");
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue("AB-12345");
+            data.createCell(2).setCellValue("ООО Ромашка");
+            data.createCell(3).setCellValue("7705401234");
+            data.createCell(9).setCellValue("Иванов И.");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(1, result.getIssues().size());
+            ClientUpsertCommand partial = (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
+            assertNull(partial.kcrCode());
+            assertEquals("ООО Ромашка", partial.organizationName());
+            assertEquals("7705401234", partial.inn());
+            assertEquals("Иванов И.", partial.manager());
+            assertEquals(Map.of("kcrCode", "AB-12345"), result.getIssues().get(0).problemFields());
+        }
+    }
+
+    @Test
+    void keepsRowValuesInIssueWhenInnIsInvalid() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Название");
+            header.createCell(3).setCellValue("ИНН");
+            header.createCell(4).setCellValue("КПП");
+            header.createCell(9).setCellValue("ФИО менеджера");
+            Row badInn = sheet.createRow(2);
+            badInn.createCell(1).setCellValue("sso90976");
+            badInn.createCell(2).setCellValue("ООО Ромашка");
+            badInn.createCell(3).setCellValue("123");
+            badInn.createCell(9).setCellValue("Иванов И.");
+            Row badKpp = sheet.createRow(3);
+            badKpp.createCell(1).setCellValue("JXC41156");
+            badKpp.createCell(2).setCellValue("ООО Берёза");
+            badKpp.createCell(4).setCellValue("7705");
+            badKpp.createCell(9).setCellValue("Петров П.");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(2, result.getIssues().size());
+            ClientUpsertCommand innPartial = (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
+            assertEquals("SSO90976", innPartial.kcrCode());
+            assertNull(innPartial.inn());
+            assertEquals("ООО Ромашка", innPartial.organizationName());
+            assertEquals("Иванов И.", innPartial.manager());
+            ClientUpsertCommand kppPartial = (ClientUpsertCommand) result.getIssues().get(1).partialCommand();
+            assertEquals("JXC41156", kppPartial.kcrCode());
+            assertNull(kppPartial.kpp());
+            assertEquals("ООО Берёза", kppPartial.organizationName());
+            assertEquals("Петров П.", kppPartial.manager());
+            assertEquals(Map.of("inn", "123"), result.getIssues().get(0).problemFields());
+            assertEquals(Map.of("kpp", "7705"), result.getIssues().get(1).problemFields());
+        }
+    }
+
+    @Test
+    void duplicateCodeIssuesCarryFullCommands() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            row(sheet, 2, "SSO90976");
+            row(sheet, 3, "SSO90976");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(2, result.getIssues().size());
+            for (ParseIssue issue : result.getIssues()) {
+                ClientUpsertCommand partial = (ClientUpsertCommand) issue.partialCommand();
+                assertEquals("SSO90976", partial.kcrCode());
+                assertEquals(Map.of("kcrCode", "SSO90976"), issue.problemFields());
+            }
+        }
+    }
+
+    @Test
+    void sheetLevelIssuesCarryNoCommand() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            workbook.createSheet("Пусто");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(1, result.getIssues().size());
+            assertNull(result.getIssues().get(0).partialCommand());
+            assertNull(result.getIssues().get(0).problemFields());
+        }
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(2).setCellValue("Название");
+            header.createCell(7).setCellValue("ИНН");
+            Row data = sheet.createRow(2);
+            data.createCell(2).setCellValue("ООО Ромашка");
+            Sheet junk = workbook.createSheet("Мусор");
+            junk.createRow(0).createCell(0).setCellValue("что-то");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(2, result.getIssues().size());
+            assertNull(result.getIssues().get(0).partialCommand());
+            assertNull(result.getIssues().get(0).problemFields());
+            assertNull(result.getIssues().get(1).partialCommand());
+            assertNull(result.getIssues().get(1).problemFields());
+        }
+    }
+
+    @Test
+    void listsEveryRejectedFieldOfTheRow() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(3).setCellValue("ИНН");
+            header.createCell(4).setCellValue("КПП");
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue("JXC41156");
+            data.createCell(3).setCellValue("12ab");
+            data.createCell(4).setCellValue("7705");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(2, result.getIssues().size());
+            for (ParseIssue issue : result.getIssues()) {
+                assertEquals(Map.of("inn", "12ab", "kpp", "7705"), issue.problemFields());
+            }
+        }
+    }
+
+    @Test
+    void reportsMissingCodeWithEmptyValue() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Название");
+            header.createCell(3).setCellValue("ИНН");
+            Row missingCode = sheet.createRow(2);
+            missingCode.createCell(1);
+            missingCode.createCell(2).setCellValue("ООО Ромашка");
+            missingCode.createCell(3).setCellValue("7705401234");
+            Row located = sheet.createRow(3);
+            located.createCell(1).setCellValue("JXC41156");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertEquals(1, result.getIssues().size());
+            assertEquals("KCR code is missing", result.getIssues().get(0).message());
+            assertEquals(Map.of("kcrCode", ""), result.getIssues().get(0).problemFields());
+            assertEquals(1, result.getCommands().size());
         }
     }
 

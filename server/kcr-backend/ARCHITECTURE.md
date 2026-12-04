@@ -94,9 +94,11 @@ config    → security, ai                  (регистрация WebSocket-х
 | `ClientEvent` (`client_events`) | единая история: любая мутация оставляет запись с автором и временем, выдача от новых к старым; поля звонка разрешены только `CALL`, результат звонка для `CALL` обязателен |
 | `Claim` (`claims`), `Sanction` (`sanctions`) | добавляет и меняет только администратор; `number` претензии иммутабелен; название санкции — свободный текст; каждая мутация дублируется событием `CLAIM`/`SANCTION` |
 | `ImportSession` (`import_session`) | загрузка Excel как единица работы: статус `PREVIEWED` → `APPLIED`/`REJECTED`; имя/размер/SHA-256 файла, дата среза и период, skipped-листы, счётчики по действиям; файл — отдельно в `import_session_file` (bytea, 1:1, удаляется вместе с сессией); `duplicate_session_id` зарезервирован до стадии 2; подтверждает любой админ — автор событий `IMPORT` |
-| `ImportRow` (`import_row`) | staging-журнал сессии: одна строка на команду или ошибку разбора; `action` — `CREATE`/`UPDATE`/`UNCHANGED`/`UNMATCHED`/`ISSUE`/`SKIPPED` (`UNCHANGED` — стадия 3); `payload` — команда как JSON (jsonb); строки применённой сессии остаются как журнал и автоматически не удаляются; проблемную строку
+| `ImportRow` (`import_row`) | staging-журнал сессии: одна строка на команду или ошибку разбора; `action` — `CREATE`/`UPDATE`/`UNCHANGED`/`UNMATCHED`/`ISSUE`/`SKIPPED` (`UNCHANGED` — стадия 3); `payload` — команда как JSON (jsonb), у `ISSUE` — обёртка `{command, problemFields}`: частичная команда (отбракованные поля `null`) и сырые значения отбракованных полей из файла; строки применённой сессии остаются как журнал и автоматически не удаляются; проблемную строку
 (`ISSUE`/`SKIPPED`/`UNMATCHED`) можно исправить из предпросмотра, пока сессия `PREVIEWED`
-(`PUT …/rows/{rowId}/client|snapshot`) |
+(`PUT …/rows/{rowId}/client|snapshot`). Форма правки подставляет в отбракованные поля значение
+из файла (поле `problemFields` в ответе строк) и выделяет эти поля; сохранение правки снимает
+остальные `ISSUE`-записи той же строки файла. |
 
 Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список); расширение справочника —
 новая миграция с заменой CHECK. Значения остальных справочников — §4 ARCHITECTURE-FULL.md.

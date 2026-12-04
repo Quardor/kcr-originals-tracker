@@ -14,11 +14,13 @@ import ru.quard0r.kcrbackend.imports.model.ImportSessionFile;
 import ru.quard0r.kcrbackend.imports.model.ImportType;
 import ru.quard0r.kcrbackend.imports.repository.ImportRowRepository;
 import ru.quard0r.kcrbackend.imports.repository.ImportSessionFileRepository;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 @Service
@@ -87,7 +89,7 @@ public class ImportRowService
         List<ClientUpsertCommand> commands = new ArrayList<>();
         for (ImportRow row : rows)
         {
-            if (row.getPayload() != null)
+            if (row.getPayload() != null && row.getAction() != ImportRowAction.ISSUE)
             {
                 commands.add(readPayload(row.getPayload(), ClientUpsertCommand.class));
             }
@@ -100,7 +102,7 @@ public class ImportRowService
         List<SnapshotCreateCommand> commands = new ArrayList<>();
         for (ImportRow row : rows)
         {
-            if (row.getPayload() != null)
+            if (row.getPayload() != null && row.getAction() != ImportRowAction.ISSUE)
             {
                 commands.add(readPayload(row.getPayload(), SnapshotCreateCommand.class));
             }
@@ -245,16 +247,36 @@ public class ImportRowService
             {
                 responses.add(ImportRowResponse.from(row));
             }
+            else if (row.getAction() == ImportRowAction.ISSUE)
+            {
+                responses.add(issueResponse(row, importType));
+            }
             else if (importType == ImportType.SNAPSHOTS)
             {
-                responses.add(ImportRowResponse.from(row, readPayload(row.getPayload(), SnapshotCreateCommand.class)));
+                responses.add(ImportRowResponse.from(row,
+                        readPayload(row.getPayload(), SnapshotCreateCommand.class)));
             }
             else
             {
-                responses.add(ImportRowResponse.from(row, readPayload(row.getPayload(), ClientUpsertCommand.class)));
+                responses.add(ImportRowResponse.from(row,
+                        readPayload(row.getPayload(), ClientUpsertCommand.class)));
             }
         }
         return responses;
+    }
+
+    private ImportRowResponse issueResponse(ImportRow row, ImportType importType)
+    {
+        boolean snapshots = importType == ImportType.SNAPSHOTS;
+        IssuePayload payload = readIssuePayload(row.getPayload(),
+                snapshots ? SnapshotCreateCommand.class : ClientUpsertCommand.class);
+        if (snapshots)
+        {
+            SnapshotCreateCommand command = (SnapshotCreateCommand) payload.command();
+            return ImportRowResponse.from(row, command, payload.problemFields());
+        }
+        ClientUpsertCommand command = (ClientUpsertCommand) payload.command();
+        return ImportRowResponse.from(row, command, payload.problemFields());
     }
 
     @Transactional
@@ -268,16 +290,30 @@ public class ImportRowService
     {
         for (ParseIssue issue : issues == null ? List.<ParseIssue>of() : issues)
         {
+            Object partialCommand = issue.partialCommand();
             rows.add(ImportRow.builder()
                     .session(session)
                     .rowNo(rows.size() + 1)
                     .action(ImportRowAction.ISSUE)
+                    .kcrCode(partialCommand == null ? null : kcrCodeOf(partialCommand))
                     .sheet(issue.sheet())
                     .excelRow(issue.row())
                     .excelColumn(issue.column())
                     .message(issue.message())
+                    .payload(partialCommand == null ? null
+                            : writePayload(new IssuePayload(partialCommand, issue.problemFields())))
                     .build());
         }
+    }
+
+    private String kcrCodeOf(Object command)
+    {
+        if (command instanceof ClientUpsertCommand clientCommand)
+        {
+            return clientCommand.kcrCode();
+        }
+        SnapshotCreateCommand snapshotCommand = (SnapshotCreateCommand) command;
+        return snapshotCommand.kcrCode();
     }
 
     private List<ImportRow> commandRows(List<ImportRow> rows)
@@ -285,7 +321,7 @@ public class ImportRowService
         List<ImportRow> commandRows = new ArrayList<>(rows.size());
         for (ImportRow row : rows)
         {
-            if (row.getPayload() != null)
+            if (row.getPayload() != null && row.getAction() != ImportRowAction.ISSUE)
             {
                 commandRows.add(row);
             }
@@ -308,6 +344,22 @@ public class ImportRowService
         {
             throw new IllegalStateException("Failed to serialize import row payload", e);
         }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record IssuePayload(Object command, Map<String, String> problemFields)
+    {
+    }
+
+    private IssuePayload readIssuePayload(String payload, Class<?> commandType)
+    {
+        IssuePayload stored = readPayload(payload, IssuePayload.class);
+        if (stored.command() == null)
+        {
+            return new IssuePayload(readPayload(payload, commandType), null);
+        }
+        return new IssuePayload(objectMapper.convertValue(stored.command(), commandType),
+                stored.problemFields());
     }
 
     private <T> T readPayload(String payload, Class<T> type)

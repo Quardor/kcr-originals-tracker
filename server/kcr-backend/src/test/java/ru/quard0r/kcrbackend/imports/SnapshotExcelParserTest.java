@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -198,6 +199,109 @@ class SnapshotExcelParserTest {
                     new ByteArrayInputStream(out.toByteArray()), snapshotDate, null));
             assertThrows(IllegalArgumentException.class, () -> parser.parse(
                     new ByteArrayInputStream(out.toByteArray()), snapshotDate, "  "));
+        }
+    }
+
+    @Test
+    void keepsRowValuesInIssueWhenCounterIsInvalid() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("1 кв 2026");
+            header(sheet);
+            Row data = sheet.createRow(2);
+            data.createCell(0).setCellValue("AAA11111");
+            data.createCell(3).setCellValue(100);
+            data.createCell(4).setCellValue("abc");
+            workbook.write(out);
+
+            ParseResult<SnapshotCreateCommand> result =
+                    parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "1 кв 2026");
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(1, result.getIssues().size());
+            SnapshotCreateCommand partial = (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
+            assertEquals("AAA11111", partial.kcrCode());
+            assertEquals("1 кв 2026", partial.reportingPeriod());
+            assertEquals(snapshotDate, partial.snapshotDate());
+            assertEquals(100, partial.totalDocuments());
+            assertNull(partial.notTransferredDocuments());
+            assertEquals(Map.of("notTransferredDocuments", "abc"), result.getIssues().get(0).problemFields());
+        }
+    }
+
+    @Test
+    void nullsOnlyTheRejectedCounter() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("1 кв 2026");
+            header(sheet);
+            row(sheet, 2, "AAA11111", 100, -5);
+            row(sheet, 3, "BBB22222", 100, null);
+            row(sheet, 4, "CCC33333", 50, 60);
+            workbook.write(out);
+
+            ParseResult<SnapshotCreateCommand> result =
+                    parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "1 кв 2026");
+
+            assertEquals(3, result.getIssues().size());
+            SnapshotCreateCommand negative = (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
+            assertNull(negative.notTransferredDocuments());
+            assertEquals(100, negative.totalDocuments());
+            SnapshotCreateCommand missing = (SnapshotCreateCommand) result.getIssues().get(1).partialCommand();
+            assertNull(missing.notTransferredDocuments());
+            assertEquals(100, missing.totalDocuments());
+            SnapshotCreateCommand exceeding = (SnapshotCreateCommand) result.getIssues().get(2).partialCommand();
+            assertEquals(50, exceeding.totalDocuments());
+            assertEquals(60, exceeding.notTransferredDocuments());
+            assertEquals(Map.of("notTransferredDocuments", "-5"), result.getIssues().get(0).problemFields());
+            assertEquals(Map.of("notTransferredDocuments", ""), result.getIssues().get(1).problemFields());
+            assertEquals(Map.of("totalDocuments", "50", "notTransferredDocuments", "60"),
+                    result.getIssues().get(2).problemFields());
+        }
+    }
+
+    @Test
+    void duplicateCodeIssuesCarryFullCommands() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("1 кв 2026");
+            header(sheet);
+            row(sheet, 2, "ISE83063", 100, 10);
+            row(sheet, 3, "ISE83063", 100, 12);
+            workbook.write(out);
+
+            ParseResult<SnapshotCreateCommand> result =
+                    parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "1 кв 2026");
+
+            assertEquals(0, result.getCommands().size());
+            assertEquals(2, result.getIssues().size());
+            SnapshotCreateCommand first = (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
+            SnapshotCreateCommand second = (SnapshotCreateCommand) result.getIssues().get(1).partialCommand();
+            assertEquals("ISE83063", first.kcrCode());
+            assertEquals(10, first.notTransferredDocuments());
+            assertEquals("ISE83063", second.kcrCode());
+            assertEquals(12, second.notTransferredDocuments());
+            assertEquals(Map.of("kcrCode", "ISE83063"), result.getIssues().get(0).problemFields());
+            assertEquals(Map.of("kcrCode", "ISE83063"), result.getIssues().get(1).problemFields());
+        }
+    }
+
+    @Test
+    void listsEveryRejectedFieldOfTheRow() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("1 кв 2026");
+            header(sheet);
+            Row data = sheet.createRow(2);
+            data.createCell(0).setCellValue("не код");
+            data.createCell(3).setCellValue("abc");
+            data.createCell(4).setCellValue(25);
+            workbook.write(out);
+
+            ParseResult<SnapshotCreateCommand> result =
+                    parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "1 кв 2026");
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(2, result.getIssues().size());
+            for (ParseIssue issue : result.getIssues()) {
+                assertEquals(Map.of("kcrCode", "не код", "totalDocuments", "abc"), issue.problemFields());
+            }
         }
     }
 

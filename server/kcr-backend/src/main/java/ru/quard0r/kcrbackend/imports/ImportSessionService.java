@@ -174,6 +174,7 @@ public class ImportSessionService
         ClientUpsertCommand command = toClientCommand(request);
         assertCodeIsUnusedInSession(sessionId, rowId, command.kcrCode());
         ClientUpsertService.ClientRowPlan entry = clientUpsertService.plan(List.of(command)).rows().get(0);
+        removeSiblingIssues(sessionId, row);
         importRowService.rewriteRow(row, entry, command);
         return saveEditedRow(session, row);
     }
@@ -192,6 +193,7 @@ public class ImportSessionService
                 request.totalDocuments(), request.notTransferredDocuments());
         assertCodeIsUnusedInSession(sessionId, rowId, command.kcrCode());
         SnapshotImportService.SnapshotRowPlan entry = snapshotImportService.plan(List.of(command)).rows().get(0);
+        removeSiblingIssues(sessionId, row);
         importRowService.rewriteRow(row, entry, command);
         return saveEditedRow(session, row);
     }
@@ -375,7 +377,8 @@ public class ImportSessionService
 
     private void assertCodeIsUnusedInSession(Long sessionId, Long rowId, String kcrCode)
     {
-        if (importRowRepository.existsBySessionIdAndKcrCodeAndIdNot(sessionId, kcrCode, rowId))
+        if (importRowRepository.existsBySessionIdAndKcrCodeAndActionNotAndIdNot(sessionId, kcrCode,
+                ImportRowAction.ISSUE, rowId))
         {
             throw new DomainException(ErrorCode.IMPORT_ROW_KCR_CODE_DUPLICATE);
         }
@@ -401,6 +404,17 @@ public class ImportSessionService
                 .contactEmail(request.contactEmail())
                 .workStartDate(request.workStartDate())
                 .build();
+    }
+
+    private void removeSiblingIssues(Long sessionId, ImportRow row)
+    {
+        if (row.getSheet() == null || row.getExcelRow() == null)
+        {
+            return;
+        }
+        List<ImportRow> siblings = importRowRepository.findBySessionIdAndSheetAndExcelRowAndActionAndIdNot(
+                sessionId, row.getSheet(), row.getExcelRow(), ImportRowAction.ISSUE, row.getId());
+        importRowRepository.deleteAll(siblings);
     }
 
     private ImportRowResponse saveEditedRow(ImportSession session, ImportRow row)

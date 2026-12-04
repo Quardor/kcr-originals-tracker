@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -85,14 +86,17 @@ public class ClientExcelParser {
         }
         int rowNumber = row.getRowNum() + 1;
         List<ParseIssue> rowIssues = new ArrayList<>();
+        Map<String, String> problemFields = new LinkedHashMap<>();
 
         String kcrCode = null;
         String code = ExcelCells.text(row.getCell(codeColumn));
         if (code == null) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle, "KCR code is missing"));
+            problemFields.put("kcrCode", "");
         } else if (!ExcelCells.matchesKcrCode(code)) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle,
                     "Value '%s' does not look like a KCR code".formatted(code)));
+            problemFields.put("kcrCode", code);
         } else {
             kcrCode = code.toUpperCase(Locale.ROOT);
         }
@@ -101,11 +105,15 @@ public class ClientExcelParser {
         if (inn != null && !InnValidator.PATTERN.matcher(inn).matches()) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.INN),
                     "INN must consist of 10 or 12 digits"));
+            problemFields.put("inn", inn);
+            inn = null;
         }
         String kpp = text(row, columns, Field.KPP);
         if (kpp != null && !KppValidator.PATTERN.matcher(kpp).matches()) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.KPP),
                     "KPP must consist of 9 digits"));
+            problemFields.put("kpp", kpp);
+            kpp = null;
         }
 
         ClientType clientType = null;
@@ -115,12 +123,14 @@ public class ClientExcelParser {
             if (clientType == null) {
                 rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.CLIENT_TYPE),
                         "Unknown client type '%s'".formatted(typeText)));
+                problemFields.put("clientType", typeText);
             }
         }
 
-        Boolean kcrActive = parseActive(sheetName, rowNumber, row, columns, rowIssues);
-        Boolean kcrBlocked = parseBlocked(sheetName, rowNumber, row, columns, rowIssues);
-        LocalDate workStartDate = parseWorkStartDate(sheetName, rowNumber, row, columns, rowIssues);
+        Boolean kcrActive = parseActive(sheetName, rowNumber, row, columns, rowIssues, problemFields);
+        Boolean kcrBlocked = parseBlocked(sheetName, rowNumber, row, columns, rowIssues, problemFields);
+        LocalDate workStartDate = parseWorkStartDate(sheetName, rowNumber, row, columns, rowIssues,
+                problemFields);
 
         String flagsText = text(row, columns, Field.FLAGS);
         List<String> flags = flagsText == null ? null
@@ -129,32 +139,37 @@ public class ClientExcelParser {
                         .filter(value -> !value.isEmpty())
                         .toList();
 
+        ClientUpsertCommand command = ClientUpsertCommand.builder()
+                .kcrCode(kcrCode)
+                .inn(inn)
+                .kpp(kpp)
+                .organizationName(text(row, columns, Field.ORGANIZATION_NAME))
+                .internalId(text(row, columns, Field.INTERNAL_ID))
+                .clientType(clientType)
+                .kcrActive(kcrActive)
+                .kcrBlocked(kcrBlocked)
+                .tariff(text(row, columns, Field.TARIFF))
+                .ekbTravelTime(text(row, columns, Field.EKB_TRAVEL_TIME))
+                .manager(text(row, columns, Field.MANAGER))
+                .flags(flags)
+                .contactPerson(text(row, columns, Field.CONTACT_PERSON))
+                .contactPhone(text(row, columns, Field.CONTACT_PHONE))
+                .contactEmail(text(row, columns, Field.CONTACT_EMAIL))
+                .workStartDate(workStartDate)
+                .build();
         if (rowIssues.isEmpty()) {
-            rows.add(new RowCommand(sheetName, rowNumber, codeTitle, ClientUpsertCommand.builder()
-                    .kcrCode(kcrCode)
-                    .inn(inn)
-                    .kpp(kpp)
-                    .organizationName(text(row, columns, Field.ORGANIZATION_NAME))
-                    .internalId(text(row, columns, Field.INTERNAL_ID))
-                    .clientType(clientType)
-                    .kcrActive(kcrActive)
-                    .kcrBlocked(kcrBlocked)
-                    .tariff(text(row, columns, Field.TARIFF))
-                    .ekbTravelTime(text(row, columns, Field.EKB_TRAVEL_TIME))
-                    .manager(text(row, columns, Field.MANAGER))
-                    .flags(flags)
-                    .contactPerson(text(row, columns, Field.CONTACT_PERSON))
-                    .contactPhone(text(row, columns, Field.CONTACT_PHONE))
-                    .contactEmail(text(row, columns, Field.CONTACT_EMAIL))
-                    .workStartDate(workStartDate)
-                    .build()));
+            rows.add(new RowCommand(sheetName, rowNumber, codeTitle, command));
         } else {
-            issues.addAll(rowIssues);
+            for (ParseIssue issue : rowIssues) {
+                issues.add(new ParseIssue(issue.sheet(), issue.row(), issue.column(), issue.message(),
+                        command, problemFields));
+            }
         }
     }
 
     private Boolean parseActive(String sheetName, int rowNumber, Row row,
-                                Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues) {
+                                Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues,
+                                Map<String, String> problemFields) {
         String value = text(row, columns, Field.KCR_ACTIVE);
         if (value == null) {
             return null;
@@ -168,11 +183,13 @@ public class ClientExcelParser {
         }
         rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.KCR_ACTIVE),
                 "Unknown KCR status '%s'".formatted(value)));
+        problemFields.put("kcrActive", value);
         return null;
     }
 
     private Boolean parseBlocked(String sheetName, int rowNumber, Row row,
-                                 Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues) {
+                                 Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues,
+                                 Map<String, String> problemFields) {
         String value = text(row, columns, Field.KCR_BLOCKED);
         if (value == null) {
             return null;
@@ -186,11 +203,13 @@ public class ClientExcelParser {
         }
         rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.KCR_BLOCKED),
                 "Unknown blockage value '%s', expected 'да' or 'нет'".formatted(value)));
+        problemFields.put("kcrBlocked", value);
         return null;
     }
 
     private LocalDate parseWorkStartDate(String sheetName, int rowNumber, Row row,
-                                         Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues) {
+                                         Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues,
+                                         Map<String, String> problemFields) {
         ColumnBinding binding = columns.get(Field.WORK_START_DATE);
         if (binding == null) {
             return null;
@@ -202,6 +221,7 @@ public class ClientExcelParser {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.WORK_START_DATE),
                     "Work start date '%s' is not a valid date, expected DD.MM.YYYY or YYYY-MM-DD"
                             .formatted(text)));
+            problemFields.put("workStartDate", text);
         }
         return workStartDate;
     }
@@ -220,7 +240,8 @@ public class ClientExcelParser {
                         .map(other -> String.valueOf(other.rowNumber()))
                         .collect(Collectors.joining(", "));
                 issues.add(new ParseIssue(rowCommand.sheet(), rowCommand.rowNumber(), rowCommand.codeTitle(),
-                        "Duplicate KCR code, also present in row(s) %s".formatted(otherRows)));
+                        "Duplicate KCR code, also present in row(s) %s".formatted(otherRows),
+                        rowCommand.command(), Map.of("kcrCode", rowCommand.command().kcrCode())));
             }
             duplicates.addAll(group);
         }

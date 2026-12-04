@@ -24,7 +24,11 @@ public interface ImportRowRepository extends JpaRepository<ImportRow, Long> {
 
     Optional<ImportRow> findBySessionIdAndId(Long sessionId, Long id);
 
-    boolean existsBySessionIdAndKcrCodeAndIdNot(Long sessionId, String kcrCode, Long id);
+    boolean existsBySessionIdAndKcrCodeAndActionNotAndIdNot(Long sessionId, String kcrCode,
+            ImportRowAction action, Long id);
+
+    List<ImportRow> findBySessionIdAndSheetAndExcelRowAndActionAndIdNot(Long sessionId, String sheet,
+            Integer excelRow, ImportRowAction action, Long id);
 
     @Modifying
     @Query("delete from ImportRow r where r.session.id = :sessionId")

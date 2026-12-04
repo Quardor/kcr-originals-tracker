@@ -7,6 +7,6 @@ public record SnapshotCreateCommand(
         String reportingPeriod,
         LocalDate snapshotDate,
         Integer totalDocuments,
-        int notTransferredDocuments
+        Integer notTransferredDocuments
 ) {
 }
