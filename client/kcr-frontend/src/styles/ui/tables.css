@@ -72,6 +72,11 @@
   white-space: nowrap;
 }
 
+.cell-wide .cell-stack > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .table-issues td:last-child {
   width: 100%;
 }
@@ -93,6 +98,16 @@
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--color-ink-muted);
+}
+
+.client-name {
+  color: var(--color-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.client-name:hover {
+  text-decoration: underline;
 }
 
 /* Доля непереданных: полоска + число */

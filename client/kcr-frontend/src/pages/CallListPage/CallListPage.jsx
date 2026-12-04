@@ -218,9 +218,7 @@ export default function CallListPage() {
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Код KCR</th>
-                    <th>Организация</th>
-                    <th>ИНН</th>
+                    <th>Клиент / ИНН</th>
                     <th>Всего док.</th>
                     <th>Не передано</th>
                     <th>% долга</th>
@@ -233,7 +231,7 @@ export default function CallListPage() {
                 <tbody>
                   {callList?.clients?.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="table-empty">
+                      <td colSpan={8} className="table-empty">
                         {isAdmin
                           ? 'Список на обзвон ещё не закреплён. Перейдите на вкладку «Составить список», чтобы отфильтровать и закрепить клиентов.'
                           : 'Список на обзвон ещё не составлен администратором.'}
@@ -246,13 +244,14 @@ export default function CallListPage() {
 
                       return (
                         <tr key={client.clientId}>
-                          <td>
-                            <Link className="cell-link" to={`/clients/${client.clientId}`}>
-                              {client.kcrCode}
-                            </Link>
+                          <td className="cell-wide">
+                            <div className="cell-stack">
+                              <Link className="client-name" to={`/clients/${client.clientId}`}>
+                                {client.organizationName ?? client.kcrCode}
+                              </Link>
+                              <span className="cell-code">{client.kcrCode} · {client.inn}</span>
+                            </div>
                           </td>
-                          <td className="cell-wide">{client.organizationName}</td>
-                          <td>{client.inn}</td>
                           <td>{client.totalDocuments ?? '—'}</td>
                           <td>
                             <strong>{client.notTransferredDocuments}</strong>
@@ -447,9 +446,7 @@ export default function CallListPage() {
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Код KCR</th>
-                      <th>Организация</th>
-                      <th>ИНН</th>
+                      <th>Клиент / ИНН</th>
                       <th>Всего док.</th>
                       <th>Не передано (долг)</th>
                       <th>% непереданных</th>
@@ -461,20 +458,21 @@ export default function CallListPage() {
                   <tbody>
                     {previewClients.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="table-empty">
+                        <td colSpan={7} className="table-empty">
                           По выбранным фильтрам клиенты не найдены. Попробуйте ослабить критерии фильтрации.
                         </td>
                       </tr>
                     ) : (
                       previewClients.map((client) => (
                         <tr key={client.clientId}>
-                          <td>
-                            <Link className="cell-link" to={`/clients/${client.clientId}`}>
-                              {client.kcrCode}
-                            </Link>
+                          <td className="cell-wide">
+                            <div className="cell-stack">
+                              <Link className="client-name" to={`/clients/${client.clientId}`}>
+                                {client.organizationName ?? client.kcrCode}
+                              </Link>
+                              <span className="cell-code">{client.kcrCode} · {client.inn}</span>
+                            </div>
                           </td>
-                          <td className="cell-wide">{client.organizationName}</td>
-                          <td>{client.inn}</td>
                           <td>{client.totalDocuments ?? '—'}</td>
                           <td>
                             <strong>{client.notTransferredDocuments}</strong>
