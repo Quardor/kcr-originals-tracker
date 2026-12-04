@@ -102,3 +102,31 @@ def test_chat_refuses_foreign_callers_before_accept(client: TestClient) -> None:
         ):
             pass
         assert exc_info.value.code == 4401
+
+
+def test_chat_resolves_real_dependency_wiring(
+    wired_app: Any, wired_client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    """The real get_ws_data_source -> get_http_client chain resolves in the WebSocket scope.
+
+    ``client`` replaces get_ws_data_source wholesale, so the chain below it never runs
+    in the other tests.
+    """
+    llm = ScriptedLlm([text_script("Принято."), text_script("Ещё раз принято.")])
+    wired_app.dependency_overrides[deps.get_llm] = lambda: llm
+    wired_app.dependency_overrides[deps.get_ws_llm] = lambda: llm
+    for _ in range(2):  # the shared client survives the teardown of a closed connection
+        with wired_client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+            ws.send_text(json.dumps({"type": "user_message", "content": "вопрос"}))
+            frames = _receive_until(ws, "assistant_done")
+            assert frames[-1]["type"] == "assistant_done", frames[-1]
+    assert wired_app.state.http_client.is_closed is False
+
+
+def test_chat_real_wiring_refuses_foreign_callers(wired_client: TestClient) -> None:
+    with (
+        pytest.raises(WebSocketDisconnect) as exc_info,
+        wired_client.websocket_connect("/api/v1/ai/chat", headers={}),
+    ):
+        pass
+    assert exc_info.value.code == 4401

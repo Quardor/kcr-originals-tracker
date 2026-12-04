@@ -91,6 +91,25 @@ def client(app: Any) -> Iterator[TestClient]:
 
 
 @pytest.fixture
+def wired_app(settings: Settings) -> Any:
+    """App with the real dependency wiring: only the leaf settings and clock are faked.
+
+    ``app`` replaces ``get_data_source`` and ``get_ws_data_source`` wholesale, so the
+    chains below them never run in those tests; this fixture keeps them.
+    """
+    application = create_app(settings)
+    application.dependency_overrides[deps.get_settings] = lambda: settings
+    application.dependency_overrides[deps.get_today] = lambda: TODAY
+    return application
+
+
+@pytest.fixture
+def wired_client(wired_app: Any) -> Iterator[TestClient]:
+    with TestClient(wired_app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
 def admin_headers() -> dict[str, str]:
     return backend_headers(role="ADMIN", user_id=1, token="admin-token")
 
