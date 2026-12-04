@@ -2,12 +2,6 @@
   cursor: pointer;
 }
 
-.client-name {
-  color: var(--color-ink);
-  font-weight: 700;
-  text-decoration: none;
-}
-
 .clients-row:hover .client-name {
   text-decoration: underline;
 }
