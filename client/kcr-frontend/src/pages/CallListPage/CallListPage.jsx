@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { clearCallList, fetchCallList, generateCallList, previewCallList } from '../../api/worklist';
 import { takeClient } from '../../api/clients';
 import { errorMessage } from '../../api/errors';
@@ -57,6 +57,8 @@ export default function CallListPage() {
 
   // Действие взятия в работу
   const [takingClientId, setTakingClientId] = useState(null);
+
+  const navigate = useNavigate();
 
   const loadActiveCallList = useCallback(async () => {
     setLoading(true);
@@ -154,7 +156,7 @@ export default function CallListPage() {
     setError(null);
     try {
       await takeClient(clientId);
-      await loadActiveCallList();
+      navigate(`/clients/${clientId}`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
