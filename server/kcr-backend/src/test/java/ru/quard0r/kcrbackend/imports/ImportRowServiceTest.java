@@ -23,9 +23,11 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
@@ -343,6 +345,129 @@ class ImportRowServiceTest
         assertEquals(13L, snapshotResponses.get(1).id().longValue());
         assertNull(snapshotResponses.get(1).clientCommand());
         assertNull(snapshotResponses.get(1).snapshotCommand());
+    }
+
+    @Test
+    void createRowsStoresPartialCommandOnIssueRows()
+    {
+        ClientUpsertCommand command = command("AAA11111");
+        ClientUpsertService.ClientImportPlan plan = new ClientUpsertService.ClientImportPlan(List.of(
+                new ClientUpsertService.ClientRowPlan(command, ImportRowAction.CREATE, null, null)));
+        List<ParseIssue> issues = List.of(
+                new ParseIssue("Все КЦР", 15, "ИНН", "INN must consist of 10 or 12 digits",
+                        ClientUpsertCommand.builder().kcrCode("BBB22222").organizationName("Вторая").build(),
+                        Map.of("inn", "12ab")),
+                new ParseIssue("Все КЦР", 16, null, "Header row not found"));
+
+        List<ImportRow> rows = rowService.createRows(session(), plan, issues);
+
+        assertEquals(3, rows.size());
+        assertEquals(ImportRowAction.ISSUE, rows.get(1).getAction());
+        assertEquals("BBB22222", rows.get(1).getKcrCode());
+        assertEquals("Все КЦР", rows.get(1).getSheet());
+        assertEquals(15, rows.get(1).getExcelRow());
+        assertEquals("ИНН", rows.get(1).getExcelColumn());
+        assertEquals("INN must consist of 10 or 12 digits", rows.get(1).getMessage());
+        assertNotNull(rows.get(1).getPayload());
+        assertTrue(rows.get(1).getPayload().contains("\"command\":{"));
+        assertTrue(rows.get(1).getPayload().contains("\"problemFields\":{\"inn\":\"12ab\"}"));
+        assertNull(rows.get(2).getPayload());
+        assertEquals(List.of(command), rowService.readClientCommands(rows));
+    }
+
+    @Test
+    void snapshotIssueRowKeepsNullCounterInPayload()
+    {
+        List<ImportRow> rows = rowService.createRows(session(),
+                new SnapshotImportService.SnapshotImportPlan(List.of()),
+                List.of(new ParseIssue("1 кв 2026", 4, "Всего не отправлено документов",
+                        "Value 'abc' is not a whole number",
+                        new SnapshotCreateCommand("CCC33333", "1 кв 2026", LocalDate.of(2026, 10, 20), 100, null),
+                        Map.of("notTransferredDocuments", "abc"))));
+
+        assertEquals(1, rows.size());
+        assertEquals(ImportRowAction.ISSUE, rows.get(0).getAction());
+        assertEquals("CCC33333", rows.get(0).getKcrCode());
+        assertTrue(rows.get(0).getPayload().contains("\"command\":{"));
+        assertTrue(rows.get(0).getPayload().contains("\"notTransferredDocuments\":null"));
+        assertTrue(rows.get(0).getPayload().contains("\"problemFields\":{\"notTransferredDocuments\":\"abc\"}"));
+        assertEquals(List.of(), rowService.readSnapshotCommands(rows));
+        ImportRowResponse response = rowService.toResponses(rows, ImportType.SNAPSHOTS).get(0);
+        assertNull(response.snapshotCommand().notTransferredDocuments());
+        assertEquals(Map.of("notTransferredDocuments", "abc"), response.problemFields());
+    }
+
+    @Test
+    void issueRowsWithPayloadAreIgnoredByStalenessAndRefresh()
+    {
+        ClientUpsertService.ClientImportPlan plan = clientPlan(command("AAA11111"), ImportRowAction.CREATE, null, null);
+        List<ImportRow> rows = rowService.createRows(session(), plan, List.of());
+        List<ParseIssue> issues = List.of(
+                new ParseIssue("Все КЦР", 15, "ИНН", "INN must consist of 10 or 12 digits",
+                        ClientUpsertCommand.builder().kcrCode("BBB22222").organizationName("Вторая").build(),
+                        null));
+        List<ImportRow> issueRows = rowService.createRows(session(),
+                new ClientUpsertService.ClientImportPlan(List.of()), issues);
+        rows.add(issueRows.get(0));
+        String payloadBefore = issueRows.get(0).getPayload();
+
+        assertFalse(rowService.isStale(rows, plan));
+        rowService.rewriteClassification(rows, plan);
+
+        assertEquals(ImportRowAction.CREATE, rows.get(0).getAction());
+        assertEquals(ImportRowAction.ISSUE, rows.get(1).getAction());
+        assertEquals("BBB22222", rows.get(1).getKcrCode());
+        assertEquals(payloadBefore, rows.get(1).getPayload());
+    }
+
+    @Test
+    void toResponsesExposePartialCommandOfIssueRow()
+    {
+        List<ParseIssue> issues = List.of(
+                new ParseIssue("Все КЦР", 15, "ИНН", "INN must consist of 10 or 12 digits",
+                        ClientUpsertCommand.builder().kcrCode("BBB22222").organizationName("Вторая").build(),
+                        Map.of("inn", "12ab")));
+        List<ImportRow> rows = rowService.createRows(session(),
+                new ClientUpsertService.ClientImportPlan(List.of()), issues);
+
+        ImportRowResponse response = rowService.toResponses(rows, ImportType.CLIENTS).get(0);
+
+        assertEquals("ISSUE", response.action());
+        assertEquals("BBB22222", response.kcrCode());
+        assertEquals("BBB22222", response.clientCommand().kcrCode());
+        assertEquals("Вторая", response.clientCommand().organizationName());
+        assertNull(response.snapshotCommand());
+        assertEquals(Map.of("inn", "12ab"), response.problemFields());
+    }
+
+    @Test
+    void issuePayloadWithoutEnvelopeIsReadAsPlainCommand()
+    {
+        ClientUpsertCommand clientCommand = command("AAA11111");
+        SnapshotCreateCommand snapshotCommand = snapshotCommand();
+        ImportRow clientRow = ImportRow.builder()
+                .id(21L)
+                .session(session())
+                .rowNo(1)
+                .action(ImportRowAction.ISSUE)
+                .payload(objectMapper.writeValueAsString(clientCommand))
+                .build();
+        ImportRow snapshotRow = ImportRow.builder()
+                .id(22L)
+                .session(session())
+                .rowNo(2)
+                .action(ImportRowAction.ISSUE)
+                .payload(objectMapper.writeValueAsString(snapshotCommand))
+                .build();
+
+        ImportRowResponse clientResponse = rowService.toResponses(List.of(clientRow), ImportType.CLIENTS).get(0);
+        ImportRowResponse snapshotResponse =
+                rowService.toResponses(List.of(snapshotRow), ImportType.SNAPSHOTS).get(0);
+
+        assertEquals(clientCommand, clientResponse.clientCommand());
+        assertNull(clientResponse.problemFields());
+        assertEquals(snapshotCommand, snapshotResponse.snapshotCommand());
+        assertNull(snapshotResponse.problemFields());
     }
 
     private List<ImportRow> clientRows(ClientUpsertCommand command, ImportRowAction action,

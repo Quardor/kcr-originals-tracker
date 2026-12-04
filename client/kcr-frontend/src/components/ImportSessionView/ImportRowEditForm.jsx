@@ -44,10 +44,23 @@ const SNAPSHOT_FIELDS = [
 
 const BOOLEAN_EMPTY_LABEL = 'Не задано';
 
-function initialValues(fields, command) {
+// Текстовые поля могут показать значение из файла; селекты и поле даты — только в подсказке.
+function holdsRawValue(kind) {
+  return kind === undefined || kind === 'number';
+}
+
+function fileValueHint(raw) {
+  return raw ? `Значение из файла: «${raw}»` : 'В файле поле пустое';
+}
+
+function initialValues(fields, command, problemFields) {
   const values = {};
   for (const { name, kind } of fields) {
-    const value = command ? command[name] : null;
+    let value = command ? command[name] : null;
+    const raw = problemFields[name];
+    if ((value === null || value === undefined) && raw !== undefined && holdsRawValue(kind)) {
+      value = raw;
+    }
     if (kind === 'boolean') {
       values[name] = value === true ? 'true' : value === false ? 'false' : '';
     } else if (kind === 'flags') {
@@ -143,13 +156,15 @@ function fieldInput(field, value, onChange) {
 }
 
 /**
- * Форма правки проблемной строки загрузки: подставляет сохранённую команду строки
- * (у строк ISSUE она пустая), проверяет значения и отправляет их через onSave.
+ * Форма правки проблемной строки загрузки: подставляет сохранённую команду строки,
+ * а в поля, отбракованные при разборе, — значение из файла (эти поля выделены),
+ * проверяет значения и отправляет их через onSave.
  */
 export default function ImportRowEditForm({ type, row, problem, onSave, onSaved, onCancel }) {
   const fields = type === 'SNAPSHOTS' ? SNAPSHOT_FIELDS : CLIENT_FIELDS;
   const command = type === 'SNAPSHOTS' ? row.snapshotCommand : row.clientCommand;
-  const [values, setValues] = useState(() => initialValues(fields, command));
+    const problemFields = row.problemFields ?? {};
+    const [values, setValues] = useState(() => initialValues(fields, command, problemFields));
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -187,19 +202,24 @@ export default function ImportRowEditForm({ type, row, problem, onSave, onSaved,
       </div>
       <ErrorBox message={error} />
       <div className="form-grid">
-        {fields.map((field) => (
-          <label key={field.name} className="field">
-            <span>
-              {field.label}
-              {field.required && <span className="required"> *</span>}
-              {field.hint && <span className="field-hint"> — {field.hint}</span>}
-            </span>
-            {fieldInput(field, values[field.name], change(field.name))}
-            {fieldErrors[field.name] && (
-              <span className="field-error">{fieldErrors[field.name]}</span>
-            )}
-          </label>
-        ))}
+          {fields.map((field) => {
+            const raw = problemFields[field.name];
+            const problem = raw !== undefined;
+            return (
+              <label key={field.name} className={problem ? 'field field-problem' : 'field'}>
+                <span>
+                  {field.label}
+                  {field.required && <span className="required"> *</span>}
+                  {field.hint && <span className="field-hint"> — {field.hint}</span>}
+                </span>
+                {fieldInput(field, values[field.name], change(field.name))}
+                {problem && <span className="field-source">{fileValueHint(raw)}</span>}
+                {fieldErrors[field.name] && (
+                  <span className="field-error">{fieldErrors[field.name]}</span>
+                )}
+              </label>
+            );
+          })}
       </div>
       <div className="import-row-edit-actions">
         <button type="submit" className="btn btn-primary" disabled={saving}>

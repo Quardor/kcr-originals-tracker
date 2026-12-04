@@ -3,12 +3,15 @@ package ru.quard0r.kcrbackend.imports.dto;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.imports.model.ImportRow;
 
+import java.util.Map;
+
 @Builder
 public record ImportRowResponse(
         Long id, int rowNo, String action, String kcrCode, Long targetClientId,
         String sheet, Integer excelRow, String excelColumn, String message,
         String organizationName, Integer totalInFile, Integer totalResolved, Integer notTransferred,
-        ClientUpsertCommand clientCommand, SnapshotCreateCommand snapshotCommand
+        ClientUpsertCommand clientCommand, SnapshotCreateCommand snapshotCommand,
+        Map<String, String> problemFields
 ) {
     public static ImportRowResponse from(ImportRow row)
     {
@@ -27,6 +30,12 @@ public record ImportRowResponse(
 
     public static ImportRowResponse from(ImportRow row, ClientUpsertCommand command)
     {
+        return from(row, command, null);
+    }
+
+    public static ImportRowResponse from(ImportRow row, ClientUpsertCommand command,
+                                         Map<String, String> problemFields)
+    {
         return ImportRowResponse.builder()
                 .id(row.getId())
                 .rowNo(row.getRowNo())
@@ -39,10 +48,17 @@ public record ImportRowResponse(
                 .message(row.getMessage())
                 .organizationName(command.organizationName())
                 .clientCommand(command)
+                .problemFields(problemFields)
                 .build();
     }
 
     public static ImportRowResponse from(ImportRow row, SnapshotCreateCommand command)
+    {
+        return from(row, command, null);
+    }
+
+    public static ImportRowResponse from(ImportRow row, SnapshotCreateCommand command,
+                                         Map<String, String> problemFields)
     {
         return ImportRowResponse.builder()
                 .id(row.getId())
@@ -58,6 +74,7 @@ public record ImportRowResponse(
                 .totalResolved(row.getResolvedTotal())
                 .notTransferred(command.notTransferredDocuments())
                 .snapshotCommand(command)
+                .problemFields(problemFields)
                 .build();
     }
 }

@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -93,46 +94,57 @@ public class SnapshotExcelParser {
         }
         int rowNumber = row.getRowNum() + 1;
         List<ParseIssue> rowIssues = new ArrayList<>();
+        Map<String, String> problemFields = new LinkedHashMap<>();
 
         String kcrCode = null;
         String code = ExcelCells.text(row.getCell(codeColumn));
         if (code == null) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle, "KCR code is missing"));
+            problemFields.put("kcrCode", "");
         } else if (!ExcelCells.matchesKcrCode(code)) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle,
                     "Value '%s' does not look like a KCR code".formatted(code)));
+            problemFields.put("kcrCode", code);
         } else {
             kcrCode = code.toUpperCase(Locale.ROOT);
         }
 
         Integer totalDocuments = readCounter(sheetName, rowNumber, row, columns,
-                Field.TOTAL_DOCUMENTS, false, rowIssues);
+                Field.TOTAL_DOCUMENTS, "totalDocuments", false, rowIssues, problemFields);
         Integer notTransferredDocuments = readCounter(sheetName, rowNumber, row, columns,
-                Field.NOT_TRANSFERRED, true, rowIssues);
+                Field.NOT_TRANSFERRED, "notTransferredDocuments", true, rowIssues, problemFields);
         if (totalDocuments != null && notTransferredDocuments != null
                 && totalDocuments >= 0 && notTransferredDocuments >= 0
                 && notTransferredDocuments > totalDocuments) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.NOT_TRANSFERRED),
                     "Not transferred documents (%d) exceed total documents (%d)"
                             .formatted(notTransferredDocuments, totalDocuments)));
+            problemFields.put("totalDocuments", String.valueOf(totalDocuments));
+            problemFields.put("notTransferredDocuments", String.valueOf(notTransferredDocuments));
         }
 
+        SnapshotCreateCommand command = new SnapshotCreateCommand(
+                kcrCode, reportingPeriod, snapshotDate, totalDocuments, notTransferredDocuments);
         if (rowIssues.isEmpty()) {
-            rows.add(new RowCommand(sheetName, rowNumber, new SnapshotCreateCommand(
-                    kcrCode, reportingPeriod, snapshotDate, totalDocuments, notTransferredDocuments)));
+            rows.add(new RowCommand(sheetName, rowNumber, command));
         } else {
-            issues.addAll(rowIssues);
+            for (ParseIssue issue : rowIssues) {
+                issues.add(new ParseIssue(issue.sheet(), issue.row(), issue.column(), issue.message(),
+                        command, problemFields));
+            }
         }
     }
 
     private Integer readCounter(String sheetName, int rowNumber, Row row,
-                                Map<Field, ColumnBinding> columns, Field field,
-                                boolean required, List<ParseIssue> rowIssues) {
+                                Map<Field, ColumnBinding> columns, Field field, String fieldName,
+                                boolean required, List<ParseIssue> rowIssues,
+                                Map<String, String> problemFields) {
         String value = text(row, columns, field);
         if (value == null) {
             if (required) {
                 rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field),
                         "Value is missing"));
+                problemFields.put(fieldName, "");
             }
             return null;
         }
@@ -140,9 +152,14 @@ public class SnapshotExcelParser {
         if (number == null) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field),
                     "Value '%s' is not a whole number".formatted(value)));
-        } else if (number < 0) {
+            problemFields.put(fieldName, value);
+            return null;
+        }
+        if (number < 0) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field),
                     "Value must not be negative"));
+            problemFields.put(fieldName, value);
+            return null;
         }
         return number;
     }
@@ -163,7 +180,8 @@ public class SnapshotExcelParser {
                                 : "'%s' row %d".formatted(other.sheetName(), other.rowNumber()))
                         .collect(Collectors.joining(", "));
                 issues.add(new ParseIssue(rowCommand.sheetName(), rowCommand.rowNumber(), null,
-                        "Duplicate KCR code, also present in %s".formatted(otherRows)));
+                        "Duplicate KCR code, also present in %s".formatted(otherRows),
+                        rowCommand.command(), Map.of("kcrCode", rowCommand.command().kcrCode())));
             }
             duplicates.addAll(group);
         }

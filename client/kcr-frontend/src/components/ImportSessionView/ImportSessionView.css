@@ -130,6 +130,19 @@
   color: var(--color-ink-muted);
 }
 
+/* Проблемное поле формы правки: значение из файла не прошло проверку, оно же подставлено в поле. */
+.field-problem > input,
+.field-problem > select {
+  border-color: var(--color-danger);
+  background: var(--color-danger-bg);
+}
+
+/* Подсказка под проблемным полем: что было в файле. */
+.field-source {
+  font-size: var(--fs-xs);
+  color: var(--color-danger);
+}
+
 .import-row-edit-actions {
   display: flex;
   gap: var(--space-2);

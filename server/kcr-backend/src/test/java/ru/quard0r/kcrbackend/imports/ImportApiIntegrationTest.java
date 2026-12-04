@@ -25,12 +25,14 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
@@ -623,7 +625,8 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("IMPORT_ROW_NOT_FOUND"));
         mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + skippedRowId + "/snapshot")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kcrCode\":\"" + newCode + "\",\"totalDocuments\":5,\"notTransferredDocuments\":2}")
+                        .content("{\"kcrCode\":\"" + newCode
+                                + "\",\"totalDocuments\":5,\"notTransferredDocuments\":2}")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IMPORT_ROW_NOT_EDITABLE"));
@@ -822,6 +825,301 @@ class ImportApiIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void rejectedRowKeepsItsValuesAndIsFixedFromThePrefilledData() throws Exception {
+        String suffix = uniqueSuffix();
+        String completeCode = "NBW" + suffix;
+        String issueCode = "BIN" + suffix;
+        String adminToken = registerAndLogin("itfix-adm-" + suffix, true);
+        byte[] workbook = clientWorkbook(List.of(
+                new ClientSheetRow(completeCode, "Первая Организация", "0987654321", "Менеджер Один"),
+                new ClientSheetRow(issueCode, "Вторая Организация", "123", "Менеджер Два")));
+        long sessionId = readSessionId(previewClients(adminToken, workbook, "клиенты.xlsx"));
+
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.createCount").value(1))
+                .andExpect(jsonPath("$.session.issueCount").value(1))
+                .andExpect(jsonPath("$.stale").value(false));
+        MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].action").value("CREATE"))
+                .andExpect(jsonPath("$.content[0].kcrCode").value(completeCode))
+                .andExpect(jsonPath("$.content[1].rowNo").value(2))
+                .andExpect(jsonPath("$.content[1].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[1].kcrCode").value(issueCode))
+                .andExpect(jsonPath("$.content[1].organizationName").value("Вторая Организация"))
+                .andExpect(jsonPath("$.content[1].clientCommand.kcrCode").value(issueCode))
+                .andExpect(jsonPath("$.content[1].clientCommand.inn").value(nullValue()))
+                .andExpect(jsonPath("$.content[1].clientCommand.manager").value("Менеджер Два"))
+                .andExpect(jsonPath("$.content[1].message", containsString("INN must")))
+                .andExpect(jsonPath("$.content[1].problemFields").value(equalTo(Map.of("inn", "123"))))
+                .andReturn();
+        long issueRowId = readRowId(rows, 1);
+
+        mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/refresh")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.createCount").value(1))
+                .andExpect(jsonPath("$.session.issueCount").value(1))
+                .andExpect(jsonPath("$.stale").value(false));
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[1].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[1].clientCommand.kcrCode").value(issueCode))
+                .andExpect(jsonPath("$.content[1].organizationName").value("Вторая Организация"));
+        mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + issueRowId + "/client")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kcrCode\":\"" + issueCode + "\",\"organizationName\":\"Вторая Организация\","
+                                + "\"inn\":\"0987654321\",\"manager\":\"Менеджер Два\"}")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value((int) issueRowId))
+                .andExpect(jsonPath("$.action").value("CREATE"))
+                .andExpect(jsonPath("$.kcrCode").value(issueCode))
+                .andExpect(jsonPath("$.clientCommand.inn").value("0987654321"))
+                .andExpect(jsonPath("$.problemFields").value(nullValue()));
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.createCount").value(2))
+                .andExpect(jsonPath("$.session.issueCount").value(0))
+                .andExpect(jsonPath("$.stale").value(false));
+        mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/apply")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPLIED"));
+        assertTrue(clientExists(issueCode));
+        assertEquals("Вторая Организация", organizationName(issueCode));
+        assertEquals("0987654321", inn(issueCode));
+        assertTrue(clientExists(completeCode));
+    }
+
+    @Test
+    void duplicateRowsKeepFullCommandsAndIssueRowsDoNotBlockEachOther() throws Exception {
+        String suffix = uniqueSuffix();
+        String duplicateCode = "DUP" + suffix;
+        String adminToken = registerAndLogin("itdup-adm-" + suffix, true);
+        byte[] workbook = clientWorkbook(List.of(
+                new ClientSheetRow(duplicateCode, "Дубль Организация", "0987654321", "Менеджер Один"),
+                new ClientSheetRow(duplicateCode, "Дубль Организация", "0987654321", "Менеджер Два")));
+        long sessionId = readSessionId(previewClients(adminToken, workbook, "клиенты.xlsx"));
+        MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[0].kcrCode").value(duplicateCode))
+                .andExpect(jsonPath("$.content[0].clientCommand.kcrCode").value(duplicateCode))
+                .andExpect(jsonPath("$.content[0].clientCommand.manager").value("Менеджер Один"))
+                .andExpect(jsonPath("$.content[0].message", containsString("Duplicate KCR code")))
+                .andExpect(jsonPath("$.content[0].problemFields").value(equalTo(Map.of("kcrCode", duplicateCode))))
+                .andExpect(jsonPath("$.content[1].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[1].clientCommand.kcrCode").value(duplicateCode))
+                .andExpect(jsonPath("$.content[1].clientCommand.manager").value("Менеджер Два"))
+                .andExpect(jsonPath("$.content[1].message", containsString("Duplicate KCR code")))
+                .andExpect(jsonPath("$.content[1].problemFields").value(equalTo(Map.of("kcrCode", duplicateCode))))
+                .andReturn();
+        long firstRowId = readRowId(rows, 0);
+        long secondRowId = readRowId(rows, 1);
+
+        mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + firstRowId + "/client")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kcrCode\":\"" + duplicateCode + "\",\"organizationName\":\"Дубль Организация\","
+                                + "\"inn\":\"0987654321\",\"manager\":\"Менеджер Один\"}")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("CREATE"))
+                .andExpect(jsonPath("$.kcrCode").value(duplicateCode));
+        mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + secondRowId + "/client")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kcrCode\":\"" + duplicateCode + "\",\"organizationName\":\"Дубль Организация\","
+                                + "\"inn\":\"0987654321\",\"manager\":\"Менеджер Два\"}")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IMPORT_ROW_KCR_CODE_DUPLICATE"));
+    }
+
+    @Test
+    void issueRowCannotReuseCodeOfACommandRow() throws Exception {
+        String suffix = uniqueSuffix();
+        String sharedCode = "SHR" + suffix;
+        String adminToken = registerAndLogin("itshr-adm-" + suffix, true);
+        byte[] workbook = clientWorkbook(List.of(
+                new ClientSheetRow(sharedCode, "Основная Организация", "0987654321", "Менеджер Один"),
+                new ClientSheetRow(sharedCode, "Проблемная Организация", "123", "Менеджер Два")));
+        long sessionId = readSessionId(previewClients(adminToken, workbook, "клиенты.xlsx"));
+        MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].action").value("CREATE"))
+                .andExpect(jsonPath("$.content[0].kcrCode").value(sharedCode))
+                .andExpect(jsonPath("$.content[1].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[1].clientCommand.kcrCode").value(sharedCode))
+                .andExpect(jsonPath("$.content[1].clientCommand.inn").value(nullValue()))
+                .andExpect(jsonPath("$.content[1].message", containsString("INN must")))
+                .andExpect(jsonPath("$.content[1].problemFields").value(equalTo(Map.of("inn", "123"))))
+                .andReturn();
+        long issueRowId = readRowId(rows, 1);
+
+        mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + issueRowId + "/client")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kcrCode\":\"" + sharedCode
+                                + "\",\"organizationName\":\"Проблемная Организация\","
+                                + "\"inn\":\"0987654321\"}")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IMPORT_ROW_KCR_CODE_DUPLICATE"));
+    }
+
+    @Test
+    void snapshotIssueRowKeepsCodeAndTotalWithEmptyNotTransferred() throws Exception {
+        String suffix = uniqueSuffix();
+        String matchedCode = "SNP" + suffix;
+        String issueCode = "ISN" + suffix;
+        String adminToken = registerAndLogin("itsnpi-adm-" + suffix, true);
+        Long clientId = insertClient(matchedCode, "1234567890", "Snapshot Org");
+        byte[] workbook = snapshotWorkbookWithRows(List.of(new SnapshotSheetRow(issueCode, 100, "abc")));
+        long sessionId = readSessionId(previewSnapshots(adminToken, workbook, "срезы.xlsx",
+                "2026-10-20", "1 кв 2026"));
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[0].kcrCode").value(issueCode))
+                .andExpect(jsonPath("$.content[0].snapshotCommand.kcrCode").value(issueCode))
+                .andExpect(jsonPath("$.content[0].snapshotCommand.totalDocuments").value(100))
+                .andExpect(jsonPath("$.content[0].snapshotCommand.notTransferredDocuments").value(nullValue()))
+                .andExpect(jsonPath("$.content[0].totalInFile").value(100))
+                .andExpect(jsonPath("$.content[0].notTransferred").value(nullValue()))
+                .andExpect(jsonPath("$.content[0].message", containsString("is not a whole number")))
+                .andExpect(jsonPath("$.content[0].problemFields")
+                        .value(equalTo(Map.of("notTransferredDocuments", "abc"))));
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stale").value(false));
+        mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/apply")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPLIED"));
+        assertEquals(0, snapshotCountForClient(clientId));
+        assertFalse(clientExists(issueCode));
+    }
+
+    @Test
+    void clientRowEditDropsSiblingIssuesOfTheSameFileRow() throws Exception {
+        String suffix = uniqueSuffix();
+        String issueCode = "BKR" + suffix;
+        String adminToken = registerAndLogin("itsib-adm-" + suffix, true);
+        byte[] content;
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(3).setCellValue("ИНН");
+            header.createCell(4).setCellValue("КПП");
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue(issueCode);
+            data.createCell(3).setCellValue("123");
+            data.createCell(4).setCellValue("7705");
+            workbook.write(out);
+            content = out.toByteArray();
+        }
+        usedKcrCodes.add(issueCode);
+        long sessionId = readSessionId(previewClients(adminToken, content, "клиенты.xlsx"));
+        MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[0].sheet").value("Все КЦР"))
+                .andExpect(jsonPath("$.content[0].excelRow").value(3))
+                .andExpect(jsonPath("$.content[0].problemFields").value(equalTo(Map.of("inn", "123", "kpp", "7705"))))
+                .andExpect(jsonPath("$.content[1].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[1].sheet").value("Все КЦР"))
+                .andExpect(jsonPath("$.content[1].excelRow").value(3))
+                .andExpect(jsonPath("$.content[1].problemFields").value(equalTo(Map.of("inn", "123", "kpp", "7705"))))
+                .andReturn();
+        long firstRowId = readRowId(rows, 0);
+        MvcResult sessionBefore = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.rowsTotal").value(2))
+                .andExpect(jsonPath("$.session.issueCount").value(2))
+                .andReturn();
+        int rowsTotalBefore = objectMapper.readTree(sessionBefore.getResponse().getContentAsString())
+                .path("session").path("rowsTotal").asInt();
+        int issueCountBefore = objectMapper.readTree(sessionBefore.getResponse().getContentAsString())
+                .path("session").path("issueCount").asInt();
+
+        mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + firstRowId + "/client")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kcrCode\":\"" + issueCode + "\",\"organizationName\":\"Исправленная Организация\","
+                                + "\"inn\":\"0987654321\",\"kpp\":\"770501001\"}")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value((int) firstRowId))
+                .andExpect(jsonPath("$.action").value("CREATE"))
+                .andExpect(jsonPath("$.problemFields").value(nullValue()));
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value((int) firstRowId))
+                .andExpect(jsonPath("$.content[0].action").value("CREATE"));
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.rowsTotal").value(rowsTotalBefore - 1))
+                .andExpect(jsonPath("$.session.issueCount").value(issueCountBefore - 2))
+                .andExpect(jsonPath("$.session.createCount").value(1));
+    }
+
+    @Test
+    void snapshotRowEditDropsSiblingIssuesOfTheSameFileRow() throws Exception {
+        String suffix = uniqueSuffix();
+        String matchedCode = "SNP" + suffix;
+        String badCode = "BG" + suffix;
+        String adminToken = registerAndLogin("itsnd-adm-" + suffix, true);
+        insertClient(matchedCode, "1234567890", "Snapshot Org");
+        byte[] content = snapshotWorkbookWithRows(List.of(new SnapshotSheetRow(badCode, 100, "abc")));
+        long sessionId = readSessionId(previewSnapshots(adminToken, content, "срезы.xlsx",
+                "2026-10-20", "1 кв 2026"));
+        MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[0].excelRow").value(3))
+                .andExpect(jsonPath("$.content[1].action").value("ISSUE"))
+                .andExpect(jsonPath("$.content[1].excelRow").value(3))
+                .andReturn();
+        long firstRowId = readRowId(rows, 0);
+
+        mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + firstRowId + "/snapshot")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kcrCode\":\"" + matchedCode + "\",\"totalDocuments\":100,"
+                                + "\"notTransferredDocuments\":3}")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value((int) firstRowId))
+                .andExpect(jsonPath("$.action").value("CREATE"));
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].id").value((int) firstRowId))
+                .andExpect(jsonPath("$.content[0].action").value("CREATE"));
+    }
+
     private byte[] clientWorkbook(List<ClientSheetRow> rows) throws Exception {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
@@ -879,11 +1177,15 @@ class ImportApiIntegrationTest {
             Sheet sheet = workbook.createSheet("Лист1");
             Row header = sheet.createRow(1);
             header.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
+            header.createCell(3).setCellValue("документов всего");
             header.createCell(4).setCellValue("Всего не отправлено документов");
             int rowIndex = 2;
             for (SnapshotSheetRow sheetRow : rows) {
                 Row row = sheet.createRow(rowIndex++);
                 row.createCell(0).setCellValue(sheetRow.kcrCode());
+                if (sheetRow.total() instanceof Integer total) {
+                    row.createCell(3).setCellValue(total);
+                }
                 if (sheetRow.notTransferred() instanceof Integer count) {
                     row.createCell(4).setCellValue(count);
                 } else {
@@ -1047,6 +1349,10 @@ class ImportApiIntegrationTest {
     private record ClientSheetRow(String kcrCode, String organizationName, String inn, String manager) {
     }
 
-    private record SnapshotSheetRow(String kcrCode, Object notTransferred) {
+    private record SnapshotSheetRow(String kcrCode, Object total, Object notTransferred) {
+
+        SnapshotSheetRow(String kcrCode, Object notTransferred) {
+            this(kcrCode, null, notTransferred);
+        }
     }
 }
