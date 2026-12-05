@@ -2,8 +2,9 @@
 
 Tools are reading methods of ``DataSourcePort`` described declaratively; results
 are returned to the LLM verbatim (as JSON) and, when tabular, additionally sent
-to the client as a ``data`` message. The LLM never gets HTTP, SQL or mutation
-paths — the read-only invariant holds here too.
+to the client as a ``data`` message. Domain enums are worded with the Russian
+labels of ``domain.labels``, so answers use the same wording as the main UI.
+The LLM never gets HTTP, SQL or mutation paths — the read-only invariant holds here too.
 """
 
 from __future__ import annotations
@@ -26,6 +27,14 @@ from kcr_ml.application.ports import (
     TextDelta,
     ToolCall,
     ToolSpec,
+)
+from kcr_ml.domain.labels import (
+    call_result_label,
+    claim_status_label,
+    client_event_type_label,
+    client_type_label,
+    sanction_status_label,
+    stage_label,
 )
 from kcr_ml.domain.model import (
     ClientQuery,
@@ -105,8 +114,8 @@ def _clients_table(clients: list[ClientView]) -> TabularData:
         (
             client.kcr_code,
             client.organization_name,
-            client.client_type.value if client.client_type else None,
-            client.stage.value,
+            client_type_label(client.client_type) if client.client_type else None,
+            stage_label(client.stage),
             client.assignee_username,
             client.next_contact_at.isoformat() if client.next_contact_at else None,
         )
@@ -134,8 +143,8 @@ def _clients_content(clients: list[ClientView], total: int) -> str:
                 "id": client.id,
                 "kcr_code": client.kcr_code,
                 "organization_name": client.organization_name,
-                "client_type": client.client_type.value if client.client_type else None,
-                "stage": client.stage.value,
+                "client_type": client_type_label(client.client_type) if client.client_type else None,
+                "stage": stage_label(client.stage),
                 "assignee": client.assignee_username,
                 "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
             }
@@ -168,8 +177,8 @@ async def _tool_get_client(source: DataSourcePort, args: ClientIdArgs) -> ToolRe
         "kcr_code": client.kcr_code,
         "organization_name": client.organization_name,
         "inn": client.inn,
-        "client_type": client.client_type.value if client.client_type else None,
-        "stage": client.stage.value,
+        "client_type": client_type_label(client.client_type) if client.client_type else None,
+        "stage": stage_label(client.stage),
         "assignee": client.assignee_username,
         "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
         "contact_person": client.contact_person,
@@ -217,9 +226,9 @@ async def _tool_get_client_events(source: DataSourcePort, args: EventsArgs) -> T
     rows = [
         (
             event.created_at.date().isoformat(),
-            event.type.value,
+            client_event_type_label(event.type),
             event.author_username,
-            event.call_result.value if event.call_result else None,
+            call_result_label(event.call_result) if event.call_result else None,
             event.agreement,
             event.comment,
         )
@@ -248,8 +257,8 @@ async def _tool_get_client_claims(source: DataSourcePort, args: ClientIdArgs) ->
         (
             claim.number,
             claim.claim_date.isoformat(),
-            claim.status.value,
-            "; ".join(f"{s.name} ({s.status.value})" for s in claim.sanctions) or None,
+            claim_status_label(claim.status),
+            "; ".join(f"{s.name} ({sanction_status_label(s.status)})" for s in claim.sanctions) or None,
         )
         for claim in claims
     ]

@@ -12,6 +12,15 @@ from datetime import date
 
 from kcr_ml.application.ports import DataSourcePort, LlmPort, TextDelta, ToolCall
 from kcr_ml.domain import dynamics
+from kcr_ml.domain.labels import (
+    call_result_label,
+    claim_status_label,
+    client_event_type_label,
+    client_type_label,
+    dynamics_category_label,
+    sanction_status_label,
+    stage_label,
+)
 from kcr_ml.domain.model import ClaimView, ClientView, EventView, SnapshotView
 from kcr_ml.domain.prompts import BRIEF_SYSTEM_PROMPT, build_brief_user_prompt
 from kcr_ml.exceptions import LlmInvalidResponseError, ResourceNotFoundError
@@ -71,9 +80,9 @@ def build_facts(
     lines: list[str] = []
     lines.append(f"Клиент: {client.organization_name}")
     lines.append(f"Код KCR: {client.kcr_code}, ИНН: {client.inn}")
-    type_label = client.client_type.value if client.client_type else "не указан"
+    type_label = client_type_label(client.client_type) if client.client_type is not None else "не указан"
     lines.append(f"Тип клиента: {type_label}")
-    lines.append(f"Этап работы: {client.stage.value}")
+    lines.append(f"Этап работы: {stage_label(client.stage)}")
     assignee = client.assignee_username or "не назначен"
     lines.append(f"Ответственный: {assignee}")
     if client.next_contact_at is not None:
@@ -86,18 +95,18 @@ def build_facts(
             f"непередано {latest.not_transferred_documents} из {latest.total_documents or '—'}{percent_label}"
         )
     if category is not None:
-        lines.append(f"Динамика: {category.value} — {description}")
+        lines.append(f"Динамика: {dynamics_category_label(category)} — {description}")
     if history:
-        categories_line = "; ".join(f"{period}={saved_category.value}" for period, saved_category in history)
+        categories_line = "; ".join(f"{period}={dynamics_category_label(saved_category)}" for period, saved_category in history)
         lines.append(f"Категории по периодам: {categories_line}")
     if not snapshots:
         lines.append("Срезы передачи документов: данных нет")
     if events:
         lines.append("Последние события (от новых к старым):")
         for event in events[:RECENT_EVENTS_LIMIT]:
-            parts = [f"{event.created_at.date().isoformat()} {event.type.value} ({event.author_username})"]
+            parts = [f"{event.created_at.date().isoformat()} {client_event_type_label(event.type)} ({event.author_username})"]
             if event.call_result is not None:
-                parts.append(f"результат: {event.call_result.value}")
+                parts.append(f"результат: {call_result_label(event.call_result)}")
             if event.agreement:
                 parts.append(f"договорённость: {event.agreement}")
             if event.client_deadline is not None:
@@ -112,10 +121,10 @@ def build_facts(
     if claims:
         lines.append("Претензии:")
         for claim in claims:
-            sanctions = ", ".join(f"{s.name} ({s.status.value})" for s in claim.sanctions) or "нет"
+            sanctions = ", ".join(f"{s.name} ({sanction_status_label(s.status)})" for s in claim.sanctions) or "нет"
             lines.append(
                 f"- №{claim.number} от {claim.claim_date.isoformat()}, "
-                f"статус {claim.status.value}; санкции: {sanctions}"
+                f"статус {claim_status_label(claim.status)}; санкции: {sanctions}"
             )
     return (
         "\n".join(lines),

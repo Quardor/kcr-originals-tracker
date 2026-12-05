@@ -70,6 +70,29 @@ async def test_data_rows_capped_by_limit() -> None:
     assert "первые 2 из 4" in data.table.title
 
 
+async def test_tool_results_word_enums_in_russian() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("get_client", {"client_id": 2}), StreamDone("tool_calls", None)],
+            [tool_call("get_client_events", {"client_id": 2}), StreamDone("tool_calls", None)],
+            text_script("Клиент на этапе «Первый звонок».", tokens=9),
+        ]
+    )
+    events = await collect(make_session(source, llm), "Расскажи про Бета-Групп")
+    card = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert card["stage"] == "Первый звонок"
+    history = json.loads(llm.calls[2]["messages"][-1]["content"])
+    assert history["events"][0]["type"] == "Звонок"
+    assert history["events"][0]["call_result"] == "Дозвонился, разговор состоялся"
+    data = next(e for e in events if isinstance(e, DataEvent))
+    assert data.table.title == "События клиента"
+    assert "Звонок" in data.table.rows[0]
+    assert "Дозвонился, разговор состоялся" in data.table.rows[0]
+    for raw in ("FIRST_CALL", "CALL", "CONNECTED"):
+        assert raw not in json.dumps(history, ensure_ascii=False)
+
+
 async def test_invalid_tool_arguments_are_recoverable() -> None:
     source = FakeDataSource(today=TODAY)
     llm = ScriptedLlm(

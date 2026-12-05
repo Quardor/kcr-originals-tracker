@@ -30,6 +30,32 @@ async def test_brief_combines_facts_and_llm_summary(source: FakeDataSource) -> N
     assert "kcr_0002" in user_message["content"]
 
 
+async def test_brief_facts_word_enums_in_russian(source: FakeDataSource) -> None:
+    llm = ScriptedLlm([text_script("Сводка.")])
+    brief = await build_brief(source, llm, client_id=2)
+    assert "Тип клиента: VIP" in brief.facts
+    assert "Этап работы: Первый звонок" in brief.facts
+    assert "Динамика: Вернулся после погашения" in brief.facts
+    assert "3 кв. 2026=Вернулся после погашения" in brief.facts
+    assert "Звонок (op.morozova)" in brief.facts
+    assert "результат: Дозвонился, разговор состоялся" in brief.facts
+    assert "статус Направлена клиенту" in brief.facts
+    assert "Ограничение доступа (Применена)" in brief.facts
+    for raw in (
+        "FIRST_CALL",
+        "REAPPEARED",
+        "FIRST_OCCURRENCE",
+        "NO_DEBT",
+        "CALL",
+        "CONNECTED",
+        "LETTER_SENT",
+        "COMMENT",
+        "SENT",
+        "APPLIED",
+    ):
+        assert raw not in brief.facts
+
+
 async def test_brief_facts_mark_missing_snapshots(source: FakeDataSource) -> None:
     llm = ScriptedLlm([text_script("Данных о передаче документов нет.")])
     brief = await build_brief(source, llm, client_id=9)
