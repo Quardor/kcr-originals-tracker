@@ -1,11 +1,17 @@
-.clients-filters {
+.filters {
   margin-bottom: var(--space-4);
 }
 
-.clients-filters-bar {
+.filters-bar {
   display: flex;
   gap: var(--space-3);
   align-items: center;
+}
+
+.filters-actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-left: auto;
 }
 
 .search-field {
@@ -47,7 +53,7 @@
   font-size: 11px;
 }
 
-.clients-filters-panel {
+.filters-panel {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: var(--space-4);

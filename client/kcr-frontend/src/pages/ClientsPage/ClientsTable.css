@@ -23,10 +23,6 @@
   font-weight: 500;
 }
 
-.sort-arrow {
-  color: var(--color-brand);
-}
-
 @media (max-width: 900px) {
   .clients-table {
     min-width: 760px;
