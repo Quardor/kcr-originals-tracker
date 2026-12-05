@@ -1,22 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { clientTypeLabel } from '../../components/ui';
+import { clientTypeLabel, SortableTh } from '../../components/ui';
 import { stageLabel } from '../../labels';
 import { contactCaption, contactState, formatDay } from '../../utils/format';
 import './ClientsTable.css';
-
-function SortableTh({ field, sortBy, sortDir, onSort, children }) {
-  const active = sortBy === field;
-  return (
-    <th
-      className="th-sortable"
-      aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
-      onClick={() => onSort(field)}
-    >
-      {children}
-      {active && <span className="sort-arrow">{sortDir === 'asc' ? ' ↑' : ' ↓'}</span>}
-    </th>
-  );
-}
 
 function KcrStatus({ client }) {
   if (client.kcrBlocked) return <span className="dot-status dot-status-danger">Заблокирован</span>;

@@ -32,7 +32,6 @@ export default function Layout() {
             <NavLink to="/call-list">Подбор клиентов</NavLink>
             <NavLink to="/ai/analytics">Аналитика</NavLink>
             <NavLink to="/ai" end>Помощник</NavLink>
-            {isAdmin && <NavLink to="/ai/prioritize">Приоритизация</NavLink>}
           </nav>
 
           <div className="header-user">

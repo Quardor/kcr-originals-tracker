@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { WORK_STAGES } from '../../labels';
-import './ClientsFilters.css';
+import { FiltersToggle, SearchField, SelectField } from '../../components/ui';
 
 export const SORT_FIELDS = [
   { value: 'kcrCode', label: 'Код KCR' },
@@ -25,19 +25,6 @@ const TRI_STATE = [
   { value: 'false', label: 'Нет' },
 ];
 
-function SelectField({ label, value, onChange, options }) {
-  return (
-    <label className="field">
-      <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 /** Строка поиска + раскрывающаяся панель расширенных фильтров. */
 export default function ClientsFilters({ values, onChange, onSearch }) {
   const [open, setOpen] = useState(false);
@@ -46,41 +33,20 @@ export default function ClientsFilters({ values, onChange, onSearch }) {
     .filter(Boolean).length;
 
   return (
-    <div className="clients-filters">
-      <div className="clients-filters-bar">
-        <label className="search-field">
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" strokeWidth="1.6" />
-            <path d="M10.6 10.6L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-          <input
-            type="search"
-            placeholder="Код КЦР или ИНН"
-            aria-label="Поиск по коду KCR или ИНН"
-            value={values.search}
-            onChange={(e) => onSearch(e.target.value)}
-          />
-        </label>
+    <div className="filters">
+      <div className="filters-bar">
+        <SearchField
+          value={values.search}
+          onChange={onSearch}
+          placeholder="Код КЦР или ИНН"
+          ariaLabel="Поиск по коду KCR или ИНН"
+        />
 
-        <button
-          type="button"
-          className={`btn filters-toggle ${open ? 'is-open' : ''}`}
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="5" cy="4" r="1.7" fill="var(--color-surface)" stroke="currentColor" strokeWidth="1.5" />
-            <circle cx="11" cy="8" r="1.7" fill="var(--color-surface)" stroke="currentColor" strokeWidth="1.5" />
-            <circle cx="6.5" cy="12" r="1.7" fill="var(--color-surface)" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
-          Фильтры
-          {activeCount > 0 && <span className="filters-count">{activeCount}</span>}
-        </button>
+        <FiltersToggle open={open} count={activeCount} onClick={() => setOpen((v) => !v)} />
       </div>
 
       {open && (
-        <div className="clients-filters-panel">
+        <div className="filters-panel">
           <SelectField label="Тип клиента" value={values.clientType} onChange={(v) => onChange('clientType', v)} options={CLIENT_TYPES} />
           <SelectField label="KCR действует" value={values.kcrActive} onChange={(v) => onChange('kcrActive', v)} options={TRI_STATE} />
           <SelectField label="KCR заблокирован" value={values.kcrBlocked} onChange={(v) => onChange('kcrBlocked', v)} options={TRI_STATE} />

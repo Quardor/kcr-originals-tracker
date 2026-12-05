@@ -1,0 +1,10 @@
+/* Кнопка действия не переносится на вторую строку */
+.call-list-table td:last-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .call-list-table {
+    min-width: 860px;
+  }
+}

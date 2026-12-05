@@ -90,3 +90,20 @@
 .table-card .pagination {
   border-top: 1px solid var(--color-border);
 }
+
+/* Заголовок карточки таблицы: название слева, действия справа */
+.table-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.table-card-head h2 {
+  margin: 0;
+}
+
+.table-card-head-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }

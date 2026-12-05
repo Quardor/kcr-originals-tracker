@@ -1,29 +1,15 @@
 import { Link } from 'react-router-dom';
-import './ClientsStats.css';
-
-const SEGMENTS = 24;
-
-/** Полоса из 24 делений: заполненная часть — доля клиентов, уже взятых в работу. */
-function SegmentBar({ ratio }) {
-  const filled = Math.round(ratio * SEGMENTS);
-  return (
-    <div className="segment-bar" aria-hidden="true">
-      {Array.from({ length: SEGMENTS }, (_, i) => (
-        <span key={i} className={i < filled ? 'is-filled' : ''} />
-      ))}
-    </div>
-  );
-}
+import { SegmentBar } from '../../components/ui';
 
 export default function ClientsStats({ stats }) {
-  if (!stats) return <div className="clients-stats clients-stats-placeholder" aria-hidden="true" />;
+  if (!stats) return <div className="stats-band stats-band-placeholder" aria-hidden="true" />;
 
   const inWork = Math.max(stats.total - stats.free, 0);
   const ratio = stats.total ? inWork / stats.total : 0;
   const freeShare = stats.total ? Math.round((stats.free / stats.total) * 100) : 0;
 
   return (
-    <section className="clients-stats" aria-label="Сводка по реестру">
+    <section className="stats-band" aria-label="Сводка по реестру">
       <div className="stat stat-primary">
         <span className="stat-label">В работе у операторов</span>
         <div className="stat-primary-row">

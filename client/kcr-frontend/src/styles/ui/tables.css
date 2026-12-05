@@ -49,6 +49,10 @@
   color: var(--color-ink);
 }
 
+.sort-arrow {
+  color: var(--color-brand);
+}
+
 .table-empty {
   text-align: center;
   color: var(--color-ink-muted);

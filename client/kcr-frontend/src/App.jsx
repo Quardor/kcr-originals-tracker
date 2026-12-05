@@ -4,7 +4,6 @@ import Layout from './components/Layout/Layout';
 import Protected from './components/Protected/Protected';
 import AiAnalyticsPage from './pages/AiAnalyticsPage/AiAnalyticsPage';
 import AiChatPage from './pages/AiChatPage/AiChatPage';
-import AiPrioritizePage from './pages/AiPrioritizePage/AiPrioritizePage';
 import CallListPage from './pages/CallListPage/CallListPage';
 import ClientCardPage from './pages/ClientCardPage/ClientCardPage';
 import ClientFormPage from './pages/ClientFormPage/ClientFormPage';
@@ -36,11 +35,12 @@ export default function App() {
             <Route path="today" element={<TodayPage />} />
             <Route path="call-list" element={<CallListPage />} />
             <Route path="ai" element={<AiChatPage />} />
+            {/* Страница «Приоритизация» переехала во вкладку /call-list; старый адрес — редирект */}
             <Route
               path="ai/prioritize"
               element={
                 <Protected adminOnly>
-                  <AiPrioritizePage />
+                  <Navigate to="/call-list" replace state={{ tab: 'compose', mode: 'prompt' }} />
                 </Protected>
               }
             />

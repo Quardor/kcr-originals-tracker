@@ -1,15 +1,14 @@
-.ai-prioritize-form textarea {
-  margin-bottom: var(--space-3);
-}
+/* Стили панели приоритизации — перенесены со старой отдельной страницы */
 
-.ai-prioritize-controls {
+.prioritize-controls {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-4);
+  margin-top: var(--space-3);
 }
 
-.ai-limit {
+.prioritize-limit {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -17,22 +16,22 @@
   font-size: var(--fs-sm);
 }
 
-.ai-limit select {
+.prioritize-limit select {
   width: auto;
   padding: 5px 10px;
 }
 
-.ai-explanation {
+.prioritize-explanation {
   margin-top: var(--space-3);
   max-width: 70ch;
 }
 
-.ai-score {
+.prioritize-score {
   font-weight: 700;
   color: var(--color-brand);
 }
 
-.ai-reasons {
+.prioritize-reasons {
   color: var(--color-ink-muted);
   font-size: var(--fs-sm);
 }

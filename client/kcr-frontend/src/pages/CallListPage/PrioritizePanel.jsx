@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { exportXlsx, prioritize } from '../../api/ai';
 import { errorMessage } from '../../api/errors';
-import { ErrorBox, PageHeader, Spinner } from '../../components/ui';
 import { dynamicsCategoryLabel } from '../../labels';
-import './AiPrioritizePage.css';
+import { ErrorBox, SortableTh, Spinner } from '../../components/ui';
+import { useSortedRows } from './CallListTable';
+import './PrioritizePanel.css';
 
 /**
  * UC-3: приоритетная выборка (админ). Свободный запрос → структурированные критерии
  * + детерминированный список с баллами и обоснованием. Список — предложение:
- * включение в работу остаётся решением администратора в карточке клиента.
+ * закрепить его в списке на обзвон админ может здесь же через onPin.
  */
 
 const CRITERIA_CHIPS = [
@@ -20,13 +21,15 @@ const CRITERIA_CHIPS = [
   { key: 'hasDebt', label: (value) => (value ? 'есть долг' : 'без долга') },
 ];
 
-export default function AiPrioritizePage() {
+export default function PrioritizePanel({ onPin, pinning }) {
   const [prompt, setPrompt] = useState('');
   const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+
+  const { sorted, sortBy, sortDir, toggleSort } = useSortedRows(result?.items ?? []);
 
   const run = async (event) => {
     event.preventDefault();
@@ -86,21 +89,19 @@ export default function AiPrioritizePage() {
   };
 
   return (
-    <div className="page">
-      <PageHeader
-        title="Приоритизация клиентов"
-        subtitle="Опишите выборку словами — помощник превратит её в критерии и оценит приоритет каждого клиента. Список — предложение, решение о включении в работу за вами."
-      />
-
-      <form className="card ai-prioritize-form" onSubmit={run}>
-        <textarea
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          placeholder="Например: не VIP, непередано больше 25% документов, ещё не в работе — сначала самые запущенные"
-          rows={3}
-        />
-        <div className="ai-prioritize-controls">
-          <label className="ai-limit">
+    <>
+      <form className="card" onSubmit={run}>
+        <label className="field">
+          <span>Кого обзвонить</span>
+          <textarea
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            placeholder="Например: не VIP, непередано больше 25% документов, ещё не в работе — сначала самые запущенные"
+            rows={3}
+          />
+        </label>
+        <div className="prioritize-controls">
+          <label className="prioritize-limit">
             Показать:
             <select value={limit} onChange={(event) => setLimit(Number(event.target.value))}>
               <option value={10}>10</option>
@@ -112,6 +113,10 @@ export default function AiPrioritizePage() {
             Подобрать
           </button>
         </div>
+        <p className="hint">
+          Опишите словами, кого нужно обзвонить — помощник превратит описание в критерии
+          и оценит приоритет каждого клиента
+        </p>
       </form>
 
       <ErrorBox message={error} />
@@ -125,40 +130,67 @@ export default function AiPrioritizePage() {
               {criteriaChips().map((chip) => <span key={chip} className="chip chip-static">{chip}</span>)}
               {criteriaChips().length === 0 && <span className="muted">без ограничений</span>}
             </div>
-            {result.explanation && <p className="ai-explanation">{result.explanation}</p>}
+            {result.explanation && <p className="prioritize-explanation">{result.explanation}</p>}
+            {result.truncated && (
+              <p className="hint">Лимит сканирования достигнут: выборка сделана по первым {result.scanned} клиентам.</p>
+            )}
           </div>
 
-          <div className="card">
-            <div className="ai-export-row">
-              <h2>Результат ({result.items.length})</h2>
-              <button type="button" className="btn" onClick={download} disabled={exporting || result.items.length === 0}>
-                Экспорт в xlsx
-              </button>
+          <div className="table-card">
+            <div className="table-card-head">
+              <h2>Приоритетная выборка · {result.items.length}</h2>
+              <div className="table-card-head-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={download}
+                  disabled={exporting || result.items.length === 0}
+                >
+                  Экспорт в xlsx
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={pinning || result.items.length === 0}
+                  onClick={() => onPin(result)}
+                >
+                  {pinning ? 'Закрепляем…' : `Составить список (${result.items.length} клиентов)`}
+                </button>
+              </div>
             </div>
             {result.items.length === 0 ? (
-              <p className="muted">Подходящих клиентов не найдено.</p>
+              <div className="table-empty">Подходящих клиентов не найдено.</div>
             ) : (
               <div className="table-wrap">
                 <table className="table">
                   <thead>
                     <tr>
                       <th>#</th>
-                      <th>Код KCR</th>
-                      <th>Организация</th>
-                      <th>Балл</th>
-                      <th>Непередано, %</th>
+                      <SortableTh field="organizationName" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
+                        Клиент
+                      </SortableTh>
+                      <SortableTh field="score" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
+                        Балл
+                      </SortableTh>
+                      <SortableTh field="untransferredPercent" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
+                        Непередано, %
+                      </SortableTh>
                       <th>Обоснование</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {result.items.map((item, index) => (
+                    {sorted.map((item, index) => (
                       <tr key={item.kcrCode}>
                         <td>{index + 1}</td>
-                        <td><span className="badge badge-code">{item.kcrCode}</span></td>
-                        <td>{item.organizationName}</td>
-                        <td><span className="ai-score">{item.score}</span></td>
+                        <td className="cell-wide">
+                          <div className="cell-stack">
+                            <span>{item.organizationName}</span>
+                            <span className="cell-code">{item.kcrCode}</span>
+                          </div>
+                        </td>
+                        <td><span className="prioritize-score">{item.score}</span></td>
                         <td>{item.untransferredPercent ?? '—'}</td>
-                        <td className="ai-reasons">{(item.reasons ?? []).join('; ') || '—'}</td>
+                        <td className="prioritize-reasons">{(item.reasons ?? []).join('; ') || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -168,6 +200,6 @@ export default function AiPrioritizePage() {
           </div>
         </>
       )}
-    </div>
+    </>
   );
 }
