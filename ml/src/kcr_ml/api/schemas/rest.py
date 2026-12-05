@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from kcr_ml.api.schemas.common import ApiModel, JsonValue
 from kcr_ml.application.export_service import ExportKind
@@ -196,3 +197,59 @@ class ExportRequest(ApiModel):
     kind: ExportKind
     title: str | None = Field(default=None, max_length=200)
     table: TablePayload | None = None
+
+
+# --------------------------------------------------------------------------------------
+# UC-6: comment revision
+# --------------------------------------------------------------------------------------
+
+
+class RevisionItemIn(ApiModel):
+    """One comment to revise; a post-call draft may omit eventId/createdAt."""
+
+    event_id: int | None = Field(default=None, ge=1)
+    created_at: datetime | None = None
+    text: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("text")
+    @classmethod
+    def _text_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text must not be blank")
+        return value
+
+
+class ReviseCommentsRequest(ApiModel):
+    client_id: int = Field(ge=1)
+    # upper bound AI_REVISION_MAX_ITEMS is enforced by the route from settings
+    items: list[RevisionItemIn] = Field(min_length=1)
+
+
+class RevisionSectionsOut(ApiModel):
+    topic: str | None = None
+    summary: str | None = None
+    client_position: str | None = None
+    documents: str | None = None
+    agreements: str | None = None
+    deadlines: str | None = None
+    next_actions: str | None = None
+
+
+class RevisionErrorOut(ApiModel):
+    code: str
+    message: str
+
+
+class RevisionItemOut(ApiModel):
+    event_id: int | None = None
+    created_at: datetime | None = None
+    status: Literal["OK", "ERROR"]
+    sections: RevisionSectionsOut | None = None
+    revised_text: str | None = None
+    error: RevisionErrorOut | None = None
+
+
+class ReviseCommentsOut(ApiModel):
+    client_id: int
+    results: list[RevisionItemOut]
+    generated_at: datetime

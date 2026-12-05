@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     ai_max_table_rows: int = 50
     ai_max_scan_clients: int = 500
 
+    # Comment revision limits (UC-6)
+    ai_revision_max_items: int = 50
+    ai_revision_concurrency: int = 4
+
     # Deterministic prioritization scoring weights (UC-3)
     ai_score_untransferred: float = 40
     ai_score_dynamics: float = 25
@@ -51,6 +55,8 @@ class Settings(BaseSettings):
             raise ValueError("LLM_API_KEY is required when LLM_PROVIDER=api")
         if self.ai_chat_history_limit < 1 or self.ai_max_tool_iterations < 1:
             raise ValueError("AI_CHAT_HISTORY_LIMIT and AI_MAX_TOOL_ITERATIONS must be >= 1")
+        if self.ai_revision_max_items < 1 or self.ai_revision_concurrency < 1:
+            raise ValueError("AI_REVISION_MAX_ITEMS and AI_REVISION_CONCURRENCY must be >= 1")
         return self
 
     @property

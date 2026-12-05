@@ -13,9 +13,10 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from kcr_ml.application.ports import StreamDone, ToolCall
-from tests.fakes import ScriptedLlm, make_token, text_script
+from tests.fakes import FakeDataSource, ScriptedLlm, make_token, text_script
 
 ADMIN = {"Authorization": f"Bearer {make_token(role='ADMIN', username='admin')}"}
+OPERATOR = {"Authorization": f"Bearer {make_token(sub='2', role='OPERATOR', username='op.morozova')}"}
 
 
 def _ws_receive_until(ws: Any, stop_type: str) -> list[dict[str, Any]]:
@@ -157,3 +158,62 @@ def test_scenario_7_refusals(client: TestClient, llm_factory: Any) -> None:
         assert [frame["type"] for frame in frames] == ["assistant_delta", "assistant_done"]
         assert "не изменяю" in frames[0]["content"]
     # ни одного обращения к данным: read-only подтверждён протоколом, а не обещанием
+
+
+# Сценарий 8: правка комментария после звонка — факты и относительные даты сохранены
+# дословно, заголовок берёт createdAt бэкенда, а не текущую дату.
+def test_scenario_8_post_call_revision_keeps_facts_and_backend_date(client: TestClient, llm_factory: Any) -> None:
+    sections = json.dumps(
+        {
+            "topic": "Звонок по непереданным оригиналам",
+            "summary": "Клиент подтвердил: оригиналы у бухгалтерии, отправит их завтра.",
+            "client_position": None,
+            "documents": "Не переданы 10 оригиналов.",
+            "agreements": "Клиент отправит оригиналы завтра.",
+            "deadlines": None,
+            "next_actions": "Проверить поступление оригиналов.",
+        },
+        ensure_ascii=False,
+    )
+    llm_factory(ScriptedLlm([text_script(sections)]))
+    original = "созвонились с бета-групп, у них не передано 10 оригиналов, обещали завтра отправить, ждём"
+    response = client.post(
+        "/api/v1/ai/comments/revise",
+        json={"clientId": 2, "items": [{"eventId": 11, "createdAt": "2026-11-20T15:00:00Z", "text": original}]},
+        headers=OPERATOR,
+    )
+    assert response.status_code == 200
+    (result,) = response.json()["results"]
+    assert result["status"] == "OK"
+    assert result["createdAt"] == "2026-11-20T15:00:00Z"
+    text = result["revisedText"]
+    assert text.splitlines()[0] == "Комментарий от 20.11.2026"  # createdAt бэкенда, не сегодня
+    assert "завтра" in text  # относительная дата не вычисляется
+    assert "10 оригиналов" in text  # факты и числа сохранены
+
+
+# Сценарий 9: пакетная правка истории — 3 комментария, 2 OK + 1 ERROR, данных не касались.
+def test_scenario_9_batch_revision_partial_error(
+    client: TestClient, llm_factory: Any, fake_source: FakeDataSource
+) -> None:
+    valid = json.dumps({"topic": "Комментарий", "summary": "Суть сохранена."}, ensure_ascii=False)
+    llm_factory(
+        ScriptedLlm(
+            [
+                text_script(valid),
+                text_script(valid),
+                text_script("не json"),
+                text_script("и снова не json"),
+            ]
+        )
+    )
+    items = [
+        {"eventId": n, "createdAt": f"2026-11-0{n}T10:00:00Z", "text": f"комментарий оператора {n}"} for n in (1, 2, 3)
+    ]
+    response = client.post("/api/v1/ai/comments/revise", json={"clientId": 2, "items": items}, headers=OPERATOR)
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert [r["eventId"] for r in results] == [1, 2, 3]
+    assert [r["status"] for r in results] == ["OK", "OK", "ERROR"]
+    assert results[2]["error"]["code"] == "LLM_INVALID_RESPONSE"
+    assert fake_source.calls == []  # ML read-only: историю загружает и сохраняет бэкенд
