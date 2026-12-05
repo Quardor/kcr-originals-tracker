@@ -1,0 +1,9 @@
+.details-tab .card:last-child {
+  margin-bottom: 0;
+}
+
+.flags-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

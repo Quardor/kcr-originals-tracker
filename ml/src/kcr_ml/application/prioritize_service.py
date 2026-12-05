@@ -14,7 +14,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 
-from kcr_ml.application.ports import DataSourcePort, LlmPort, TextDelta, ToolCall, iter_all_clients
+from kcr_ml.application.ports import DataSourcePort, LlmPort, TextDelta, ToolCall, scan_clients
 from kcr_ml.domain.criteria import ClientCriteria, ScoredClient, ScoringWeights, rank
 from kcr_ml.domain.model import ClientType, DynamicsCategory
 from kcr_ml.domain.prompts import (
@@ -61,11 +61,13 @@ class PrioritizeCriteriaModel(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class PrioritizeResult:
-    """Criteria (machine-readable) + scored list + LLM explanation."""
+    """Criteria (machine-readable) + scored list + LLM explanation + honest scan counters."""
 
     criteria: ClientCriteria
     items: list[ScoredClient]
     explanation: str
+    scanned: int
+    truncated: bool
 
 
 def _validate_semantics(criteria: PrioritizeCriteriaModel) -> None:
@@ -155,10 +157,21 @@ async def prioritize(
     today: date,
     max_clients: int,
 ) -> PrioritizeResult:
-    """Full UC-3 flow: criteria → deterministic ranking → explanation."""
+    """Full UC-3 flow: criteria → deterministic ranking → explanation.
+
+    Snapshots are loaded in bulk for the scanned directory (item 41); the
+    dynamics categories come from the snapshot payload (item 42c).
+    """
     criteria = await _extract_criteria(llm, prompt)
-    clients = await iter_all_clients(source, max_clients=max_clients)
-    entries = [(client, await source.list_snapshots(client.id)) for client in clients]
+    scan = await scan_clients(source, max_clients=max_clients)
+    snapshots_by_client = await source.list_snapshots_bulk([client.id for client in scan.clients])
+    entries = [(client, list(snapshots_by_client.get(client.id, ()))) for client in scan.clients]
     scored = rank(entries, criteria, today, weights, limit)
     explanation = await _explain(llm, criteria, scored)
-    return PrioritizeResult(criteria=criteria, items=scored, explanation=explanation)
+    return PrioritizeResult(
+        criteria=criteria,
+        items=scored,
+        explanation=explanation,
+        scanned=len(scan.clients),
+        truncated=scan.truncated,
+    )

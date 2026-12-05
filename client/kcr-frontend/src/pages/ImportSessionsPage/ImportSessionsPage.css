@@ -1,0 +1,41 @@
+.sessions-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+/* Чекбокс выравнивается по полю выбора статуса, а не по его подписи. */
+.sessions-mine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: 24px;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sessions-open {
+  margin-bottom: var(--space-4);
+}
+
+.sessions-table {
+  min-width: 960px;
+}
+
+.sessions-file-name {
+  word-break: break-all;
+}
+
+.sessions-counters {
+  font-size: var(--fs-sm);
+  color: var(--color-ink-muted);
+}
+
+.sessions-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

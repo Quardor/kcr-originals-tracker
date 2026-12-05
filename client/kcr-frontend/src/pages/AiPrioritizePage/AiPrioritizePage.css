@@ -1,0 +1,38 @@
+.ai-prioritize-form textarea {
+  margin-bottom: var(--space-3);
+}
+
+.ai-prioritize-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.ai-limit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink-muted);
+  font-size: var(--fs-sm);
+}
+
+.ai-limit select {
+  width: auto;
+  padding: 5px 10px;
+}
+
+.ai-explanation {
+  margin-top: var(--space-3);
+  max-width: 70ch;
+}
+
+.ai-score {
+  font-weight: 700;
+  color: var(--color-brand);
+}
+
+.ai-reasons {
+  color: var(--color-ink-muted);
+  font-size: var(--fs-sm);
+}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from kcr_ml.application import analytics_service
-from tests.fakes import TODAY, FakeDataSource
+from tests.fakes import TODAY, FakeDataSource, synthetic_clients
 
 
 @pytest.fixture
@@ -35,6 +35,32 @@ async def test_summary_counts(source: FakeDataSource) -> None:
         "RECHECK": 0,
         "CLAIM_WORK": 0,
     }
+    assert data["scanned"] == 10
+    assert data["truncated"] is False
+
+
+async def test_summary_uses_bulk_snapshots_not_per_client_requests(source: FakeDataSource) -> None:
+    """Item 41: one bulk call instead of GET /clients/{id}/snapshots per client."""
+    await analytics_service.summary(source, max_clients=100)
+    assert source.calls.count("list_snapshots_bulk") == 1
+    assert "list_snapshots" not in source.calls
+    assert source.bulk_calls == [[client.id for client in source.clients]]
+
+
+async def test_summary_reports_truncation() -> None:
+    """The cap cuts the directory: scanned counts what was processed, truncated is true."""
+    source = FakeDataSource(clients=synthetic_clients(12), snapshots=[], today=TODAY)
+    data = await analytics_service.summary(source, max_clients=10)
+    assert data["scanned"] == 10
+    assert data["truncated"] is True
+    assert data["totals"] == {"clients": 10, "with_debt": 0, "not_transferred_documents": 0}
+
+
+async def test_scan_below_cap_is_not_truncated() -> None:
+    source = FakeDataSource(clients=synthetic_clients(10), snapshots=[], today=TODAY)
+    data = await analytics_service.summary(source, max_clients=10)
+    assert data["scanned"] == 10
+    assert data["truncated"] is False
 
 
 async def test_dynamics_series_per_period(source: FakeDataSource) -> None:
@@ -52,6 +78,8 @@ async def test_dynamics_series_per_period(source: FakeDataSource) -> None:
     assert p3["unchanged_or_growing"] == 1  # client 10
     assert p3["first_occurrence"] == 3  # clients 6, 7, 8
     assert p3["no_debt"] == 0
+    assert data["scanned"] == 10
+    assert data["truncated"] is False
 
 
 async def test_top_debt_orders_by_percent(source: FakeDataSource) -> None:
@@ -59,6 +87,8 @@ async def test_top_debt_orders_by_percent(source: FakeDataSource) -> None:
     codes = [item["kcr_code"] for item in data["items"]]
     assert codes == ["kcr_0001", "kcr_0006", "kcr_0010", "kcr_0002", "kcr_0004"]
     assert data["items"][0]["percent_not_transferred"] == 45  # type: ignore[index]
+    assert data["scanned"] == 10
+    assert data["truncated"] is False
 
 
 async def test_operators_load(source: FakeDataSource) -> None:
@@ -67,3 +97,5 @@ async def test_operators_load(source: FakeDataSource) -> None:
     assert by_user["op.morozova"] == {"username": "op.morozova", "in_work": 2, "due_today": 2}
     assert by_user["op.volkov"] == {"username": "op.volkov", "in_work": 2, "due_today": 0}
     assert data["totals"] == {"assigned": 4, "unassigned_in_pool": 2, "due_today": 2, "due_today_unassigned": 0}
+    assert data["scanned"] == 10
+    assert data["truncated"] is False

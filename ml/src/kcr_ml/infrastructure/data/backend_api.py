@@ -3,12 +3,17 @@
 The adapter performs GET requests only — the read-only invariant of ТЗ is
 enforced structurally: there is no method here that could mutate anything.
 Requests carry the user's access token verbatim, so kcr-backend applies its own
-permission rules (operator sees own, admin sees all).
+permission rules (operator sees own, admin sees all). The transport is the one
+process-wide ``httpx.AsyncClient`` created in the application lifespan; the
+user's token is attached per request, so one client serves every caller.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
 
 import httpx
@@ -21,6 +26,7 @@ from kcr_ml.domain.model import (
     ClientQuery,
     ClientType,
     ClientView,
+    DynamicsCategory,
     EventView,
     Page,
     SanctionStatus,
@@ -39,19 +45,35 @@ logger = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = httpx.Timeout(15.0)
 
+# Client ids per bulk snapshots request — the backend accepts 1..500, we stay below.
+BULK_SNAPSHOTS_CHUNK = 200
+
+
+def create_backend_http_client(base_url: str) -> httpx.AsyncClient:
+    """The single AsyncClient of the whole application (created in the lifespan, §4)."""
+    return httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=_REQUEST_TIMEOUT)
+
 
 class BackendApiDataSource:
     """Implements DataSourcePort on top of the backend REST API."""
 
-    def __init__(self, base_url: str, token: str) -> None:
-        self._client = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"),
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=_REQUEST_TIMEOUT,
-        )
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        client: httpx.AsyncClient | None = None,
+        *,
+        concurrency: int = 1,
+    ) -> None:
+        self._token = token
+        self._owns_client = client is None
+        self._client = client if client is not None else create_backend_http_client(base_url)
+        self._concurrency = max(1, concurrency)
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        """Close the transport — only when this instance owns it (not the shared client)."""
+        if self._owns_client:
+            await self._client.aclose()
 
     # ----------------------------------------------------------------------------------
     # HTTP plumbing
@@ -59,7 +81,9 @@ class BackendApiDataSource:
 
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> httpx.Response:
         try:
-            response = await self._client.get(path, params=self._clean(params))
+            response = await self._client.get(
+                path, params=self._clean(params), headers={"Authorization": f"Bearer {self._token}"}
+            )
         except httpx.HTTPError as error:
             raise BackendUnavailableError(f"kcr-backend request failed: {error.__class__.__name__}") from error
         if response.status_code == 200:
@@ -133,7 +157,19 @@ class BackendApiDataSource:
             total_documents=raw.get("totalDocuments"),
             not_transferred_documents=int(raw["notTransferredDocuments"]),
             percent_not_transferred=raw.get("percentNotTransferred"),
+            # the saved category — the single source of dynamics rules (item 42c)
+            dynamics_category=DynamicsCategory(raw["dynamicsCategory"]) if raw.get("dynamicsCategory") else None,
+            previous_not_transferred=raw.get("previousNotTransferred"),
         )
+
+    @staticmethod
+    def _parse_bulk_snapshots(raw: list[Any]) -> dict[int, list[SnapshotView]]:
+        """One {clientId, snapshots} element per requested client that has snapshots."""
+        result: dict[int, list[SnapshotView]] = {}
+        for entry in raw:
+            client_id = int(entry["clientId"])
+            result[client_id] = [BackendApiDataSource._parse_snapshot(item) for item in entry.get("snapshots") or ()]
+        return result
 
     @staticmethod
     def _parse_event(raw: dict[str, Any]) -> EventView:
@@ -221,6 +257,41 @@ class BackendApiDataSource:
         if not isinstance(raw, list):
             raise BackendUnavailableError("kcr-backend snapshots response is not a list")
         return [self._parse(item, self._parse_snapshot, "snapshot") for item in raw]
+
+    async def list_snapshots_bulk(
+        self,
+        client_ids: Sequence[int],
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> Mapping[int, list[SnapshotView]]:
+        """Snapshot histories of many clients via GET /api/v1/snapshots (item 41).
+
+        Ids go in chunks of ``BULK_SNAPSHOTS_CHUNK``; the chunks run under a
+        semaphore bounded by ``concurrency`` over the shared HTTP client.
+        """
+        ids = list(dict.fromkeys(client_ids))  # dedupe, preserve order
+        chunks = [ids[start : start + BULK_SNAPSHOTS_CHUNK] for start in range(0, len(ids), BULK_SNAPSHOTS_CHUNK)]
+        semaphore = asyncio.Semaphore(self._concurrency)
+
+        async def fetch(chunk: list[int]) -> dict[int, list[SnapshotView]]:
+            async with semaphore:
+                response = await self._get(
+                    "/api/v1/snapshots",
+                    {
+                        "clientIds": ",".join(str(client_id) for client_id in chunk),
+                        "from": date_from.isoformat() if date_from else None,
+                        "to": date_to.isoformat() if date_to else None,
+                    },
+                )
+                raw = self._json(response)
+                if not isinstance(raw, list):
+                    raise BackendUnavailableError("kcr-backend bulk snapshots response is not a list")
+                return self._parse(raw, self._parse_bulk_snapshots, "bulk snapshots")
+
+        merged: dict[int, list[SnapshotView]] = {}
+        for part in await asyncio.gather(*(fetch(chunk) for chunk in chunks)):
+            merged.update(part)
+        return merged
 
     async def list_events(self, client_id: int, page: int = 0, size: int = 20) -> Page:
         response = await self._get(f"/api/v1/clients/{client_id}/events", {"page": page, "size": size})

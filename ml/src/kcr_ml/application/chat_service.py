@@ -454,6 +454,9 @@ class ChatSession:
             return ToolResult(
                 json.dumps({"error": f"invalid arguments: {error.error_count()} errors"}, ensure_ascii=False)
             )
+        except ValueError as error:
+            # unexpected enum value from the model (item 55d): report to the LLM, keep iterating
+            return ToolResult(json.dumps({"error": str(error)}, ensure_ascii=False))
 
     @staticmethod
     def _assistant_tool_calls_message(calls: list[ToolCall], text: str) -> LlmMessage:

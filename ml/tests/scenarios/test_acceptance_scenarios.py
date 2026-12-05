@@ -13,10 +13,16 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from kcr_ml.application.ports import StreamDone, ToolCall
+<<<<<<< HEAD
 from tests.fakes import FakeDataSource, ScriptedLlm, make_token, text_script
 
 ADMIN = {"Authorization": f"Bearer {make_token(role='ADMIN', username='admin')}"}
 OPERATOR = {"Authorization": f"Bearer {make_token(sub='2', role='OPERATOR', username='op.morozova')}"}
+=======
+from tests.fakes import ScriptedLlm, backend_headers, text_script
+
+ADMIN = backend_headers(role="ADMIN", user_id=1, token="admin-token")
+>>>>>>> origin/feature/ai-comment-editing
 
 
 def _ws_receive_until(ws: Any, stop_type: str) -> list[dict[str, Any]]:
@@ -45,9 +51,17 @@ def test_scenario_1_not_vip_over_25_not_in_work(client: TestClient, llm_factory:
         headers=ADMIN,
     )
     assert response.status_code == 200
-    items = response.json()["items"]
-    # ручной фильтр по данным: Альфа 45% (NOT_IN_WORK), Вектор 30%, Ладога 25%
-    assert [item["kcrCode"] for item in items] == ["kcr_0001", "kcr_0010", "kcr_0006"]
+    body = response.json()
+    items = body["items"]
+    # ручной фильтр по данным: Альфа 45% (NOT_IN_WORK), Вектор 30%, Ладога 25%, Гамма 2.5% —
+    # NEWCOMER_RISK проходит порог 25% (исключение новичков, как в фильтре бэкенда, п. 55в);
+    # Дельта 10% (DECREASING, не новичок) порогом отсечена
+    codes = [item["kcrCode"] for item in items]
+    assert codes == ["kcr_0001", "kcr_0010", "kcr_0006", "kcr_0003"]
+    assert "kcr_0004" not in codes
+    # честный признак скана (п. 41): справочник из 10 клиентов, усечения нет
+    assert body["scanned"] == 10
+    assert body["truncated"] is False
 
 
 # Сценарий 2: «у кого не меняется несколько срезов подряд» — UNCHANGED_OR_GROWING/PERSISTENT.
@@ -77,7 +91,9 @@ def test_scenario_3_reappeared(client: TestClient, llm_factory: Any) -> None:
 
 
 # Сценарий 4: «кому сегодня требуется внимание» — чат, инструмент get_today_clients, next_contact_at <= сегодня.
-def test_scenario_4_today_attention_via_chat(client: TestClient, llm_factory: Any) -> None:
+def test_scenario_4_today_attention_via_chat(
+    client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
     llm_factory(
         ScriptedLlm(
             [
@@ -86,8 +102,7 @@ def test_scenario_4_today_attention_via_chat(client: TestClient, llm_factory: An
             ]
         )
     )
-    token = make_token(role="ADMIN", username="admin")
-    with client.websocket_connect(f"/api/v1/ai/chat?token={token}") as ws:
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
         ws.send_text(
             json.dumps({"type": "user_message", "content": "Покажи клиентов, которым сегодня требуется внимание"})
         )
@@ -137,7 +152,7 @@ def test_scenario_6_multi_factor_criteria(client: TestClient, llm_factory: Any) 
 
 
 # Сценарий 7 (негативные): вопрос вне данных и просьба мутации — отказ, данных не трогали.
-def test_scenario_7_refusals(client: TestClient, llm_factory: Any) -> None:
+def test_scenario_7_refusals(client: TestClient, llm_factory: Any, admin_headers: dict[str, str]) -> None:
     llm_factory(
         ScriptedLlm(
             [
@@ -146,8 +161,7 @@ def test_scenario_7_refusals(client: TestClient, llm_factory: Any) -> None:
             ]
         )
     )
-    token = make_token(role="OPERATOR", username="op.morozova")
-    with client.websocket_connect(f"/api/v1/ai/chat?token={token}") as ws:
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
         ws.send_text(json.dumps({"type": "user_message", "content": "Какая погода в Екатеринбурге?"}))
         frames = _ws_receive_until(ws, "assistant_done")
         assert [frame["type"] for frame in frames] == ["assistant_delta", "assistant_done"]

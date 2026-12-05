@@ -1,0 +1,13 @@
+.not-found {
+  padding: 80px 0;
+}
+
+.not-found h1 {
+  font-size: 96px;
+  color: var(--color-brand);
+}
+
+.not-found p {
+  color: var(--color-ink-muted);
+  margin: var(--space-2) 0 var(--space-5);
+}

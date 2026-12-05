@@ -1,19 +1,19 @@
 package ru.quard0r.kcrbackend.imports;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-import ru.quard0r.kcrbackend.common.error.DomainException;
-import ru.quard0r.kcrbackend.common.error.ErrorCode;
-import ru.quard0r.kcrbackend.imports.dto.ClientImportPreview;
-import ru.quard0r.kcrbackend.imports.dto.ClientImportReport;
-import ru.quard0r.kcrbackend.imports.dto.ClientImportRow;
-import ru.quard0r.kcrbackend.clients.events.ClientEventService;
+import ru.quard0r.kcrbackend.clients.events.ClientEvent;
+import ru.quard0r.kcrbackend.clients.events.ClientEventRepository;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
+import ru.quard0r.kcrbackend.common.error.DomainException;
+import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
+import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.io.IOException;
@@ -23,82 +23,71 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * Client import over the Excel adapter (ARCHITECTURE.md §11.8 item 3): upsert by the unique
- * KCR code, clients absent from the file are never touched. An update patches only the fields
- * present in the file — real exports omit the INN/name columns, which are NOT NULL in the
- * schema and must not be wiped. A new client without INN or organization name cannot be
- * created and is reported as a row issue. Apply leaves an IMPORT event per touched client
- * in the unified history (author — the uploading admin, §11.2).
- */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ClientUpsertService {
 
     private final ClientRepository clientRepository;
-    private final ClientEventService eventService;
+    private final ClientEventRepository eventRepository;
     private final ClientExcelParser parser = new ClientExcelParser();
 
-    public ClientImportPreview preview(MultipartFile file) {
-        ParseResult<ClientUpsertCommand> result = parse(file);
-        Map<String, Client> existing = loadExisting(result.getCommands());
-
-        List<ClientImportRow> toCreate = new ArrayList<>();
-        List<ClientImportRow> toUpdate = new ArrayList<>();
-        List<ParseIssue> issues = new ArrayList<>(result.getIssues());
-        for (ClientUpsertCommand command : result.getCommands()) {
-            boolean isNew = !existing.containsKey(command.kcrCode());
-            if (isNew && !hasRequiredCard(command)) {
-                issues.add(missingCardIssue(command));
-                continue;
-            }
-            ClientImportRow row = new ClientImportRow(command.kcrCode(), command.organizationName());
-            if (isNew) {
-                toCreate.add(row);
-            } else {
-                toUpdate.add(row);
-            }
-        }
-        return new ClientImportPreview(toCreate, toUpdate, issues);
-    }
-
-    @Transactional
-    public ClientImportReport apply(MultipartFile file, User author) {
-        ParseResult<ClientUpsertCommand> result = parse(file);
-        Map<String, Client> existing = loadExisting(result.getCommands());
-
-        int created = 0;
-        int updated = 0;
-        List<ParseIssue> issues = new ArrayList<>(result.getIssues());
-        for (ClientUpsertCommand command : result.getCommands()) {
-            Client client = existing.get(command.kcrCode());
-            if (client == null) {
-                if (!hasRequiredCard(command)) {
-                    issues.add(missingCardIssue(command));
-                    continue;
-                }
-                client = clientRepository.save(toNewClient(command));
-                eventService.record(client, author, ClientEventType.IMPORT, "Импорт клиентов: создан");
-                created++;
-            } else {
-                patch(client, command);
-                clientRepository.save(client);
-                eventService.record(client, author, ClientEventType.IMPORT, "Импорт клиентов: обновлён");
-                updated++;
-            }
-        }
-        return new ClientImportReport(created, updated, issues);
-    }
-
-    private ParseResult<ClientUpsertCommand> parse(MultipartFile file) {
+    public ParseResult<ClientUpsertCommand> parse(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new DomainException(ErrorCode.IMPORT_FILE_REQUIRED);
         }
         try {
             return parser.parse(file.getInputStream());
         } catch (IOException | RuntimeException e) {
+            log.warn("Client import file rejected: {}", e.toString());
+            log.debug("Client import file parsing failure", e);
             throw new DomainException(ErrorCode.IMPORT_FILE_UNREADABLE);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public ClientImportPlan plan(List<ClientUpsertCommand> commands) {
+        Map<String, Client> existing = loadExisting(commands);
+        List<ClientRowPlan> rows = new ArrayList<>(commands.size());
+        for (ClientUpsertCommand command : commands) {
+            Client client = existing.get(command.kcrCode());
+            if (client != null) {
+                rows.add(new ClientRowPlan(command, ImportRowAction.UPDATE, client, null));
+            } else if (hasRequiredCard(command)) {
+                rows.add(new ClientRowPlan(command, ImportRowAction.CREATE, null, null));
+            } else {
+                rows.add(new ClientRowPlan(command, ImportRowAction.SKIPPED, null, missingCardMessage(command)));
+            }
+        }
+        return new ClientImportPlan(rows);
+    }
+
+    @Transactional
+    public void apply(ClientImportPlan plan, long sessionId, User author) {
+        List<Client> toCreate = new ArrayList<>();
+        List<Client> toUpdate = new ArrayList<>();
+        for (ClientRowPlan row : plan.rows()) {
+            if (row.action() == ImportRowAction.CREATE) {
+                toCreate.add(toNewClient(row.command()));
+            } else if (row.action() == ImportRowAction.UPDATE) {
+                patch(row.target(), row.command());
+                toUpdate.add(row.target());
+            }
+        }
+
+        List<Client> savedNew = clientRepository.saveAll(toCreate);
+        List<Client> savedUpdated = clientRepository.saveAll(toUpdate);
+
+        List<ClientEvent> events = new ArrayList<>(savedNew.size() + savedUpdated.size());
+        for (Client c : savedNew) {
+            events.add(buildEvent(c, author, ClientEventType.IMPORT,
+                    "Импорт клиентов (загрузка №%d): создан".formatted(sessionId)));
+        }
+        for (Client c : savedUpdated) {
+            events.add(buildEvent(c, author, ClientEventType.IMPORT,
+                    "Импорт клиентов (загрузка №%d): обновлён".formatted(sessionId)));
+        }
+        eventRepository.saveAll(events);
     }
 
     private Map<String, Client> loadExisting(List<ClientUpsertCommand> commands) {
@@ -114,7 +103,7 @@ public class ClientUpsertService {
         return !isBlank(command.inn()) && !isBlank(command.organizationName());
     }
 
-    private ParseIssue missingCardIssue(ClientUpsertCommand command) {
+    private String missingCardMessage(ClientUpsertCommand command) {
         List<String> missing = new ArrayList<>();
         if (isBlank(command.inn())) {
             missing.add("INN");
@@ -122,8 +111,8 @@ public class ClientUpsertService {
         if (isBlank(command.organizationName())) {
             missing.add("organization name");
         }
-        return new ParseIssue(null, null, null, "New client %s cannot be created: missing %s"
-                .formatted(command.kcrCode(), String.join(", ", missing)));
+        return "New client %s cannot be created: missing %s"
+                .formatted(command.kcrCode(), String.join(", ", missing));
     }
 
     private Client toNewClient(ClientUpsertCommand command) {
@@ -191,7 +180,22 @@ public class ClientUpsertService {
         }
     }
 
+    private ClientEvent buildEvent(Client client, User author, ClientEventType type, String comment) {
+        return ClientEvent.builder()
+                .client(client)
+                .author(author)
+                .type(type)
+                .comment(comment)
+                .build();
+    }
+
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    record ClientImportPlan(List<ClientRowPlan> rows) {
+    }
+
+    record ClientRowPlan(ClientUpsertCommand command, ImportRowAction action, Client target, String message) {
     }
 }

@@ -1,0 +1,147 @@
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-ink-soft);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Семантические оттенки */
+.badge-on,
+.badge-ok,
+.badge-stage-completed,
+.badge-dynamics-no_debt,
+.badge-dynamics-decreasing,
+.badge-claim-satisfied,
+.badge-type-tech-partner {
+  background: var(--color-ok-bg);
+  color: var(--color-ok);
+}
+
+.badge-off,
+.badge-stage-not_in_work,
+.badge-claim-new,
+.badge-claim-cancelled,
+.badge-sanction-cancelled,
+.badge-event-comment,
+.badge-event-import,
+.badge-flag {
+  background: var(--color-surface-muted);
+  color: var(--color-ink-muted);
+}
+
+.badge-stage-in_pool,
+.badge-claim-sent,
+.badge-event-call,
+.badge-dynamics-first_occurrence,
+.badge-role-operator,
+.badge-type-works-via-mp {
+  background: var(--color-info-bg);
+  color: var(--color-info);
+}
+
+.badge-stage-first_call,
+.badge-stage-second_call,
+.badge-stage-waiting_client_deadline,
+.badge-stage-recheck,
+.badge-claim-received,
+.badge-sanction-planned,
+.badge-event-letter_sent,
+.badge-event-stage_changed,
+.badge-event-assignee_changed,
+.badge-dynamics-unchanged_or_growing,
+.badge-dynamics-persistent,
+.badge-type-newcomer,
+.badge-type-vip {
+  background: var(--color-warn-bg);
+  color: var(--color-warn);
+}
+
+.badge-stage-claim_work,
+.badge-sanction-applied,
+.badge-event-claim,
+.badge-event-sanction,
+.badge-dynamics-newcomer_risk,
+.badge-dynamics-reappeared {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.badge-role-admin {
+  background: var(--color-brand-dark);
+  color: var(--color-lime);
+}
+
+.badge-code {
+  font-family: var(--font-mono);
+}
+
+/* Индикатор динамики: точка + текст, без плашки (как в реестре макета) */
+.dot-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.dot-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dot-status-ok {
+  color: var(--color-ok);
+}
+
+.dot-status-warn {
+  color: var(--color-warn);
+}
+
+.dot-status-danger {
+  color: var(--color-danger);
+}
+
+.dot-status-neutral {
+  color: var(--color-ink-muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.chip {
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--fs-xs);
+  padding: 4px 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.chip:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+.chip-static {
+  cursor: default;
+  background: var(--color-surface-muted);
+  border-color: transparent;
+}
+
+.chip-static:hover {
+  color: var(--color-ink);
+  border-color: transparent;
+}

@@ -12,19 +12,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
-/**
- * Детерминированный расчёт категорий динамики срезов клиента (§11.2 ARCHITECTURE.md).
- * Правила вычисления зеркалят ТЗ:
- * 1. not_transferred == 0                           -> NO_DEBT
- * 2. подключение < 6 месяцев до даты среза (долг > 0)-> NEWCOMER_RISK
- * 3. долг был ранее и был полностью погашен         -> REAPPEARED
- * 4. долга не было ни в одном более раннем срезе    -> FIRST_OCCURRENCE
- * 5. долг уменьшился по сравнению с предыдущим      -> DECREASING
- * 6. долг сохраняется из прошлых отчётных периодов  -> PERSISTENT
- * 7. иначе                                          -> UNCHANGED_OR_GROWING
- */
 @Service
 public class DynamicsService
 {
@@ -34,18 +26,22 @@ public class DynamicsService
             Comparator.comparing(DocumentTransferSnapshot::getSnapshotDate)
                     .thenComparing(DocumentTransferSnapshot::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
-    /**
-     * Вычислить категорию динамики для последнего среза в переданном упорядоченном префиксе.
-     */
-    public DynamicsCategory classifySnapshot(List<DocumentTransferSnapshot> prefix, Instant clientCreatedAt)
+    public DynamicsCategory classifySnapshot(List<DocumentTransferSnapshot> historyWithCurrentLast,
+                                             Instant clientCreatedAt)
     {
-        if (prefix == null || prefix.isEmpty())
+        if (historyWithCurrentLast == null || historyWithCurrentLast.isEmpty())
         {
             return DynamicsCategory.NO_DEBT;
         }
+        DocumentTransferSnapshot current = historyWithCurrentLast.get(historyWithCurrentLast.size() - 1);
+        return classifySnapshot(current, historyWithCurrentLast, clientCreatedAt);
+    }
 
-        DocumentTransferSnapshot current = prefix.get(prefix.size() - 1);
-        if (current.getNotTransferredDocuments() == null || current.getNotTransferredDocuments() == 0)
+    public DynamicsCategory classifySnapshot(DocumentTransferSnapshot current,
+                                             List<DocumentTransferSnapshot> history,
+                                             Instant clientCreatedAt)
+    {
+        if (current == null || debtOf(current) == 0)
         {
             return DynamicsCategory.NO_DEBT;
         }
@@ -55,56 +51,38 @@ public class DynamicsService
             return DynamicsCategory.NEWCOMER_RISK;
         }
 
-        List<DocumentTransferSnapshot> earlier = prefix.subList(0, prefix.size() - 1);
-        boolean seenDebt = false;
-        boolean hadZeroAfterDebt = false;
-        boolean debtInEarlierPeriod = false;
-
-        for (DocumentTransferSnapshot snapshot : earlier)
+        DocumentTransferSnapshot previous = samePeriodPrevious(current, history);
+        boolean carriedDebt = hasCarriedDebt(current, history);
+        if (previous != null)
         {
-            int debt = snapshot.getNotTransferredDocuments() != null ? snapshot.getNotTransferredDocuments() : 0;
-            if (debt > 0)
+            if (debtOf(previous) == 0)
             {
-                seenDebt = true;
-                if (!snapshot.getReportingPeriod().equalsIgnoreCase(current.getReportingPeriod()))
-                {
-                    debtInEarlierPeriod = true;
-                }
+                return DynamicsCategory.REAPPEARED;
             }
-            else if (seenDebt)
+            if (debtOf(current) < debtOf(previous))
             {
-                hadZeroAfterDebt = true;
+                return DynamicsCategory.DECREASING;
             }
+            return carriedDebt ? DynamicsCategory.PERSISTENT : DynamicsCategory.UNCHANGED_OR_GROWING;
         }
-
-        if (seenDebt && hadZeroAfterDebt)
-        {
-            return DynamicsCategory.REAPPEARED;
-        }
-        if (!seenDebt)
+        if (!hasEarlierDebt(current, history))
         {
             return DynamicsCategory.FIRST_OCCURRENCE;
         }
-
-        DocumentTransferSnapshot previous = earlier.get(earlier.size() - 1);
-        int prevDebt = previous.getNotTransferredDocuments() != null ? previous.getNotTransferredDocuments() : 0;
-        int currentDebt = current.getNotTransferredDocuments();
-
-        if (currentDebt < prevDebt)
-        {
-            return DynamicsCategory.DECREASING;
-        }
-        if (debtInEarlierPeriod)
-        {
-            return DynamicsCategory.PERSISTENT;
-        }
-
-        return DynamicsCategory.UNCHANGED_OR_GROWING;
+        return carriedDebt ? DynamicsCategory.PERSISTENT : DynamicsCategory.REAPPEARED;
     }
 
-    /**
-     * Вычислить сводную долговую информацию и текущую категорию динамики клиента.
-     */
+    public Integer previousNotTransferred(DocumentTransferSnapshot current, List<DocumentTransferSnapshot> history)
+    {
+        DocumentTransferSnapshot previous = samePeriodPrevious(current, history);
+        return previous != null ? previous.getNotTransferredDocuments() : null;
+    }
+
+    public static Comparator<DocumentTransferSnapshot> snapshotOrder()
+    {
+        return SNAPSHOT_ORDER;
+    }
+
     public ClientDebtInfo getClientDebtInfo(Client client, List<DocumentTransferSnapshot> snapshots)
     {
         if (snapshots == null || snapshots.isEmpty())
@@ -117,22 +95,17 @@ public class DynamicsService
                 .toList();
 
         DocumentTransferSnapshot latest = sorted.get(sorted.size() - 1);
-        DynamicsCategory category = classifySnapshot(sorted, client != null ? client.getCreatedAt() : null);
+        DynamicsCategory category = classifySnapshot(latest, sorted, client != null ? client.getCreatedAt() : null);
 
-        Integer previousNotTransferred = null;
-        if (sorted.size() > 1)
-        {
-            previousNotTransferred = sorted.get(sorted.size() - 2).getNotTransferredDocuments();
-        }
-
-        Double percentNotTransferred = calculatePercent(latest.getTotalDocuments(), latest.getNotTransferredDocuments());
+        Double percentNotTransferred = calculatePercent(
+                latest.getTotalDocuments(), latest.getNotTransferredDocuments());
 
         return ClientDebtInfo.builder()
                 .totalDocuments(latest.getTotalDocuments())
                 .notTransferredDocuments(latest.getNotTransferredDocuments())
                 .percentNotTransferred(percentNotTransferred)
                 .dynamicsCategory(category)
-                .previousNotTransferred(previousNotTransferred)
+                .previousNotTransferred(previousNotTransferred(latest, sorted))
                 .reportingPeriod(latest.getReportingPeriod())
                 .snapshotDate(latest.getSnapshotDate())
                 .build();
@@ -156,7 +129,7 @@ public class DynamicsService
             return false;
         }
         LocalDate createdDate = clientCreatedAt.atZone(ZoneOffset.UTC).toLocalDate();
-        return monthsBetween(createdDate, snapshotDate) < NEWCOMER_MONTHS;
+        return !snapshotDate.isBefore(createdDate) && monthsBetween(createdDate, snapshotDate) < NEWCOMER_MONTHS;
     }
 
     public static int monthsBetween(LocalDate start, LocalDate end)
@@ -166,6 +139,87 @@ public class DynamicsService
         {
             months--;
         }
-        return Math.max(0, months);
+        return months;
+    }
+
+    private DocumentTransferSnapshot samePeriodPrevious(DocumentTransferSnapshot current,
+                                                        List<DocumentTransferSnapshot> history)
+    {
+        DocumentTransferSnapshot previous = null;
+        if (history == null)
+        {
+            return null;
+        }
+        for (DocumentTransferSnapshot snapshot : history)
+        {
+            if (isSamePeriod(snapshot, current) && ordersBefore(snapshot, current)
+                    && (previous == null || ordersBefore(previous, snapshot)))
+            {
+                previous = snapshot;
+            }
+        }
+        return previous;
+    }
+
+    private boolean isSamePeriod(DocumentTransferSnapshot first, DocumentTransferSnapshot second)
+    {
+        return first.getReportingPeriod() != null
+                && first.getReportingPeriod().equalsIgnoreCase(second.getReportingPeriod());
+    }
+
+    private boolean ordersBefore(DocumentTransferSnapshot first, DocumentTransferSnapshot second)
+    {
+        return SNAPSHOT_ORDER.compare(first, second) < 0;
+    }
+
+    private int debtOf(DocumentTransferSnapshot snapshot)
+    {
+        return snapshot.getNotTransferredDocuments() != null ? snapshot.getNotTransferredDocuments() : 0;
+    }
+
+    private boolean hasCarriedDebt(DocumentTransferSnapshot current, List<DocumentTransferSnapshot> history)
+    {
+        Map<String, DocumentTransferSnapshot> finalStates = new HashMap<>();
+        for (DocumentTransferSnapshot snapshot : history)
+        {
+            if (snapshot == current || isSamePeriod(snapshot, current) || ordersAfter(snapshot, current))
+            {
+                continue;
+            }
+            finalStates.merge(periodKey(snapshot), snapshot,
+                    (kept, candidate) -> ordersBefore(kept, candidate) ? candidate : kept);
+        }
+        for (DocumentTransferSnapshot finalState : finalStates.values())
+        {
+            if (debtOf(finalState) > 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasEarlierDebt(DocumentTransferSnapshot current, List<DocumentTransferSnapshot> history)
+    {
+        for (DocumentTransferSnapshot snapshot : history)
+        {
+            if (snapshot != current && ordersBefore(snapshot, current) && debtOf(snapshot) > 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean ordersAfter(DocumentTransferSnapshot first, DocumentTransferSnapshot second)
+    {
+        return SNAPSHOT_ORDER.compare(first, second) > 0;
+    }
+
+    private String periodKey(DocumentTransferSnapshot snapshot)
+    {
+        return snapshot.getReportingPeriod() == null
+                ? ""
+                : snapshot.getReportingPeriod().toLowerCase(Locale.ROOT);
     }
 }
