@@ -8,3 +8,4 @@ export { default as SegmentBar } from './SegmentBar';
 export { default as SearchField } from './SearchField';
 export { default as FiltersToggle } from './FiltersToggle';
 export { default as SelectField } from './SelectField';
+export { default as Modal } from './Modal';

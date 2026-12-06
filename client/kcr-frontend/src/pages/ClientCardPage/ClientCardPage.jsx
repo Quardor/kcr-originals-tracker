@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fetchUsers } from '../../api/claims';
 import { fetchClient, fetchClientSnapshots, takeClient, updateAssignment, updateStage } from '../../api/clients';
+import { fetchClientEmailDrafts } from '../../api/emails';
 import { errorMessage } from '../../api/errors';
 import { useAuth } from '../../auth/AuthContext';
 import BriefSection from '../../components/BriefSection/BriefSection';
@@ -9,9 +10,12 @@ import ClaimsSection from '../../components/ClaimsSection/ClaimsSection';
 import EventForm from '../../components/EventForm/EventForm';
 import HistoryFeed from '../../components/HistoryFeed/HistoryFeed';
 import { ErrorBox, PageHeader, Spinner, Tabs } from '../../components/ui';
+import { formatDateTime } from '../../labels';
 import ContactCard from './ContactCard';
 import DetailsTab from './DetailsTab';
+import EmailComposeModal from './EmailComposeModal';
 import KpiStrip from './KpiStrip';
+import LetterDraftBlock from './LetterDraftBlock';
 import NextActionCard from './NextActionCard';
 import SnapshotsTab from './SnapshotsTab';
 import WorkPanel from './WorkPanel';
@@ -39,8 +43,16 @@ export default function ClientCardPage() {
   const [users, setUsers] = useState(null);
   const [tab, setTab] = useState('history');
   const [composing, setComposing] = useState(false);
+  const [drafts, setDrafts] = useState(null);
+  const [draftsVersion, setDraftsVersion] = useState(0);
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeInitial, setComposeInitial] = useState(null);
+  const [sentDraft, setSentDraft] = useState(null);
+  // payload последнего составления: для «Перегенерировать» extras в черновике не хранятся
+  const [lastComposePayload, setLastComposePayload] = useState(null);
 
   const ownClient = client != null && client.assigneeId != null && client.assigneeId === user?.id;
+  const canCompose = isAdmin || ownClient;
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +60,10 @@ export default function ClientCardPage() {
     setError(null);
     setTab('history');
     setComposing(false);
+    setDrafts(null);
+    setSentDraft(null);
+    setComposeInitial(null);
+    setLastComposePayload(null);
     Promise.all([fetchClient(id), fetchClientSnapshots(id)])
       .then(([clientData, snapshotsData]) => {
         if (cancelled) return;
@@ -79,6 +95,23 @@ export default function ClientCardPage() {
       cancelled = true;
     };
   }, [isAdmin, users]);
+
+  // Черновики писем нужны только тем, кто может их составлять (админ или ответственный).
+  useEffect(() => {
+    if (!canCompose) return undefined;
+    let cancelled = false;
+    fetchClientEmailDrafts(id)
+      .then((list) => {
+        if (!cancelled) setDrafts(list);
+      })
+      .catch(() => {
+        // список не критичен: без него просто не показывается блок ревью
+        if (!cancelled) setDrafts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, canCompose, draftsVersion]);
 
   // Текущий id в ref: ответ медленного запроса не должен перезаписать карточку другого
   // клиента, если за это время ушли по другой ссылке.
@@ -118,9 +151,44 @@ export default function ClientCardPage() {
     setComposing(true);
   };
 
+  const openCompose = () => {
+    setComposeInitial(null);
+    setComposeOpen(true);
+  };
+
+  /** «Перегенерировать»: та же тема, получатель и extras, что у черновика (если известны). */
+  const regenerateDraft = (draft) => {
+    const previous =
+      lastComposePayload != null && lastComposePayload.templateCode === draft.templateCode
+        ? lastComposePayload
+        : null;
+    setComposeInitial({
+      templateCode: draft.templateCode,
+      recipientEmail: draft.recipientEmail,
+      extras: previous?.extras ?? {},
+    });
+    setComposeOpen(true);
+  };
+
+  const onDraftCreated = (payload) => {
+    setComposeOpen(false);
+    setComposeInitial(null);
+    setSentDraft(null);
+    setLastComposePayload(payload);
+    setDraftsVersion((v) => v + 1);
+  };
+
+  const onDraftSent = (sent) => {
+    setSentDraft(sent);
+    setDraftsVersion((v) => v + 1);
+  };
+
   if (loading) return <Spinner />;
   if (error && !client) return <ErrorBox message={error} />;
   if (!client) return null;
+
+  // Самый свежий PENDING-черновик (список приходит «новые раньше»).
+  const pendingDraft = drafts?.find((draft) => draft.status === 'PENDING') ?? null;
 
   const meta = [client.kcrCode, client.inn && `ИНН ${client.inn}`, client.kpp && `КПП ${client.kpp}`]
     .filter(Boolean)
@@ -139,6 +207,11 @@ export default function ClientCardPage() {
                 Изменить данные
               </Link>
             )}
+            {canCompose && (
+              <button type="button" className="btn" onClick={openCompose}>
+                Составить письмо
+              </button>
+            )}
             <button type="button" className="btn btn-primary" onClick={startComposing}>
               Записать контакт
             </button>
@@ -149,6 +222,18 @@ export default function ClientCardPage() {
       <ErrorBox message={error} />
 
       <KpiStrip client={client} snapshots={snapshots} />
+
+      {sentDraft ? (
+        <div className="letter-sent-note">Письмо отправлено {formatDateTime(sentDraft.sentAt)}</div>
+      ) : (
+        pendingDraft && (
+          <LetterDraftBlock
+            draft={pendingDraft}
+            onSent={onDraftSent}
+            onRegenerate={() => regenerateDraft(pendingDraft)}
+          />
+        )
+      )}
 
       <Tabs items={TABS} active={tab} onChange={setTab} label="Разделы карточки клиента" />
 
@@ -212,6 +297,15 @@ export default function ClientCardPage() {
           <BriefSection clientId={client.id} />
         </aside>
       </div>
+
+      {composeOpen && (
+        <EmailComposeModal
+          client={client}
+          initial={composeInitial}
+          onClose={() => setComposeOpen(false)}
+          onCreated={onDraftCreated}
+        />
+      )}
     </>
   );
 }
