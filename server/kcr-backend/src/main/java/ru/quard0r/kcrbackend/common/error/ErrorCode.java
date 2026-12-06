@@ -41,6 +41,15 @@ public enum ErrorCode {
     CLAIM_NOT_FOUND(HttpStatus.NOT_FOUND, "Claim not found"),
     SANCTION_NOT_FOUND(HttpStatus.NOT_FOUND, "Sanction not found"),
 
+    EMAIL_ACCESS_FORBIDDEN(HttpStatus.FORBIDDEN, "Email letters are not allowed for this operator"),
+    EMAIL_TEMPLATE_NOT_FOUND(HttpStatus.NOT_FOUND, "Email template not found"),
+    EMAIL_RECIPIENT_INVALID(HttpStatus.BAD_REQUEST, "Recipient email is invalid"),
+    EMAIL_EXTRA_REQUIRED(HttpStatus.BAD_REQUEST, "Required email extra is missing"),
+    EMAIL_DRAFT_NOT_FOUND(HttpStatus.NOT_FOUND, "Email draft not found"),
+    EMAIL_DRAFT_ALREADY_SENT(HttpStatus.CONFLICT, "Email draft is already sent"),
+    MAIL_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "SMTP is not configured"),
+    LETTER_FILL_INVALID(HttpStatus.BAD_GATEWAY, "AI filled letter does not match the template"),
+
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Validation failed"),
     MALFORMED_REQUEST_BODY(HttpStatus.BAD_REQUEST, "Malformed request body"),
     INVALID_REQUEST_PARAMETER(HttpStatus.BAD_REQUEST, "Invalid request parameter"),

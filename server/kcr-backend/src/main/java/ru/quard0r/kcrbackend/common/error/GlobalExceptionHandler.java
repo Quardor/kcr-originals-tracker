@@ -42,7 +42,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler
     ResponseEntity<ErrorResponse> exceptionHandler(DomainException e) {
         ErrorCode errorCode = e.getErrorCode();
-        return respond(errorCode, new ErrorResponse(errorCode));
+        return respond(errorCode, new ErrorResponse(errorCode, e.getMessage()));
     }
 
     @ExceptionHandler
