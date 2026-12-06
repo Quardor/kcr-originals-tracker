@@ -193,8 +193,8 @@ export default function AiAnalyticsPage() {
               </thead>
               <tbody>
                 {data.operators.operators.map((operator) => (
-                  <tr key={operator.username}>
-                    <td>{operator.username}</td>
+                  <tr key={operator.operatorId ?? operator.displayName ?? 'unassigned'}>
+                    <td>{operator.displayName}</td>
                     <td>{operator.inWork}</td>
                     <td>{operator.dueToday}</td>
                   </tr>

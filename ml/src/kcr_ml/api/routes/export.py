@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, Response
 from kcr_ml.api.deps import (
     get_data_source,
     get_exporter,
-    get_settings,
     get_today,
     require_admin,
     require_internal_token,
@@ -18,7 +17,6 @@ from kcr_ml.api.deps import (
 from kcr_ml.api.schemas.rest import ExportRequest, TablePayload
 from kcr_ml.application.export_service import build_tables, render
 from kcr_ml.application.ports import DataSourcePort, ExcelExporterPort
-from kcr_ml.config import Settings
 from kcr_ml.domain.model import Column, Principal, TabularData
 from kcr_ml.exceptions import ValidationFailedError
 
@@ -45,7 +43,6 @@ async def export_xlsx(
     request: ExportRequest,
     source: Annotated[DataSourcePort, Depends(get_data_source)],
     exporter: Annotated[ExcelExporterPort, Depends(get_exporter)],
-    settings: Annotated[Settings, Depends(get_settings)],
     today: Annotated[date, Depends(get_today)],
     _admin: Annotated[Principal, Depends(require_admin)],
 ) -> Response:
@@ -57,7 +54,6 @@ async def export_xlsx(
         source,
         table=table,
         today=today,
-        max_clients=settings.ai_max_scan_clients,
     )
     content = render(exporter, tables)
     stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")

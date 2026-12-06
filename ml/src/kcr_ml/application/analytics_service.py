@@ -1,10 +1,12 @@
 """UC-4: dashboard aggregates — series, distributions and tops (ARCHITECTURE.md §2, §7).
 
 Aggregation happens here, on top of the read-only API of kcr-backend; the LLM is
-not involved at all. Numbers come exclusively from the data source. Snapshots
-are loaded in bulk (item 41) and every response reports how many clients were
-actually scanned and whether the scan cap truncated the directory. Dynamics
-categories come from the snapshot payload saved by kcr-backend (item 42c).
+not involved at all. Numbers come exclusively from the data source. Clients and
+snapshot histories come from the overview call — the whole directory, no cap
+(2026-12-06: the AI_MAX_SCAN_CLIENTS limit is gone). Responses keep reporting
+``scanned`` (total clients) and ``truncated`` (always False) so the wire format
+is unchanged. Dynamics categories come from the snapshot payload saved by
+kcr-backend (item 42c).
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from kcr_ml.application.ports import DataSourcePort, scan_clients
+from kcr_ml.application.ports import DataSourcePort
 from kcr_ml.domain import dynamics
 from kcr_ml.domain.model import ClientView, DynamicsCategory, SnapshotView, WorkStage
 
@@ -30,40 +32,39 @@ class ClientWithSnapshots:
 
 @dataclass(frozen=True, slots=True)
 class ClientsScan:
-    """A bounded scan: clients with snapshot histories plus honest scan counters."""
+    """Clients with snapshot histories plus the scan counters kept for the wire format.
+
+    The directory is loaded whole, so ``truncated`` is always False; ``scanned``
+    is the total number of clients.
+    """
 
     entries: list[ClientWithSnapshots]
     scanned: int
     truncated: bool
 
 
-async def load_clients_with_snapshots(
-    source: DataSourcePort,
-    max_clients: int,
-) -> ClientsScan:
-    """Load the client directory plus snapshot histories in bulk (bounded by ``max_clients``).
+async def load_clients_with_snapshots(source: DataSourcePort) -> ClientsScan:
+    """Load the whole client directory plus snapshot histories via the overview call.
 
-    One bulk request per ~200 clients (bounded concurrency in the adapter)
-    instead of one request per client (item 41). ``scanned`` is the number of
-    clients actually processed; ``truncated`` is true when the cap cut the
-    directory.
+    One request per page load per user (shared through the adapter cache)
+    instead of one request per client (item 41). ``scanned`` is the total
+    number of clients; ``truncated`` stays in the shape, always False.
     """
-    scan = await scan_clients(source, max_clients=max_clients)
-    snapshots_by_client = await source.list_snapshots_bulk([client.id for client in scan.clients])
+    overview = await source.load_clients_overview()
     entries = [
-        ClientWithSnapshots(client=client, snapshots=list(snapshots_by_client.get(client.id, ())))
-        for client in scan.clients
+        ClientWithSnapshots(client=client, snapshots=list(overview.snapshots_by_client.get(client.id, ())))
+        for client in overview.clients
     ]
-    return ClientsScan(entries=entries, scanned=len(entries), truncated=scan.truncated)
+    return ClientsScan(entries=entries, scanned=len(entries), truncated=False)
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def summary(source: DataSourcePort, max_clients: int) -> dict[str, object]:
+async def summary(source: DataSourcePort) -> dict[str, object]:
     """Counters: dynamics categories, work stages, debt totals."""
-    scan = await load_clients_with_snapshots(source, max_clients)
+    scan = await load_clients_with_snapshots(source)
     by_category = {c.value: 0 for c in DynamicsCategory}
     by_stage = {s.value: 0 for s in WorkStage}
     with_debt = 0
@@ -91,12 +92,12 @@ async def summary(source: DataSourcePort, max_clients: int) -> dict[str, object]
     }
 
 
-async def dynamics_series(source: DataSourcePort, max_clients: int) -> dict[str, object]:
+async def dynamics_series(source: DataSourcePort) -> dict[str, object]:
     """Per-reporting-period counts of each dynamics category (chart-ready).
 
     The category of a period is the saved category of its last snapshot.
     """
-    scan = await load_clients_with_snapshots(source, max_clients)
+    scan = await load_clients_with_snapshots(source)
     counts: dict[str, dict[str, int]] = {}
     period_last_date: dict[str, date] = {}
     for entry in scan.entries:
@@ -117,10 +118,9 @@ async def dynamics_series(source: DataSourcePort, max_clients: int) -> dict[str,
 async def top_debt(
     source: DataSourcePort,
     limit: int,
-    max_clients: int,
 ) -> dict[str, object]:
     """Clients with the highest untransferred share (latest snapshot)."""
-    scan = await load_clients_with_snapshots(source, max_clients)
+    scan = await load_clients_with_snapshots(source)
     rows: list[tuple[float, int, ClientView, SnapshotView]] = []
     for entry in scan.entries:
         latest = dynamics.latest_snapshot(entry.snapshots)
@@ -137,7 +137,7 @@ async def top_debt(
         {
             "kcr_code": client.kcr_code,
             "organization_name": client.organization_name,
-            "assignee_username": client.assignee_username,
+            "assignee_display_name": client.assignee_display_name,
             "reporting_period": latest.reporting_period,
             "snapshot_date": latest.snapshot_date.isoformat(),
             "not_transferred_documents": latest.not_transferred_documents,
@@ -149,11 +149,13 @@ async def top_debt(
     return {"items": items, "generated_at": _now(), "scanned": scan.scanned, "truncated": scan.truncated}
 
 
-async def operators(source: DataSourcePort, today: date, max_clients: int) -> dict[str, object]:
+async def operators(source: DataSourcePort, today: date) -> dict[str, object]:
     """Operator load: clients in work and due for contact today, plus the unassigned pool."""
-    scan = await scan_clients(source, max_clients=max_clients)
-    clients = scan.clients
-    per_operator: dict[str, dict[str, int]] = {}
+    overview = await source.load_clients_overview()
+    clients = overview.clients
+    # operator id → (display name, in work, due today); id is the grouping key,
+    # the display name is the label (usernames no longer exist in the backend)
+    per_operator: dict[int, tuple[str | None, int, int]] = {}
     unassigned_in_pool = 0
     unassigned_due_today = 0
     due_today_total = 0
@@ -161,29 +163,27 @@ async def operators(source: DataSourcePort, today: date, max_clients: int) -> di
         due = client.next_contact_at is not None and client.next_contact_at <= today
         if due:
             due_today_total += 1
-        if client.assignee_username is None:
+        if client.assignee_id is None:
             if client.stage == WorkStage.IN_POOL:
                 unassigned_in_pool += 1
             if due:
                 unassigned_due_today += 1
             continue
-        bucket = per_operator.setdefault(client.assignee_username, {"in_work": 0, "due_today": 0})
-        bucket["in_work"] += 1
-        if due:
-            bucket["due_today"] += 1
+        name, in_work, due_today = per_operator.get(client.assignee_id, (client.assignee_display_name, 0, 0))
+        per_operator[client.assignee_id] = (name, in_work + 1, due_today + (1 if due else 0))
     operators_list = [
-        {"username": username, "in_work": bucket["in_work"], "due_today": bucket["due_today"]}
-        for username, bucket in sorted(per_operator.items())
+        {"display_name": name, "in_work": in_work, "due_today": due_today}
+        for _operator_id, (name, in_work, due_today) in sorted(per_operator.items())
     ]
     return {
         "operators": operators_list,
         "totals": {
-            "assigned": sum(b["in_work"] for b in per_operator.values()),
+            "assigned": sum(in_work for _name, in_work, _due_today in per_operator.values()),
             "unassigned_in_pool": unassigned_in_pool,
             "due_today": due_today_total,
             "due_today_unassigned": unassigned_due_today,
         },
         "generated_at": _now(),
         "scanned": len(clients),
-        "truncated": scan.truncated,
+        "truncated": False,
     }

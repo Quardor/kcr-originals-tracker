@@ -90,7 +90,7 @@ def _top_debt_table(data: dict[str, object]) -> list[TabularData]:
         (
             item["kcr_code"],
             item["organization_name"],
-            item["assignee_username"],
+            item["assignee_display_name"],  # null stays null
             item["reporting_period"],
             item["not_transferred_documents"],
             item["total_documents"],
@@ -103,12 +103,12 @@ def _top_debt_table(data: dict[str, object]) -> list[TabularData]:
 
 def _operators_table(data: dict[str, object]) -> list[TabularData]:
     columns = (
-        Column("username", "Оператор"),
+        Column("display_name", "Оператор"),
         Column("in_work", "В работе"),
         Column("due_today", "Сегодня к контакту"),
     )
     rows = tuple(
-        (item["username"], item["in_work"], item["due_today"])
+        (item["display_name"], item["in_work"], item["due_today"])
         for item in data["operators"]  # type: ignore[union-attr]
     )
     totals = data["totals"]  # type: ignore[assignment]
@@ -123,20 +123,19 @@ async def build_tables(
     table: TabularData | None = None,
     today: date,
     limit: int = 10,
-    max_clients: int = 500,
 ) -> list[TabularData]:
-    """Collect the tables of the requested export kind."""
+    """Collect the tables of the requested export kind (over the whole directory)."""
     if kind == ExportKind.TABLE:
         if table is None:
             raise ValueError("table payload is required for kind='table'")
         return [table]
     if kind == ExportKind.ANALYTICS_SUMMARY:
-        return _summary_tables(await analytics_service.summary(source, max_clients))
+        return _summary_tables(await analytics_service.summary(source))
     if kind == ExportKind.ANALYTICS_DYNAMICS:
-        return _dynamics_table(await analytics_service.dynamics_series(source, max_clients))
+        return _dynamics_table(await analytics_service.dynamics_series(source))
     if kind == ExportKind.ANALYTICS_TOP_DEBT:
-        return _top_debt_table(await analytics_service.top_debt(source, limit, max_clients))
-    return _operators_table(await analytics_service.operators(source, today, max_clients))
+        return _top_debt_table(await analytics_service.top_debt(source, limit))
+    return _operators_table(await analytics_service.operators(source, today))
 
 
 def render(exporter: ExcelExporterPort, tables: list[TabularData]) -> bytes:
