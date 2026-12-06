@@ -1,10 +1,14 @@
 package ru.quard0r.kcrbackend.clients.events;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.quard0r.kcrbackend.clients.events.ClaimStatus;
 import ru.quard0r.kcrbackend.clients.events.dto.ClaimCreateRequest;
+import ru.quard0r.kcrbackend.clients.events.dto.ClaimListItemResponse;
+import ru.quard0r.kcrbackend.clients.events.dto.ClaimListResponse;
 import ru.quard0r.kcrbackend.clients.events.dto.ClaimResponse;
 import ru.quard0r.kcrbackend.clients.events.dto.ClaimUpdateRequest;
 import ru.quard0r.kcrbackend.clients.events.dto.SanctionCreateRequest;
@@ -17,8 +21,11 @@ import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -29,6 +36,45 @@ public class ClaimService {
     private final SanctionRepository sanctionRepository;
     private final ClientRepository clientRepository;
     private final ClientEventService eventService;
+
+    @Transactional(readOnly = true)
+    public ClaimListResponse findClaims(String status, int limit) {
+        Collection<ClaimStatus> statuses = parseStatuses(status);
+        PageRequest pageRequest = PageRequest.of(0, limit,
+                Sort.by(Sort.Order.desc("claimDate"), Sort.Order.desc("id")));
+        Page<Claim> page = statuses.isEmpty()
+                ? claimRepository.findAll(pageRequest)
+                : claimRepository.findByStatusIn(statuses, pageRequest);
+        Map<Long, Client> clientsById = clientRepository
+                .findAllById(page.getContent().stream()
+                        .map(claim -> claim.getClient().getId())
+                        .distinct()
+                        .toList())
+                .stream()
+                .collect(Collectors.toMap(Client::getId, Function.identity()));
+        List<ClaimListItemResponse> items = page.getContent().stream()
+                .map(claim -> ClaimListItemResponse.from(claim, clientsById.get(claim.getClient().getId())))
+                .toList();
+        return ClaimListResponse.builder()
+                .total(page.getTotalElements())
+                .items(items)
+                .build();
+    }
+
+    private static Collection<ClaimStatus> parseStatuses(String status) {
+        if (status == null || status.isBlank()) {
+            return List.of();
+        }
+        try {
+            return Arrays.stream(status.split(","))
+                    .map(String::trim)
+                    .filter(part -> !part.isEmpty())
+                    .map(ClaimStatus::valueOf)
+                    .toList();
+        } catch (IllegalArgumentException e) {
+            throw new DomainException(ErrorCode.INVALID_REQUEST_PARAMETER);
+        }
+    }
 
     @Transactional(readOnly = true)
     public List<ClaimResponse> getByClient(Long clientId) {

@@ -8,6 +8,7 @@ No framework, HTTP, LLM SDK or pandas imports are allowed here.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -112,7 +113,7 @@ class ClientView:
     contact_email: str | None = None
     stage: WorkStage = WorkStage.NOT_IN_WORK
     assignee_id: int | None = None
-    assignee_username: str | None = None
+    assignee_display_name: str | None = None
     next_contact_at: date | None = None
     created_at: datetime | None = None
 
@@ -161,6 +162,20 @@ class SnapshotView:
 
 
 @dataclass(frozen=True, slots=True)
+class ClientsOverview:
+    """The whole client directory with snapshot histories (backend GET /api/v1/clients/overview).
+
+    ``clients`` is the full directory visible to the user (same visibility rules
+    as the paged listing); ``snapshots_by_client`` maps clientId → history
+    ordered by snapshot date, then id. Clients without snapshots are absent
+    from the mapping.
+    """
+
+    clients: tuple[ClientView, ...]
+    snapshots_by_client: Mapping[int, list[SnapshotView]]
+
+
+@dataclass(frozen=True, slots=True)
 class EventView:
     """One client history event (backend EventResponse)."""
 
@@ -203,6 +218,61 @@ class ClaimView:
     comment: str | None = None
     created_at: datetime | None = None
     sanctions: tuple[SanctionView, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimListItemView:
+    """One claim of the directory-wide listing (GET /api/v1/claims) — flat, without sanctions."""
+
+    claim_id: int
+    client_id: int
+    kcr_code: str
+    client_name: str
+    number: str
+    claim_date: date
+    incident_number: str | None = None
+    status: ClaimStatus = ClaimStatus.NEW
+    received_by_client_at: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TakenInWorkClientView:
+    """One item of the «taken in work» directory (GET /api/v1/clients/taken-in-work)."""
+
+    client_id: int
+    kcr_code: str
+    client_name: str
+    inn: str
+    taken_at: datetime
+    taken_by: str | None = None
+    stage: WorkStage | None = None
+    assignee_name: str | None = None
+    in_work: bool = False
+    current_untransferred_percent: float | None = None
+    open_claims_count: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class DebtFilterClientView:
+    """One client of the worklist preview (POST /api/v1/worklist/preview — read-only query)."""
+
+    client_id: int
+    kcr_code: str
+    organization_name: str
+    inn: str | None = None
+    stage: WorkStage | None = None
+    assignee_name: str | None = None
+    total_documents: int | None = None
+    not_transferred_documents: int = 0
+    percent_not_transferred: float | None = None
+
+
+@dataclass(frozen=True)
+class ItemsPage[T]:
+    """Non-paged directory listing of the backend contract ``{total, items}``."""
+
+    total: int
+    items: tuple[T, ...]
 
 
 @dataclass(frozen=True, slots=True)

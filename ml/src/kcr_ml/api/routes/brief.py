@@ -41,7 +41,7 @@ async def client_brief(
             inn=brief.client.inn,
             client_type=brief.client.client_type.value if brief.client.client_type else None,
             stage=brief.client.stage.value,
-            assignee_username=brief.client.assignee_username,
+            assignee_display_name=brief.client.assignee_display_name,
             next_contact_at=brief.client.next_contact_at,
             created_at=brief.client.created_at,
             contact_person=brief.client.contact_person,

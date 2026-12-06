@@ -226,6 +226,165 @@ class WorklistServiceTest
     }
 
     @Test
+    void previewCallList_dynamicsCategoriesIncludesClientWithMatchingCategory()
+    {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1));
+        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null,
+                null, null, List.of(DynamicsCategory.DECREASING, DynamicsCategory.UNCHANGED_OR_GROWING),
+                null, null, null, null
+        );
+
+        List<CallListClientResponse> preview = worklistService.previewCallList(request);
+
+        assertEquals(1, preview.size());
+        assertEquals(client1.getId(), preview.get(0).clientId());
+    }
+
+    @Test
+    void previewCallList_dynamicsCategoriesExcludesClientWithOtherCategory()
+    {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1));
+        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null,
+                null, null, List.of(DynamicsCategory.DECREASING), null, null, null, null
+        );
+
+        List<CallListClientResponse> preview = worklistService.previewCallList(request);
+
+        assertEquals(0, preview.size());
+    }
+
+    @Test
+    void previewCallList_dynamicsCategoriesExcludesClientWithoutCategory()
+    {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1));
+        ClientDebtInfo debtInfoWithoutCategory = ClientDebtInfo.builder()
+                .totalDocuments(20)
+                .notTransferredDocuments(10)
+                .percentNotTransferred(50.0)
+                .dynamicsCategory(null)
+                .build();
+        doReturn(debtInfoWithoutCategory).when(dynamicsService)
+                .getClientDebtInfo(eq(client1), ArgumentMatchers.anyList());
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null,
+                null, null, List.of(DynamicsCategory.UNCHANGED_OR_GROWING), null, null, null, null
+        );
+
+        List<CallListClientResponse> preview = worklistService.previewCallList(request);
+
+        assertEquals(0, preview.size());
+    }
+
+    @Test
+    void previewCallList_emptyDynamicsCategoriesAppliesNoCondition()
+    {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1));
+        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null,
+                null, null, List.of(), null, null, null, null
+        );
+
+        List<CallListClientResponse> preview = worklistService.previewCallList(request);
+
+        assertEquals(1, preview.size());
+        assertEquals(client1.getId(), preview.get(0).clientId());
+    }
+
+    @Test
+    void previewCallList_dynamicsCategoryAndCategoriesApplyTogether()
+    {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1));
+        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
+
+        WorklistFilterRequest matchingSingleOnly = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, DynamicsCategory.UNCHANGED_OR_GROWING, null,
+                null, null, List.of(DynamicsCategory.DECREASING), null, null, null, null
+        );
+        WorklistFilterRequest matchingListOnly = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, DynamicsCategory.DECREASING, null,
+                null, null, List.of(DynamicsCategory.UNCHANGED_OR_GROWING), null, null, null, null
+        );
+
+        assertEquals(0, worklistService.previewCallList(matchingSingleOnly).size());
+        assertEquals(0, worklistService.previewCallList(matchingListOnly).size());
+    }
+
+    @Test
+    void previewCallList_hadUntransferredDocumentsKeepsClientWithHistoricalDebtOnly()
+    {
+        DocumentTransferSnapshot historicalDebt = DocumentTransferSnapshot.builder()
+                .id(200L)
+                .client(client1)
+                .reportingPeriod("2026-Q1")
+                .snapshotDate(LocalDate.of(2026, 3, 15))
+                .totalDocuments(20)
+                .notTransferredDocuments(10)
+                .build();
+        DocumentTransferSnapshot latestWithoutDebt = DocumentTransferSnapshot.builder()
+                .id(201L)
+                .client(client1)
+                .reportingPeriod("2026-Q1")
+                .snapshotDate(LocalDate.of(2026, 4, 15))
+                .totalDocuments(20)
+                .notTransferredDocuments(0)
+                .build();
+        DocumentTransferSnapshot neverHadDebt = DocumentTransferSnapshot.builder()
+                .id(202L)
+                .client(client2)
+                .reportingPeriod("2026-Q1")
+                .snapshotDate(LocalDate.of(2026, 4, 15))
+                .totalDocuments(20)
+                .notTransferredDocuments(0)
+                .build();
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1, client2));
+        when(snapshotRepository.findByClientIdIn(anyCollection()))
+                .thenReturn(List.of(historicalDebt, latestWithoutDebt, neverHadDebt));
+
+        List<CallListClientResponse> keptWithFlag = worklistService.previewCallList(
+                new WorklistFilterRequest(null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, true));
+
+        assertEquals(List.of(client1.getId()),
+                keptWithFlag.stream().map(CallListClientResponse::clientId).toList());
+
+        List<CallListClientResponse> keptWithoutFlag = worklistService.previewCallList(
+                new WorklistFilterRequest(null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, false));
+
+        assertEquals(List.of(client2.getId()),
+                keptWithoutFlag.stream().map(CallListClientResponse::clientId).toList());
+    }
+
+    @Test
+    void previewCallList_hadUntransferredDocumentsAbsentAppliesNoCondition()
+    {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1, client2));
+        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1, snap2));
+
+        List<CallListClientResponse> preview = worklistService.previewCallList(
+                new WorklistFilterRequest(null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, null));
+
+        assertEquals(2, preview.size());
+    }
+
+    @Test
     void previewCallList_escapesLikeWildcardsInSearch()
     {
         when(clientRepository.findAll(specificationCaptor.capture())).thenReturn(List.of());

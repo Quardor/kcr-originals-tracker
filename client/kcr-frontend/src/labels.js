@@ -141,6 +141,10 @@ const AI_TOOL_LABELS = {
   get_client_events: 'история событий',
   get_client_claims: 'претензии',
   get_today_clients: 'список на сегодня',
+  build_client_brief: 'краткая история клиента',
+  find_taken_in_work: 'клиенты, взятые в работу',
+  find_open_claims: 'незакрытые претензии',
+  find_untransferred_documents: 'процент неотправленных документов',
 };
 
 export function aiToolLabel(tool) {

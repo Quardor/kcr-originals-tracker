@@ -16,6 +16,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -118,7 +120,7 @@ class ClaimApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(content().string(containsString("\"status\":\"PLANNED\"")))
                 .andReturn();
-        Long sanctionId = extractId(sanctionCreated.getResponse().getContentAsString());
+        Long sanctionId = extractSanctionId(sanctionCreated.getResponse().getContentAsString());
 
         mockMvc.perform(post("/api/v1/claims/999999999/sanctions")
                         .header("Authorization", "Bearer " + adminToken)
@@ -194,6 +196,62 @@ class ClaimApiIntegrationTest {
                         "Санкция «Уведомление о приостановке» по претензии №ПР-123: статус PLANNED → APPLIED")));
     }
 
+    @Test
+    void claimListFiltersByStatusAndValidatesParameters() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String kcrCode = clmCode(suffix);
+        Long clientId = insertClient(kcrCode);
+        String numberNew = "ПР-L-" + suffix + "-1";
+        String numberSent = "ПР-L-" + suffix + "-2";
+        String operatorToken = registerAndLogin("clm-lst-" + suffix, false);
+        jdbcTemplate.update("INSERT INTO claims (client_id, number, claim_date, status, created_at) "
+                + "VALUES (?, ?, '2030-01-15', 'NEW', now())", clientId, numberNew);
+        jdbcTemplate.update("INSERT INTO claims (client_id, number, claim_date, status, created_at) "
+                + "VALUES (?, ?, '2030-02-20', 'SENT', now())", clientId, numberSent);
+
+        String all = mockMvc.perform(get("/api/v1/claims")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertTrue(all.contains(numberNew));
+        assertTrue(all.contains(numberSent));
+        assertTrue(all.contains(kcrCode));
+        assertTrue(all.contains("\"claimId\":"));
+
+        String onlyNew = mockMvc.perform(get("/api/v1/claims")
+                        .param("status", "NEW")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertTrue(onlyNew.contains(numberNew));
+        assertFalse(onlyNew.contains(numberSent));
+
+        String newerFirst = mockMvc.perform(get("/api/v1/claims")
+                        .param("status", "SENT,NEW")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertTrue(newerFirst.indexOf(numberSent) < newerFirst.indexOf(numberNew));
+
+        mockMvc.perform(get("/api/v1/claims")
+                        .param("status", "WRONG")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("INVALID_REQUEST_PARAMETER")));
+
+        mockMvc.perform(get("/api/v1/claims")
+                        .param("limit", "501")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("VALIDATION_FAILED")));
+    }
+
     private String claimBody() {
         return "{\"number\":\"ПР-123\",\"claimDate\":\"2026-11-01\","
                 + "\"incidentNumber\":\"INC-77\",\"comment\":\"Долг за 3 квартал\"}";
@@ -205,6 +263,14 @@ class ClaimApiIntegrationTest {
             return Long.parseLong(matcher.group(1));
         }
         throw new IllegalStateException("no id in response: " + json);
+    }
+
+    private Long extractSanctionId(String json) {
+        Matcher matcher = Pattern.compile("\"sanctions\"\\s*:\\s*\\[\\s*\\{\"id\"\\s*:\\s*(\\d+)").matcher(json);
+        if (matcher.find()) {
+            return Long.parseLong(matcher.group(1));
+        }
+        throw new IllegalStateException("no sanction id in response: " + json);
     }
 
     private Long insertClient(String kcrCode) {

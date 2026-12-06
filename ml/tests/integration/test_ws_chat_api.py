@@ -130,3 +130,140 @@ def test_chat_real_wiring_refuses_foreign_callers(wired_client: TestClient) -> N
     ):
         pass
     assert exc_info.value.code == 4401
+
+
+# --------------------------------------------------------------------------------------
+# Flows for the tools added 2026-12-06 (one per operator question type)
+# --------------------------------------------------------------------------------------
+
+
+def test_chat_build_client_brief_flow(client: TestClient, llm_factory: Any, admin_headers: dict[str, str]) -> None:
+    llm = llm_factory(
+        ScriptedLlm(
+            [
+                [
+                    ToolCall(id="c1", name="build_client_brief", arguments={"client_id": 2}),
+                    StreamDone("tool_calls", None),
+                ],
+                text_script("Клиент на этапе «Первый звонок», есть незакрытая претензия.", tokens=15),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "Собери краткую историю по клиенту перед звонком"}))
+        frames = _receive_until(ws, "assistant_done")
+    assert [frame["type"] for frame in frames] == ["tool_status", "assistant_delta", "assistant_done"]
+    assert frames[0]["tool"] == "build_client_brief"
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert "Клиент: Бета-Групп" in payload["facts"]
+    assert "непередано 10 из 50 (20%)" in payload["facts"]  # numbers from the data source only
+
+
+def test_chat_find_taken_in_work_flow(
+    fake_source: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    llm = llm_factory(
+        ScriptedLlm(
+            [
+                [
+                    ToolCall(
+                        id="c1",
+                        name="find_taken_in_work",
+                        arguments={"from_date": "2026-07-25", "to_date": "2026-07-31"},
+                    ),
+                    StreamDone("tool_calls", None),
+                ],
+                text_script("В конце июля взяли двух клиентов.", tokens=8),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(
+            json.dumps(
+                {
+                    "type": "user_message",
+                    "content": "Дай статус по всем клиентам, которых взяли в работу в конце июля 2026 года",
+                }
+            )
+        )
+        frames = _receive_until(ws, "assistant_done")
+    assert frames[0]["tool"] == "find_taken_in_work"
+    data = frames[1]
+    assert data["title"].startswith("Клиенты, взятые в работу")
+    assert {row[0] for row in data["rows"]} == {"kcr_0002", "kcr_0008"}  # default fake universe: 28 and 31 July
+    assert any(row[5] in ("Первый звонок", "Второй звонок") for row in data["rows"])  # Russian stage labels
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert payload["total"] == 2
+
+
+def test_chat_find_open_claims_flow(
+    fake_source: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    from kcr_ml.domain.model import ClaimListItemView, ClaimStatus
+
+    fake_source.directory_claims = [
+        ClaimListItemView(
+            claim_id=1,
+            client_id=2,
+            kcr_code="kcr_0002",
+            client_name="Бета-Групп",
+            number="П-101",
+            claim_date=date(2026, 10, 1),
+            status=ClaimStatus.SENT,
+        ),
+        ClaimListItemView(
+            claim_id=2,
+            client_id=5,
+            kcr_code="kcr_0005",
+            client_name="Эпсилон",
+            number="П-102",
+            claim_date=date(2026, 10, 2),
+            status=ClaimStatus.SATISFIED,
+        ),
+    ]
+    llm_factory(
+        ScriptedLlm(
+            [
+                [ToolCall(id="c1", name="find_open_claims", arguments={}), StreamDone("tool_calls", None)],
+                text_script("Незакрытая претензия одна — у Бета-Групп.", tokens=11),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(
+            json.dumps({"type": "user_message", "content": "Выдай список клиентов, по которым претензии не закрыты"})
+        )
+        frames = _receive_until(ws, "assistant_done")
+    assert frames[0]["tool"] == "find_open_claims"
+    data = frames[1]
+    assert data["title"].startswith("Претензии")
+    assert {row[0] for row in data["rows"]} == {"kcr_0002"}  # SATISFIED is closed — filtered out
+    assert data["rows"][0][4] == "Направлена клиенту"
+
+
+DEBT_QUESTION = (
+    "Найди всех клиентов, у кого были не отправлены документы и сейчас процент не отправленных документов больше 10%"
+)
+
+
+def test_chat_find_untransferred_documents_flow(
+    fake_source: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    llm_factory(
+        ScriptedLlm(
+            [
+                [
+                    ToolCall(id="c1", name="find_untransferred_documents", arguments={"min_percent": 11}),
+                    StreamDone("tool_calls", None),
+                ],
+                text_script("Четыре клиента с долей непереданных выше 11%.", tokens=9),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": DEBT_QUESTION}))
+        frames = _receive_until(ws, "assistant_done")
+    assert frames[0]["tool"] == "find_untransferred_documents"
+    data = frames[1]
+    assert data["title"].startswith("Были неотправленные документы")
+    assert {row[0] for row in data["rows"]} == {"kcr_0001", "kcr_0002", "kcr_0006", "kcr_0010"}

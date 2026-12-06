@@ -3,24 +3,29 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from kcr_ml.application.ports import LlmEvent, LlmMessage, StreamDone, TextDelta, ToolSpec
 from kcr_ml.domain.model import (
     CallResult,
+    ClaimListItemView,
     ClaimStatus,
     ClaimView,
     ClientEventType,
     ClientQuery,
+    ClientsOverview,
     ClientType,
     ClientView,
+    DebtFilterClientView,
     DynamicsCategory,
     EventView,
+    ItemsPage,
     Page,
     SanctionStatus,
     SanctionView,
     SnapshotView,
+    TakenInWorkClientView,
     WorkStage,
 )
 
@@ -81,6 +86,64 @@ def text_script(text: str, *, finish: str = "stop", tokens: int = 7) -> list[Llm
 OP1_ID, OP1 = 11, "op.morozova"
 OP2_ID, OP2 = 12, "op.volkov"
 
+OPEN_CLAIM_STATUSES = (ClaimStatus.NEW, ClaimStatus.SENT, ClaimStatus.RECEIVED)
+
+# Deterministic «взяты в работу» moments of the seed universe: clients 2 and 8 — late July 2026.
+TAKEN_AT_OVERRIDES = {
+    2: datetime(2026, 7, 28, 10, 0, tzinfo=UTC),
+    8: datetime(2026, 7, 31, 12, 30, tzinfo=UTC),
+}
+
+
+def default_taken_in_work(
+    clients: list[ClientView], snapshots: list[SnapshotView], claims: list[ClaimView]
+) -> list[TakenInWorkClientView]:
+    """«Taken in work» rows for the seed universe, backend contract of GET /clients/taken-in-work."""
+    rows: list[TakenInWorkClientView] = []
+    for client in clients:
+        if not client.in_work:
+            continue
+        history = sorted((s for s in snapshots if s.client_id == client.id), key=lambda s: (s.snapshot_date, s.id))
+        latest = history[-1] if history else None
+        open_claims = sum(1 for claim in claims if claim.client_id == client.id and claim.status in OPEN_CLAIM_STATUSES)
+        rows.append(
+            TakenInWorkClientView(
+                client_id=client.id,
+                kcr_code=client.kcr_code,
+                client_name=client.organization_name,
+                inn=client.inn,
+                taken_at=TAKEN_AT_OVERRIDES.get(
+                    client.id, datetime.combine(TODAY - timedelta(days=2), time(9, 0), tzinfo=UTC)
+                ),
+                taken_by=client.assignee_display_name or "admin",
+                stage=client.stage,
+                assignee_name=client.assignee_display_name,
+                in_work=True,
+                current_untransferred_percent=latest.untransferred_percent if latest else None,
+                open_claims_count=open_claims,
+            )
+        )
+    return rows
+
+
+def default_directory_claims(clients: list[ClientView], claims: list[ClaimView]) -> list[ClaimListItemView]:
+    """Flat directory-wide claims for the seed universe (GET /api/v1/claims contract)."""
+    by_id = {client.id: client for client in clients}
+    return [
+        ClaimListItemView(
+            claim_id=claim.id,
+            client_id=claim.client_id,
+            kcr_code=by_id[claim.client_id].kcr_code,
+            client_name=by_id[claim.client_id].organization_name,
+            number=claim.number,
+            claim_date=claim.claim_date,
+            incident_number=claim.incident_number,
+            status=claim.status,
+            received_by_client_at=claim.received_by_client_at,
+        )
+        for claim in claims
+    ]
+
 
 def _client(n: int, kcr: str, name: str, client_type: ClientType | None = None, **kw: Any) -> ClientView:
     defaults: dict[str, Any] = {
@@ -98,7 +161,7 @@ Universe = tuple[list[ClientView], list[SnapshotView], list[EventView], list[Cla
 
 
 def synthetic_clients(count: int, *, id_start: int = 1) -> list[ClientView]:
-    """Plain clients without snapshots — for truncation and large-directory tests (item 41)."""
+    """Plain clients without snapshots — for large-directory tests (item 41)."""
     return [
         ClientView(
             id=id_start + index,
@@ -129,7 +192,7 @@ def build_universe(today: date = TODAY) -> Universe:
             ClientType.VIP,
             stage=WorkStage.FIRST_CALL,
             assignee_id=OP1_ID,
-            assignee_username=OP1,
+            assignee_display_name="Морозова А. В.",
             next_contact_at=today - timedelta(days=2),
         ),
         _client(
@@ -148,7 +211,7 @@ def build_universe(today: date = TODAY) -> Universe:
             None,
             stage=WorkStage.COMPLETED,
             assignee_id=OP2_ID,
-            assignee_username=OP2,
+            assignee_display_name="Волков Д. И.",
             next_contact_at=today + timedelta(days=10),
         ),
         _client(6, "kcr_0006", "Вектор", ClientType.WORKS_VIA_MP),
@@ -159,7 +222,7 @@ def build_universe(today: date = TODAY) -> Universe:
             ClientType.TECH_PARTNER,
             stage=WorkStage.WAITING_CLIENT_DEADLINE,
             assignee_id=OP2_ID,
-            assignee_username=OP2,
+            assignee_display_name="Волков Д. И.",
             next_contact_at=today + timedelta(days=3),
         ),
         _client(
@@ -169,7 +232,7 @@ def build_universe(today: date = TODAY) -> Universe:
             ClientType.VIP,
             stage=WorkStage.SECOND_CALL,
             assignee_id=OP1_ID,
-            assignee_username=OP1,
+            assignee_display_name="Морозова А. В.",
             next_contact_at=today,
         ),
         _client(9, "kcr_0009", "Кедр", None),
@@ -299,6 +362,8 @@ class FakeDataSource:
         claims: list[ClaimView] | None = None,
         *,
         today: date = TODAY,
+        taken_in_work: list[TakenInWorkClientView] | None = None,
+        directory_claims: list[ClaimListItemView] | None = None,
     ) -> None:
         if clients is None:
             clients, snapshots, events, claims = build_universe(today)
@@ -307,8 +372,19 @@ class FakeDataSource:
         self.events = list(events or [])
         self.claims = list(claims or [])
         self.today = today
+        self.taken_in_work = (
+            list(taken_in_work)
+            if taken_in_work is not None
+            else default_taken_in_work(self.clients, self.snapshots, self.claims)
+        )
+        self.directory_claims = (
+            list(directory_claims)
+            if directory_claims is not None
+            else default_directory_claims(self.clients, self.claims)
+        )
         self.calls: list[str] = []
         self.bulk_calls: list[list[int]] = []  # client id lists of the bulk snapshot requests
+        self.claims_status_calls: list[tuple[ClaimStatus, ...] | None] = []  # statuses of directory claims calls
 
     # -- helpers ---------------------------------------------------------------------
 
@@ -361,6 +437,14 @@ class FakeDataSource:
         if reporting_period is not None:
             rows = [s for s in rows if s.reporting_period == reporting_period]
         return rows
+
+    async def load_clients_overview(self) -> ClientsOverview:
+        """The whole directory plus snapshot histories — the analytics load-all path."""
+        self.calls.append("load_clients_overview")
+        snapshots_by_client: dict[int, list[SnapshotView]] = {}
+        for snapshot in sorted(self.snapshots, key=lambda s: (s.snapshot_date, s.id)):
+            snapshots_by_client.setdefault(snapshot.client_id, []).append(snapshot)
+        return ClientsOverview(clients=tuple(self.clients), snapshots_by_client=snapshots_by_client)
 
     async def list_snapshots_bulk(
         self,
@@ -415,3 +499,56 @@ class FakeDataSource:
             total_elements=total,
             total_pages=(total + size - 1) // size,
         )
+
+    async def list_taken_in_work(
+        self, date_from: date, date_to: date, limit: int = 200
+    ) -> ItemsPage[TakenInWorkClientView]:
+        self.calls.append("list_taken_in_work")
+        rows = sorted(
+            (t for t in self.taken_in_work if date_from <= t.taken_at.date() <= date_to),
+            key=lambda t: t.taken_at,
+            reverse=True,  # contract: takenAt desc
+        )
+        total = len(rows)
+        return ItemsPage(total=total, items=tuple(rows[:limit]))
+
+    async def list_claims_by_statuses(
+        self, statuses: Sequence[ClaimStatus] | None = None, limit: int = 200
+    ) -> ItemsPage[ClaimListItemView]:
+        self.calls.append("list_claims_by_statuses")
+        self.claims_status_calls.append(tuple(statuses) if statuses else None)
+        rows = list(self.directory_claims)
+        if statuses:
+            wanted = set(statuses)
+            rows = [c for c in rows if c.status in wanted]
+        rows.sort(key=lambda c: (c.claim_date, c.claim_id), reverse=True)
+        total = len(rows)
+        return ItemsPage(total=total, items=tuple(rows[:limit]))
+
+    async def search_clients_by_debt_filters(
+        self, min_untransferred_percent: float, had_untransferred_documents: bool = True
+    ) -> list[DebtFilterClientView]:
+        self.calls.append("search_clients_by_debt_filters")
+        result: list[DebtFilterClientView] = []
+        for client in sorted(self.clients, key=lambda c: c.id):
+            history = self.snapshots_of(client.id)
+            if had_untransferred_documents and not any(s.not_transferred_documents > 0 for s in history):
+                continue
+            latest = history[-1] if history else None
+            percent = latest.untransferred_percent if latest else None
+            if percent is None or percent < min_untransferred_percent:
+                continue
+            result.append(
+                DebtFilterClientView(
+                    client_id=client.id,
+                    kcr_code=client.kcr_code,
+                    organization_name=client.organization_name,
+                    inn=client.inn,
+                    stage=client.stage,
+                    assignee_name=client.assignee_display_name,
+                    total_documents=latest.total_documents if latest else None,
+                    not_transferred_documents=latest.not_transferred_documents if latest else 0,
+                    percent_not_transferred=percent,
+                )
+            )
+        return result

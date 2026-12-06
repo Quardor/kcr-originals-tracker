@@ -197,7 +197,7 @@ public class ClientService {
         }
         Client client = getExistingClient(clientId);
         eventService.record(client, operator, ClientEventType.ASSIGNEE_CHANGED,
-                "Взят в работу: %s".formatted(operator.getUsername()));
+                TAKE_COMMENT_PREFIX + operator.getDisplayName());
         eventService.record(client, operator, ClientEventType.STAGE_CHANGED,
                 "Этап: %s → %s".formatted(WorkStage.IN_POOL, WorkStage.FIRST_CALL));
         return ClientResponse.from(client);

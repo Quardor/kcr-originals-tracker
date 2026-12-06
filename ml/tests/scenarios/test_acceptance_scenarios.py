@@ -163,3 +163,147 @@ def test_scenario_7_refusals(client: TestClient, llm_factory: Any, admin_headers
         assert [frame["type"] for frame in frames] == ["assistant_delta", "assistant_done"]
         assert "не изменяю" in frames[0]["content"]
     # ни одного обращения к данным: read-only подтверждён протоколом, а не обещанием
+
+
+# --------------------------------------------------------------------------------------
+# Сценарии 8–11 (2026-12-06): типовые вопросы операторов по новым инструментам чата.
+# LLM — детерминированная заглушка: числа в ответах приходят только из инструментов.
+# --------------------------------------------------------------------------------------
+
+
+# Сценарий 8: «собери краткую историю по клиенту перед звонком» — факты собирает код
+# (build_client_brief), LLM только формулирует; вложенного вызова LLM внутри инструмента нет.
+def test_scenario_8_brief_before_call(client: TestClient, llm_factory: Any, admin_headers: dict[str, str]) -> None:
+    llm = llm_factory(
+        ScriptedLlm(
+            [
+                [
+                    ToolCall(id="c1", name="build_client_brief", arguments={"client_id": 2}),
+                    StreamDone("tool_calls", None),
+                ],
+                text_script(
+                    "Краткая история: долг 20%, клиент на этапе «Первый звонок», претензия направлена.", tokens=17
+                ),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "Собери краткую историю по клиенту перед звонком"}))
+        frames = _ws_receive_until(ws, "assistant_done")
+    assert [frame["type"] for frame in frames] == ["tool_status", "assistant_delta", "assistant_done"]
+    assert frames[0]["tool"] == "build_client_brief"
+    # в контекст модели попал детерминированный блок фактов (те же 4 чтения и build_facts, что у REST-сводки)
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert "Клиент: Бета-Групп" in payload["facts"]
+    assert "непередано 10 из 50 (20%)" in payload["facts"]
+    assert "статус Направлена клиенту" in payload["facts"]
+
+
+# Сценарий 9: «взяли в работу в конце июля 2026» — словесный период переведён в ISO from/to.
+def test_scenario_9_taken_in_work_in_late_july(
+    fake_source: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    llm_factory(
+        ScriptedLlm(
+            [
+                [
+                    ToolCall(
+                        id="c1",
+                        name="find_taken_in_work",
+                        arguments={"from_date": "2026-07-25", "to_date": "2026-07-31"},
+                    ),
+                    StreamDone("tool_calls", None),
+                ],
+                text_script("В конце июля 2026 взяли в работу два клиента.", tokens=10),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(
+            json.dumps(
+                {
+                    "type": "user_message",
+                    "content": "Дай статус по всем клиентам, которых взяли в работу в конце июля 2026 года",
+                }
+            )
+        )
+        frames = _ws_receive_until(ws, "assistant_done")
+    data = next(frame for frame in frames if frame["type"] == "data")
+    assert data["title"].startswith("Клиенты, взятые в работу")
+    assert {row[0] for row in data["rows"]} == {"kcr_0002", "kcr_0008"}
+    assert {row[3] for row in data["rows"]} == {"2026-07-28", "2026-07-31"}  # даты взятия из источника
+    assert any("Первый звонок" in row or "Второй звонок" in row for row in data["rows"])  # подписи этапов
+
+
+# Сценарий 10: «претензии не закрыты» — по умолчанию NEW/SENT/RECEIVED, закрытые отфильтрованы.
+def test_scenario_10_open_claims(
+    fake_source: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    from kcr_ml.domain.model import ClaimListItemView, ClaimStatus
+
+    fake_source.directory_claims = [
+        ClaimListItemView(
+            claim_id=1,
+            client_id=2,
+            kcr_code="kcr_0002",
+            client_name="Бета-Групп",
+            number="П-101",
+            claim_date=date(2026, 10, 1),
+            status=ClaimStatus.SENT,
+        ),
+        ClaimListItemView(
+            claim_id=2,
+            client_id=5,
+            kcr_code="kcr_0005",
+            client_name="Эпсилон",
+            number="П-102",
+            claim_date=date(2026, 10, 2),
+            status=ClaimStatus.CANCELLED,
+        ),
+    ]
+    llm_factory(
+        ScriptedLlm(
+            [
+                [ToolCall(id="c1", name="find_open_claims", arguments={}), StreamDone("tool_calls", None)],
+                text_script("Незакрытая претензия одна — П-101 у Бета-Групп.", tokens=12),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(
+            json.dumps({"type": "user_message", "content": "Выдай список клиентов, по которым претензии не закрыты"})
+        )
+        frames = _ws_receive_until(ws, "assistant_done")
+    data = next(frame for frame in frames if frame["type"] == "data")
+    assert {row[0] for row in data["rows"]} == {"kcr_0002"}
+    assert data["rows"][0][4] == "Направлена клиенту"
+
+
+DEBT_QUESTION = (
+    "Найди всех клиентов, у кого были не отправлены документы и сейчас процент не отправленных документов больше 10%"
+)
+
+
+# Сценарий 11: «были неотправленные документы и сейчас процент больше 10» —
+# POST /worklist/preview (hadUntransferredDocuments + minUntransferredPercent), проценты из источника.
+def test_scenario_11_untransferred_documents_over_ten_percent(
+    fake_source: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    llm_factory(
+        ScriptedLlm(
+            [
+                [
+                    ToolCall(id="c1", name="find_untransferred_documents", arguments={"min_percent": 10}),
+                    StreamDone("tool_calls", None),
+                ],
+                text_script("Шесть клиентов: были неотправленные документы, сейчас больше 10%.", tokens=14),
+            ]
+        )
+    )
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": DEBT_QUESTION}))
+        frames = _ws_receive_until(ws, "assistant_done")
+    data = next(frame for frame in frames if frame["type"] == "data")
+    assert data["title"].startswith("Были неотправленные документы")
+    # Эпсилон (всегда 0) и Кедр (нет срезов) не проходят; порог: 10% и выше остаются
+    assert {row[0] for row in data["rows"]} == {"kcr_0001", "kcr_0002", "kcr_0004", "kcr_0006", "kcr_0007", "kcr_0010"}
