@@ -124,8 +124,8 @@ class SummaryTotalsOut(ApiModel):
 
 
 # `scanned` + `truncated` (item 41) are flat fields on every analytics response
-# below and on PrioritizeOut: how many clients were actually processed and
-# whether AI_MAX_SCAN_CLIENTS cut the directory.
+# below: `scanned` is the total number of clients, `truncated` is always False —
+# the whole directory is loaded via GET /api/v1/clients/overview (2026-12-06).
 
 
 class AnalyticsSummaryOut(ApiModel):
@@ -148,7 +148,9 @@ class AnalyticsDynamicsOut(ApiModel):
 class TopDebtItemOut(ApiModel):
     kcr_code: str
     organization_name: str
-    assignee_username: str | None = None
+    # the human-readable name of the assignee (assigneeDisplayName of the
+    # client overview payload); null stays null, the frontend renders '—'
+    assignee_display_name: str | None = None
     reporting_period: str
     snapshot_date: date
     not_transferred_documents: int
@@ -164,7 +166,9 @@ class AnalyticsTopDebtOut(ApiModel):
 
 
 class OperatorLoadOut(ApiModel):
-    username: str
+    # the operator's human-readable name (display_name; usernames are gone
+    # since the admin feature renamed users to display names)
+    display_name: str | None = None
     in_work: int
     due_today: int
 

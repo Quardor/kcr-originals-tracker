@@ -37,14 +37,6 @@ class Settings(BaseSettings):
     ai_chat_history_limit: int = 20
     ai_max_tool_iterations: int = 5
     ai_max_table_rows: int = 50
-    ai_max_scan_clients: int = 500
-
-    # Deterministic prioritization scoring weights (UC-3)
-    ai_score_untransferred: float = 40
-    ai_score_dynamics: float = 25
-    ai_score_urgency: float = 20
-    ai_score_stage: float = 10
-    ai_score_vip: float = 5
 
     # Business "today" timezone (item 54): containers run in UTC, so every
     # "today" computation must be anchored to this zone (kcr-backend uses the same).
