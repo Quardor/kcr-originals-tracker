@@ -21,6 +21,13 @@ public record WorklistFilterRequest(
         Double maxUntransferredPercent,
         Boolean lowDynamics,
         DynamicsCategory dynamicsCategory,
-        List<Long> clientIds
+        List<Long> clientIds,
+        List<ClientType> clientTypes,
+        List<ClientType> excludeClientTypes,
+        List<DynamicsCategory> dynamicsCategories,
+        Boolean inWork,
+        Boolean assigned,
+        Boolean nextContactOverdue,
+        Boolean hadUntransferredDocuments
 ) {
 }

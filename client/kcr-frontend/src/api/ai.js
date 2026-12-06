@@ -12,7 +12,7 @@ export function fetchBrief(clientId) {
   return apiFetch(`${AI_PATH}/clients/${clientId}/brief`);
 }
 
-/** UC-3: приоритетная выборка (админ): {prompt, limit} → критерии + список с баллами. */
+/** UC-3: отбор по описанию (админ): {prompt} → {criteria} — условия фильтрации для worklist preview/generate. */
 export function prioritize(payload) {
   return apiFetch(`${AI_PATH}/prioritize`, { method: 'POST', body: payload });
 }

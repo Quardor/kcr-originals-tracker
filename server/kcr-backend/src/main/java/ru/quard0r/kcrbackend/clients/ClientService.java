@@ -1,6 +1,5 @@
 package ru.quard0r.kcrbackend.clients;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -29,9 +28,7 @@ import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
 
-import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -40,26 +37,25 @@ import java.util.Objects;
 @Service
 public class ClientService {
 
+    public static final String TAKE_COMMENT_PREFIX = "Взят в работу: ";
+
     private final ClientRepository clientRepository;
     private final DocumentTransferSnapshotRepository snapshotRepository;
     private final UserRepository userRepository;
     private final ClientEventService eventService;
-    private final Clock clock;
-    private final ZoneId businessZone;
+    private final BusinessDateService businessDateService;
 
     public ClientService(ClientRepository clientRepository,
                          DocumentTransferSnapshotRepository snapshotRepository,
                          UserRepository userRepository,
                          ClientEventService eventService,
-                         Clock clock,
-                         @Value("${app.business-zone:Europe/Moscow}") String businessZone)
+                         BusinessDateService businessDateService)
     {
         this.clientRepository = clientRepository;
         this.snapshotRepository = snapshotRepository;
         this.userRepository = userRepository;
         this.eventService = eventService;
-        this.clock = clock;
-        this.businessZone = ZoneId.of(businessZone);
+        this.businessDateService = businessDateService;
     }
 
     @Transactional(readOnly = true)
@@ -82,7 +78,7 @@ public class ClientService {
 
     @Transactional(readOnly = true)
     public PageResponse<ClientResponse> findDueToday(User actor, Pageable pageable) {
-        LocalDate businessToday = LocalDate.now(clock.withZone(businessZone));
+        LocalDate businessToday = businessDateService.today();
         List<Specification<Client>> specifications = new ArrayList<>();
         specifications.add((root, query, cb) ->
                 cb.lessThanOrEqualTo(root.get("nextContactAt"), businessToday));

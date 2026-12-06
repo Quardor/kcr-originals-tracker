@@ -27,6 +27,7 @@ import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.clients.repository.CallListItemRepository;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
+import ru.quard0r.kcrbackend.snapshots.dto.ClientDebtInfo;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
@@ -43,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -60,6 +62,9 @@ class WorklistServiceTest
 
     @Mock
     private ClientEventService eventService;
+
+    @Mock
+    private BusinessDateService businessDateService;
 
     @Spy
     private DynamicsService dynamicsService = new DynamicsService();
@@ -154,7 +159,8 @@ class WorklistServiceTest
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1, snap2));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, true, null, null
+                null, null, true, 1, 5.0, null, true, null, null,
+                null, null, null, null, null, null, null
         );
 
         List<CallListClientResponse> preview = worklistService.previewCallList(request);
@@ -173,7 +179,8 @@ class WorklistServiceTest
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, null, null, null
+                null, null, true, 1, 5.0, null, null, null, null,
+                null, null, null, null, null, null, null
         );
 
         CallListSummaryResponse response = worklistService.generateCallList(request, admin);
@@ -227,7 +234,8 @@ class WorklistServiceTest
                 ArgumentMatchers.eq('\\'))).thenReturn(predicate);
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                "a_50%", null, true, 1, 5.0, null, true, null, null
+                "a_50%", null, true, 1, 5.0, null, true, null, null,
+                null, null, null, null, null, null, null
         );
         worklistService.previewCallList(request);
 
@@ -245,7 +253,8 @@ class WorklistServiceTest
                 ArgumentMatchers.eq('\\'))).thenReturn(predicate);
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                "AAA11111", null, true, 1, 5.0, null, true, null, null
+                "AAA11111", null, true, 1, 5.0, null, true, null, null,
+                null, null, null, null, null, null, null
         );
         worklistService.previewCallList(request);
 

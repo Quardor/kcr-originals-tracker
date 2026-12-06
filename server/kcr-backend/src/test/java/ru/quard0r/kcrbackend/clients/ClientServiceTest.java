@@ -101,7 +101,8 @@ class ClientServiceTest {
     void createClientService()
     {
         clientService = new ClientService(clientRepository, snapshotRepository,
-                userRepository, eventService, Clock.fixed(Instant.EPOCH, ZoneId.of("UTC")), "Europe/Moscow");
+                userRepository, eventService,
+                new BusinessDateService(Clock.fixed(Instant.EPOCH, ZoneId.of("UTC")), "Europe/Moscow"));
     }
 
     private Client client() {
@@ -379,7 +380,7 @@ class ClientServiceTest {
     {
         Clock fixedClock = Clock.fixed(Instant.parse("2026-11-09T21:30:00Z"), ZoneId.of("UTC"));
         ClientService service = new ClientService(clientRepository, snapshotRepository,
-                userRepository, eventService, fixedClock, "Europe/Moscow");
+                userRepository, eventService, new BusinessDateService(fixedClock, "Europe/Moscow"));
         Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
         when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class))).thenReturn(clients);
         when(criteriaBuilder.lessThanOrEqualTo(ArgumentMatchers.<Expression<LocalDate>>any(),
@@ -396,7 +397,7 @@ class ClientServiceTest {
     {
         Clock fixedClock = Clock.fixed(Instant.parse("2026-11-09T20:30:00Z"), ZoneId.of("UTC"));
         ClientService service = new ClientService(clientRepository, snapshotRepository,
-                userRepository, eventService, fixedClock, "Europe/Moscow");
+                userRepository, eventService, new BusinessDateService(fixedClock, "Europe/Moscow"));
         Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
         when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class))).thenReturn(clients);
         when(criteriaBuilder.lessThanOrEqualTo(ArgumentMatchers.<Expression<LocalDate>>any(),

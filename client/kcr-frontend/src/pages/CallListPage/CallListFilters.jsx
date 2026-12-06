@@ -13,12 +13,17 @@ export const DEFAULT_FILTERS = {
   lowDynamics: true,
 };
 
+/** Русские подписи типов клиента; сырые енамы в пользовательском тексте не показываются. */
+export const CLIENT_TYPE_LABELS = {
+  VIP: 'VIP',
+  TECH_PARTNER: 'Техпартнёр',
+  WORKS_VIA_MP: 'Через МП',
+  NEWCOMER: 'Новичок',
+};
+
 const CLIENT_TYPES = [
   { value: '', label: 'Любой' },
-  { value: 'VIP', label: 'VIP' },
-  { value: 'TECH_PARTNER', label: 'Техпартнёр' },
-  { value: 'WORKS_VIA_MP', label: 'Через МП' },
-  { value: 'NEWCOMER', label: 'Новичок' },
+  ...Object.entries(CLIENT_TYPE_LABELS).map(([value, label]) => ({ value, label })),
 ];
 
 /** Запрос для предпросмотра/закрепления списка: пустые поля уходят в null (критерий выключен). */

@@ -1,5 +1,6 @@
 package ru.quard0r.kcrbackend.clients;
 
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotReposi
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -34,6 +36,7 @@ public class WorklistService
     private final CallListItemRepository callListItemRepository;
     private final DynamicsService dynamicsService;
     private final ClientEventService eventService;
+    private final BusinessDateService businessDateService;
 
     @Transactional(readOnly = true)
     public List<CallListClientResponse> previewCallList(WorklistFilterRequest request)
@@ -194,6 +197,46 @@ public class WorklistService
         {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("clientType"), request.clientType()));
         }
+        if (request.clientTypes() != null && !request.clientTypes().isEmpty())
+        {
+            spec = spec.and((root, query, cb) -> root.get("clientType").in(request.clientTypes()));
+        }
+        if (request.excludeClientTypes() != null && !request.excludeClientTypes().isEmpty())
+        {
+            spec = spec.and((root, query, cb) -> cb.or(
+                    cb.isNull(root.get("clientType")),
+                    cb.not(root.get("clientType").in(request.excludeClientTypes()))));
+        }
+        if (request.inWork() != null)
+        {
+            spec = spec.and((root, query, cb) ->
+            {
+                Predicate inWork = cb.or(
+                        cb.isNotNull(root.get("assignee")),
+                        cb.not(root.get("stage").in(WorkStage.NOT_IN_WORK, WorkStage.IN_POOL)));
+                return Boolean.TRUE.equals(request.inWork()) ? inWork : cb.not(inWork);
+            });
+        }
+        if (request.assigned() != null)
+        {
+            spec = spec.and((root, query, cb) -> Boolean.TRUE.equals(request.assigned())
+                    ? cb.isNotNull(root.get("assignee"))
+                    : cb.isNull(root.get("assignee")));
+        }
+        if (request.nextContactOverdue() != null)
+        {
+            LocalDate businessToday = businessDateService.today();
+            spec = spec.and((root, query, cb) ->
+            {
+                Predicate overdue = cb.and(
+                        cb.isNotNull(root.get("nextContactAt")),
+                        cb.lessThanOrEqualTo(root.get("nextContactAt"), businessToday));
+                return Boolean.TRUE.equals(request.nextContactOverdue())
+                        ? overdue
+                        : cb.or(cb.isNull(root.get("nextContactAt")),
+                                cb.greaterThan(root.get("nextContactAt"), businessToday));
+            });
+        }
         if (request.search() != null && !request.search().isBlank())
         {
             String pattern = likePattern(request.search());
@@ -265,6 +308,14 @@ public class WorklistService
         if (request.dynamicsCategory() != null && debtInfo.dynamicsCategory() != request.dynamicsCategory())
         {
             return false;
+        }
+        if (request.dynamicsCategories() != null && !request.dynamicsCategories().isEmpty())
+        {
+            DynamicsCategory category = debtInfo.dynamicsCategory();
+            if (category == null || !request.dynamicsCategories().contains(category))
+            {
+                return false;
+            }
         }
         return true;
     }
