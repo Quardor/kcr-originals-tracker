@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 
@@ -14,6 +15,7 @@ from kcr_ml.application.chat_service import (
     ToolStatusEvent,
 )
 from kcr_ml.application.ports import StreamDone, ToolCall
+from kcr_ml.domain.model import ClaimListItemView, ClaimStatus
 from kcr_ml.exceptions import ToolLoopLimitExceededError
 from tests.fakes import TODAY, FakeDataSource, ScriptedLlm, text_script
 
@@ -191,3 +193,188 @@ async def test_tool_result_carries_source_numbers() -> None:
     tool_message = llm.calls[1]["messages"][-1]
     payload = json.loads(tool_message["content"])
     assert payload[-1]["not_transferred_documents"] == 45  # type: ignore[index]
+
+
+# --------------------------------------------------------------------------------------
+# Tools added 2026-12-06: brief before the call, taken in work, open claims, untransferred documents
+# --------------------------------------------------------------------------------------
+
+
+async def test_build_client_brief_tool_returns_facts_without_nested_llm() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("build_client_brief", {"client_id": 2}), StreamDone("tool_calls", None)],
+            text_script("Краткая история готова.", tokens=13),
+        ]
+    )
+    events = await collect(make_session(source, llm), "Собери краткую историю по клиенту перед звонком")
+    assert isinstance(events[-1], DoneEvent)
+    assert all(not isinstance(event, DataEvent) for event in events)  # facts are plain text, no table
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert "Клиент: Бета-Групп" in payload["facts"]
+    assert "непередано 10 из 50 (20%)" in payload["facts"]  # numbers from the data source only
+    assert "статус Направлена клиенту" in payload["facts"]
+    # the same four reads and build_facts as the REST brief; the LLM runs only in the chat loop
+    for call in ("get_client", "list_snapshots", "list_events", "list_claims"):
+        assert call in source.calls
+    assert len(llm.calls) == 2
+
+
+async def test_build_client_brief_tool_unknown_client_is_recoverable() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("build_client_brief", {"client_id": 999}), StreamDone("tool_calls", None)],
+            text_script("Клиент не найден, уточните id."),
+        ]
+    )
+    events = await collect(make_session(source, llm), "история по клиенту 999")
+    assert isinstance(events[-1], DoneEvent)
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert "client 999 not found" in payload["error"]
+
+
+async def test_find_taken_in_work_streams_labeled_rows() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [
+                tool_call("find_taken_in_work", {"from_date": "2026-07-25", "to_date": "2026-07-31"}),
+                StreamDone("tool_calls", None),
+            ],
+            text_script("В конце июля взяли двух клиентов.", tokens=8),
+        ]
+    )
+    events = await collect(
+        make_session(source, llm), "Дай статус по всем клиентам, которых взяли в работу в конце июля 2026 года"
+    )
+    data = next(event for event in events if isinstance(event, DataEvent))
+    assert data.table.title.startswith("Клиенты, взятые в работу")
+    assert {row[0] for row in data.table.rows} == {"kcr_0002", "kcr_0008"}
+    assert data.table.columns[5].label == "Этап"
+    for row in data.table.rows:
+        assert row[5] in ("Первый звонок", "Второй звонок")  # Russian labels, no raw enum values
+    assert {row[3] for row in data.table.rows} == {"2026-07-28", "2026-07-31"}
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert payload["total"] == 2
+    assert "list_taken_in_work" in source.calls
+
+
+async def test_find_taken_in_work_rejects_non_iso_dates() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [
+                tool_call("find_taken_in_work", {"from_date": "конец июля 2026", "to_date": "2026-07-31"}),
+                StreamDone("tool_calls", None),
+            ],
+            text_script("Нужны точные даты в формате ISO."),
+        ]
+    )
+    events = await collect(make_session(source, llm), "кто взят в работу в конце июля")
+    assert isinstance(events[-1], DoneEvent)
+    assert "invalid arguments" in llm.calls[1]["messages"][-1]["content"]
+    assert "list_taken_in_work" not in source.calls
+
+
+async def test_find_taken_in_work_rejects_inverted_range() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [
+                tool_call("find_taken_in_work", {"from_date": "2026-08-01", "to_date": "2026-07-01"}),
+                StreamDone("tool_calls", None),
+            ],
+            text_script("Проверю порядок дат."),
+        ]
+    )
+    events = await collect(make_session(source, llm), "кто взят в работу")
+    assert isinstance(events[-1], DoneEvent)
+    assert "invalid arguments" in llm.calls[1]["messages"][-1]["content"]
+    assert "list_taken_in_work" not in source.calls
+
+
+def _claim_item(
+    claim_id: int, client_id: int, kcr: str, name: str, number: str, status: ClaimStatus
+) -> ClaimListItemView:
+    return ClaimListItemView(
+        claim_id=claim_id,
+        client_id=client_id,
+        kcr_code=kcr,
+        client_name=name,
+        number=number,
+        claim_date=date(2026, 10, claim_id),
+        status=status,
+    )
+
+
+async def test_find_open_claims_defaults_to_uncovered_statuses() -> None:
+    source = FakeDataSource(today=TODAY)
+    source.directory_claims = [
+        _claim_item(1, 2, "kcr_0002", "Бета-Групп", "П-101", ClaimStatus.SENT),
+        _claim_item(2, 5, "kcr_0005", "Эпсилон", "П-102", ClaimStatus.SATISFIED),
+    ]
+    llm = ScriptedLlm(
+        [
+            [tool_call("find_open_claims", {}), StreamDone("tool_calls", None)],
+            text_script("Незакрытая претензия одна.", tokens=6),
+        ]
+    )
+    events = await collect(make_session(source, llm), "Выдай список клиентов, по которым претензии не закрыты")
+    data = next(event for event in events if isinstance(event, DataEvent))
+    assert {row[0] for row in data.table.rows} == {"kcr_0002"}
+    assert data.table.rows[0][4] == "Направлена клиенту"
+    assert source.claims_status_calls[-1] == (ClaimStatus.NEW, ClaimStatus.SENT, ClaimStatus.RECEIVED)
+
+
+async def test_find_open_claims_rejects_unknown_status() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("find_open_claims", {"statuses": ["WRONG"]}), StreamDone("tool_calls", None)],
+            text_script("Такого статуса нет."),
+        ]
+    )
+    events = await collect(make_session(source, llm), "претензии")
+    assert isinstance(events[-1], DoneEvent)
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert "WRONG" in payload["error"]
+    assert "list_claims_by_statuses" not in source.calls
+
+
+DEBT_QUESTION = (
+    "Найди всех клиентов, у кого были не отправлены документы и сейчас процент не отправленных документов больше 10%"
+)
+
+
+async def test_find_untransferred_documents_uses_debt_filters() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("find_untransferred_documents", {"min_percent": 11}), StreamDone("tool_calls", None)],
+            text_script("Четыре клиента с долей выше 11%.", tokens=9),
+        ]
+    )
+    events = await collect(make_session(source, llm), DEBT_QUESTION)
+    data = next(event for event in events if isinstance(event, DataEvent))
+    assert data.table.title.startswith("Были неотправленные документы")
+    assert {row[0] for row in data.table.rows} == {"kcr_0001", "kcr_0002", "kcr_0006", "kcr_0010"}
+    assert data.table.columns[3].label == "% непередано"
+    assert "search_clients_by_debt_filters" in source.calls
+    payload = json.loads(llm.calls[1]["messages"][-1]["content"])
+    assert payload["total"] == 4
+
+
+async def test_find_untransferred_documents_rejects_out_of_range_percent() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("find_untransferred_documents", {"min_percent": 150}), StreamDone("tool_calls", None)],
+            text_script("Процент должен быть в диапазоне 0–100."),
+        ]
+    )
+    events = await collect(make_session(source, llm), "долг больше 150%")
+    assert isinstance(events[-1], DoneEvent)
+    assert "invalid arguments" in llm.calls[1]["messages"][-1]["content"]
+    assert "search_clients_by_debt_filters" not in source.calls

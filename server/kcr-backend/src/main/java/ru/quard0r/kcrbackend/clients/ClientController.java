@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.format.annotation.DateTimeFormat;
 import ru.quard0r.kcrbackend.clients.dto.AssignmentUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientCreateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientResponse;
@@ -25,6 +26,7 @@ import ru.quard0r.kcrbackend.clients.dto.ClientUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserRequest;
 import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserResponse;
 import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
+import ru.quard0r.kcrbackend.clients.dto.TakenInWorkResponse;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.common.PageLimits;
@@ -34,6 +36,7 @@ import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 
@@ -46,6 +49,7 @@ public class ClientController {
             List.of("id", "kcrCode", "inn", "organizationName", "stage", "nextContactAt");
 
     private final ClientService clientService;
+    private final TakenInWorkService takenInWorkService;
 
     @GetMapping
     public ResponseEntity<PageResponse<ClientResponse>> findClients(
@@ -72,6 +76,19 @@ public class ClientController {
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(direction, sortBy));
         return ResponseEntity.ok(clientService.findClients(search, clientType, kcrActive, kcrBlocked,
                 flag, stage, assigneeId, unassigned, pageRequest));
+    }
+
+    @GetMapping("/taken-in-work")
+    public ResponseEntity<TakenInWorkResponse> findTakenInWork(
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "200")
+            @Min(value = 1, message = "limit must be >= 1")
+            @Max(value = 500, message = "limit must be <= 500") int limit)
+    {
+        return ResponseEntity.ok(takenInWorkService.findTakenInWork(from, to, limit));
     }
 
     @GetMapping("/{id}")

@@ -57,7 +57,7 @@ public class WorklistService
                     snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList());
             ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
 
-            if (!matchesDebtFilters(request, debtInfo))
+            if (!matchesDebtFilters(request, debtInfo, snapshots))
             {
                 continue;
             }
@@ -92,7 +92,7 @@ public class WorklistService
                     snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList());
             ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
 
-            if (matchesDebtFilters(request, debtInfo))
+            if (matchesDebtFilters(request, debtInfo, snapshots))
             {
                 filtered.add(client);
                 debtInfoByClientId.put(client.getId(), debtInfo);
@@ -270,8 +270,19 @@ public class WorklistService
                 .collect(Collectors.groupingBy(s -> s.getClient().getId()));
     }
 
-    private boolean matchesDebtFilters(WorklistFilterRequest request, ClientDebtInfo debtInfo)
+    private boolean matchesDebtFilters(WorklistFilterRequest request, ClientDebtInfo debtInfo,
+                                       List<DocumentTransferSnapshot> snapshots)
     {
+        if (request.hadUntransferredDocuments() != null)
+        {
+            boolean hadUntransferred = snapshots.stream().anyMatch(snapshot ->
+                    snapshot.getNotTransferredDocuments() != null
+                            && snapshot.getNotTransferredDocuments() > 0);
+            if (hadUntransferred != request.hadUntransferredDocuments())
+            {
+                return false;
+            }
+        }
         if (Boolean.TRUE.equals(request.hasDebt()) && debtInfo.notTransferredDocuments() <= 0)
         {
             return false;

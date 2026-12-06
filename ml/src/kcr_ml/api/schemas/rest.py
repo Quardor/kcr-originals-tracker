@@ -21,7 +21,7 @@ class ClientCardOut(ApiModel):
     inn: str
     client_type: str | None = None
     stage: str
-    assignee_username: str | None = None
+    assignee_display_name: str | None = None
     next_contact_at: date | None = None
     created_at: datetime | None = None
     contact_person: str | None = None

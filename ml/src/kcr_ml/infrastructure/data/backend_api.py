@@ -1,11 +1,14 @@
 """Read-only httpx adapter over the kcr-backend REST API (DataSourcePort).
 
-The adapter performs GET requests only — the read-only invariant of ТЗ is
-enforced structurally: there is no method here that could mutate anything.
-Requests carry the user's access token verbatim, so kcr-backend applies its own
-permission rules (operator sees own, admin sees all). The transport is the one
-process-wide ``httpx.AsyncClient`` created in the application lifespan; the
-user's token is attached per request, so one client serves every caller.
+The read-only invariant of ТЗ is enforced structurally: there is no method here
+that could mutate anything. Every call is a GET; the single exception is the
+read-only query ``POST /api/v1/worklist/preview`` — a pure filter computation on
+the backend side (the same call the main UI makes for the list preview), it
+changes nothing. Requests carry the user's access token verbatim, so kcr-backend
+applies its own permission rules (operator sees own, admin sees all). The
+transport is the one process-wide ``httpx.AsyncClient`` created in the
+application lifespan; the user's token is attached per request, so one client
+serves every caller.
 """
 
 from __future__ import annotations
@@ -13,25 +16,32 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
+from time import monotonic
 from typing import Any
 
 import httpx
 
 from kcr_ml.domain.model import (
     CallResult,
+    ClaimListItemView,
     ClaimStatus,
     ClaimView,
     ClientEventType,
     ClientQuery,
+    ClientsOverview,
     ClientType,
     ClientView,
+    DebtFilterClientView,
     DynamicsCategory,
     EventView,
+    ItemsPage,
     Page,
     SanctionStatus,
     SanctionView,
     SnapshotView,
+    TakenInWorkClientView,
     WorkStage,
 )
 from kcr_ml.exceptions import (
@@ -47,6 +57,37 @@ _REQUEST_TIMEOUT = httpx.Timeout(15.0)
 
 # Client ids per bulk snapshots request — the backend accepts 1..500, we stay below.
 BULK_SNAPSHOTS_CHUNK = 200
+
+# Clients overview (whole directory + snapshots in one call) is cached per user
+# token, so the four concurrent analytics requests of one dashboard load share
+# a single backend call instead of four identical ones.
+OVERVIEW_CACHE_TTL_SECONDS = 30.0
+_OVERVIEW_CACHE_MAX_ENTRIES = 128
+
+
+@dataclass(slots=True)
+class _OverviewCacheEntry:
+    expires_at: float
+    overview: ClientsOverview
+
+
+_overview_cache: dict[str, _OverviewCacheEntry] = {}
+_overview_locks: dict[str, asyncio.Lock] = {}
+
+
+def reset_clients_overview_cache() -> None:
+    """Drop every cached overview — a test and maintenance seam."""
+    _overview_cache.clear()
+    _overview_locks.clear()
+
+
+def _prune_overview_cache(now: float) -> None:
+    """Opportunistic cleanup: once the cache grows, drop its expired entries."""
+    if len(_overview_cache) < _OVERVIEW_CACHE_MAX_ENTRIES:
+        return
+    for token, entry in list(_overview_cache.items()):
+        if now >= entry.expires_at:
+            del _overview_cache[token]
 
 
 def create_backend_http_client(base_url: str) -> httpx.AsyncClient:
@@ -86,6 +127,18 @@ class BackendApiDataSource:
             )
         except httpx.HTTPError as error:
             raise BackendUnavailableError(f"kcr-backend request failed: {error.__class__.__name__}") from error
+        return self._ensure_ok(response, path)
+
+    async def _post(self, path: str, payload: dict[str, Any]) -> httpx.Response:
+        """POST used for read-only queries only (worklist preview) — no mutation path exists."""
+        try:
+            response = await self._client.post(path, json=payload, headers={"Authorization": f"Bearer {self._token}"})
+        except httpx.HTTPError as error:
+            raise BackendUnavailableError(f"kcr-backend request failed: {error.__class__.__name__}") from error
+        return self._ensure_ok(response, path)
+
+    @staticmethod
+    def _ensure_ok(response: httpx.Response, path: str) -> httpx.Response:
         if response.status_code == 200:
             return response
         if response.status_code == 401:
@@ -142,7 +195,7 @@ class BackendApiDataSource:
             contact_email=raw.get("contactEmail"),
             stage=WorkStage(raw["stage"]) if raw.get("stage") else WorkStage.NOT_IN_WORK,
             assignee_id=raw.get("assigneeId"),
-            assignee_username=raw.get("assigneeUsername"),
+            assignee_display_name=raw.get("assigneeDisplayName"),
             next_contact_at=_parse_date(raw.get("nextContactAt")),
             created_at=_parse_datetime(raw.get("createdAt")),
         )
@@ -170,6 +223,22 @@ class BackendApiDataSource:
             client_id = int(entry["clientId"])
             result[client_id] = [BackendApiDataSource._parse_snapshot(item) for item in entry.get("snapshots") or ()]
         return result
+
+    @staticmethod
+    def _parse_clients_overview(raw: dict[str, Any]) -> ClientsOverview:
+        """{clients, snapshots} of GET /api/v1/clients/overview → grouped read-model."""
+        clients = tuple(
+            BackendApiDataSource._parse(item, BackendApiDataSource._parse_client, "overview client")
+            for item in raw["clients"]
+        )
+        snapshots = [
+            BackendApiDataSource._parse(item, BackendApiDataSource._parse_snapshot, "overview snapshot")
+            for item in raw["snapshots"]
+        ]
+        snapshots_by_client: dict[int, list[SnapshotView]] = {}
+        for snapshot in sorted(snapshots, key=lambda item: (item.snapshot_date, item.id)):
+            snapshots_by_client.setdefault(snapshot.client_id, []).append(snapshot)
+        return ClientsOverview(clients=clients, snapshots_by_client=snapshots_by_client)
 
     @staticmethod
     def _parse_event(raw: dict[str, Any]) -> EventView:
@@ -223,9 +292,95 @@ class BackendApiDataSource:
             total_pages=int(raw["totalPages"]),
         )
 
+    @staticmethod
+    def _parse_items_page(raw: dict[str, Any], item_mapper: Any, what: str) -> ItemsPage[Any]:
+        items = tuple(BackendApiDataSource._parse(item, item_mapper, what) for item in raw["items"])
+        total = BackendApiDataSource._parse(raw, lambda payload: int(payload["total"]), what)
+        return ItemsPage(total=total, items=items)
+
+    @staticmethod
+    def _parse_taken_in_work_item(raw: dict[str, Any]) -> TakenInWorkClientView:
+        return TakenInWorkClientView(
+            client_id=int(raw["clientId"]),
+            kcr_code=str(raw["kcrCode"]),
+            client_name=str(raw["clientName"]),
+            inn=str(raw["inn"]),
+            taken_at=_parse_datetime(raw["takenAt"]),
+            taken_by=raw.get("takenBy"),
+            stage=WorkStage(raw["stage"]) if raw.get("stage") else None,
+            assignee_name=raw.get("assigneeName"),
+            in_work=bool(raw["inWork"]),
+            current_untransferred_percent=raw.get("currentUntransferredPercent"),
+            open_claims_count=int(raw["openClaimsCount"]),
+        )
+
+    @staticmethod
+    def _parse_claim_list_item(raw: dict[str, Any]) -> ClaimListItemView:
+        return ClaimListItemView(
+            claim_id=int(raw["claimId"]),
+            client_id=int(raw["clientId"]),
+            kcr_code=str(raw["kcrCode"]),
+            client_name=str(raw["clientName"]),
+            number=str(raw["number"]),
+            claim_date=_parse_date(raw["claimDate"]),
+            incident_number=raw.get("incidentNumber"),
+            status=ClaimStatus(raw["status"]) if raw.get("status") else ClaimStatus.NEW,
+            received_by_client_at=_parse_date(raw.get("receivedByClientAt")),
+        )
+
+    @staticmethod
+    def _parse_debt_filter_client(raw: dict[str, Any]) -> DebtFilterClientView:
+        return DebtFilterClientView(
+            client_id=int(raw["clientId"]),
+            kcr_code=str(raw["kcrCode"]),
+            organization_name=str(raw["organizationName"]),
+            inn=raw.get("inn"),
+            stage=WorkStage(raw["stage"]) if raw.get("stage") else None,
+            assignee_name=raw.get("assigneeDisplayName"),
+            total_documents=raw.get("totalDocuments"),
+            not_transferred_documents=int(raw.get("notTransferredDocuments") or 0),
+            percent_not_transferred=raw.get("percentNotTransferred"),
+        )
+
     # ----------------------------------------------------------------------------------
     # DataSourcePort
     # ----------------------------------------------------------------------------------
+
+    async def load_clients_overview(self) -> ClientsOverview:
+        """The whole directory with snapshot histories — ONE GET /api/v1/clients/overview call.
+
+        Results are cached ~``OVERVIEW_CACHE_TTL_SECONDS`` keyed by the user
+        token with single-flight: concurrent callers of the same user share one
+        backend call, so the four analytics requests of one page load hit the
+        backend once. The cache lives on the module, not on the instance — the
+        data source itself is per request.
+        """
+        entry = _overview_cache.get(self._token)
+        now = monotonic()
+        if entry is not None and now < entry.expires_at:
+            return entry.overview
+        lock = _overview_locks.setdefault(self._token, asyncio.Lock())
+        async with lock:
+            entry = _overview_cache.get(self._token)
+            now = monotonic()
+            if entry is not None and now < entry.expires_at:
+                return entry.overview
+            overview = await self._fetch_clients_overview()
+            _overview_cache[self._token] = _OverviewCacheEntry(
+                expires_at=monotonic() + OVERVIEW_CACHE_TTL_SECONDS, overview=overview
+            )
+            _prune_overview_cache(monotonic())
+            # The lock is only needed while the entry is absent or stale; followers
+            # that already hold a reference still wake up and hit the fresh cache.
+            _overview_locks.pop(self._token, None)
+            return overview
+
+    async def _fetch_clients_overview(self) -> ClientsOverview:
+        response = await self._get("/api/v1/clients/overview")
+        raw = self._json(response)
+        if not isinstance(raw, dict):
+            raise BackendUnavailableError("kcr-backend clients overview response is not an object")
+        return self._parse(raw, self._parse_clients_overview, "clients overview")
 
     async def list_clients(self, query: ClientQuery) -> Page:
         response = await self._get(
@@ -307,6 +462,42 @@ class BackendApiDataSource:
     async def today_worklist(self, page: int = 0, size: int = 20) -> Page:
         response = await self._get("/api/v1/worklist/today", {"page": page, "size": size})
         return self._parse_page(self._json(response), self._parse_client, "worklist page")
+
+    async def list_taken_in_work(
+        self, date_from: date, date_to: date, limit: int = 200
+    ) -> ItemsPage[TakenInWorkClientView]:
+        response = await self._get(
+            "/api/v1/clients/taken-in-work",
+            {"from": date_from.isoformat(), "to": date_to.isoformat(), "limit": limit},
+        )
+        return self._parse_items_page(self._json(response), self._parse_taken_in_work_item, "taken-in-work items")
+
+    async def list_claims_by_statuses(
+        self, statuses: Sequence[ClaimStatus] | None = None, limit: int = 200
+    ) -> ItemsPage[ClaimListItemView]:
+        response = await self._get(
+            "/api/v1/claims",
+            {
+                "status": ",".join(status.value for status in statuses) if statuses else None,
+                "limit": limit,
+            },
+        )
+        return self._parse_items_page(self._json(response), self._parse_claim_list_item, "claims items")
+
+    async def search_clients_by_debt_filters(
+        self, min_untransferred_percent: float, had_untransferred_documents: bool = True
+    ) -> list[DebtFilterClientView]:
+        response = await self._post(
+            "/api/v1/worklist/preview",
+            {
+                "minUntransferredPercent": min_untransferred_percent,
+                "hadUntransferredDocuments": had_untransferred_documents,
+            },
+        )
+        raw = self._json(response)
+        if not isinstance(raw, list):
+            raise BackendUnavailableError("kcr-backend worklist preview response is not a list")
+        return [self._parse(item, self._parse_debt_filter_client, "worklist preview item") for item in raw]
 
 
 def _parse_date(value: str | None) -> Any:

@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from kcr_ml.application.brief_service import collect_brief_bundle
 from kcr_ml.application.ports import (
     DataSourcePort,
     LlmMessage,
@@ -37,16 +38,19 @@ from kcr_ml.domain.labels import (
     stage_label,
 )
 from kcr_ml.domain.model import (
+    ClaimListItemView,
+    ClaimStatus,
     ClientQuery,
     ClientType,
     ClientView,
     EventView,
     Page,
     SnapshotView,
+    TakenInWorkClientView,
     WorkStage,
 )
 from kcr_ml.domain.prompts import CHAT_SYSTEM_PROMPT
-from kcr_ml.exceptions import ToolLoopLimitExceededError
+from kcr_ml.exceptions import ResourceNotFoundError, ToolLoopLimitExceededError
 
 # --------------------------------------------------------------------------------------
 # Outgoing chat events (the WS layer serializes them, §7)
@@ -107,6 +111,25 @@ class EventsArgs(BaseModel):
     limit: int = Field(default=20, ge=1, le=100)
 
 
+class TakenInWorkArgs(BaseModel):
+    from_date: date
+    to_date: date
+
+    @model_validator(mode="after")
+    def _range_is_ordered(self) -> TakenInWorkArgs:
+        if self.from_date > self.to_date:
+            raise ValueError("from_date must not be after to_date")
+        return self
+
+
+class OpenClaimsArgs(BaseModel):
+    statuses: list[str] | None = None
+
+
+class UntransferredDocsArgs(BaseModel):
+    min_percent: float = Field(ge=0.0, le=100.0)
+
+
 def _clients_table(clients: list[ClientView]) -> TabularData:
     from kcr_ml.domain.model import Column
 
@@ -116,7 +139,7 @@ def _clients_table(clients: list[ClientView]) -> TabularData:
             client.organization_name,
             client_type_label(client.client_type) if client.client_type else None,
             stage_label(client.stage),
-            client.assignee_username,
+            client.assignee_display_name,
             client.next_contact_at.isoformat() if client.next_contact_at else None,
         )
         for client in clients
@@ -145,7 +168,7 @@ def _clients_content(clients: list[ClientView], total: int) -> str:
                 "organization_name": client.organization_name,
                 "client_type": client_type_label(client.client_type) if client.client_type else None,
                 "stage": stage_label(client.stage),
-                "assignee": client.assignee_username,
+                "assignee": client.assignee_display_name,
                 "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
             }
             for client in clients
@@ -179,7 +202,7 @@ async def _tool_get_client(source: DataSourcePort, args: ClientIdArgs) -> ToolRe
         "inn": client.inn,
         "client_type": client_type_label(client.client_type) if client.client_type else None,
         "stage": stage_label(client.stage),
-        "assignee": client.assignee_username,
+        "assignee": client.assignee_display_name,
         "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
         "contact_person": client.contact_person,
         "contact_phone": client.contact_phone,
@@ -281,6 +304,117 @@ async def _tool_get_today_clients(source: DataSourcePort, args: None) -> ToolRes
     return ToolResult(_clients_content(clients, page.total_elements), _clients_table(clients))
 
 
+# Uncovered claims: the «незакрытые» default of find_open_claims (SATISFIED/CANCELLED are closed).
+OPEN_CLAIM_STATUSES: tuple[ClaimStatus, ...] = (ClaimStatus.NEW, ClaimStatus.SENT, ClaimStatus.RECEIVED)
+
+
+async def _tool_build_client_brief(source: DataSourcePort, args: ClientIdArgs) -> ToolResult:
+    """The UC-2 facts block as is; the LLM is never invoked inside a tool."""
+    try:
+        bundle = await collect_brief_bundle(source, args.client_id)
+    except ResourceNotFoundError:
+        return ToolResult(json.dumps({"error": f"client {args.client_id} not found"}, ensure_ascii=False))
+    return ToolResult(json.dumps({"facts": bundle.facts}, ensure_ascii=False))
+
+
+async def _tool_find_taken_in_work(source: DataSourcePort, args: TakenInWorkArgs) -> ToolResult:
+    from kcr_ml.domain.model import Column
+
+    result = await source.list_taken_in_work(args.from_date, args.to_date)
+    clients = [item for item in result.items if isinstance(item, TakenInWorkClientView)]
+    rows = [
+        (
+            item.kcr_code,
+            item.client_name,
+            item.inn,
+            item.taken_at.date().isoformat(),
+            item.taken_by,
+            stage_label(item.stage) if item.stage else None,
+            item.assignee_name,
+            item.current_untransferred_percent,
+            item.open_claims_count,
+        )
+        for item in clients
+    ]
+    table = TabularData(
+        title=f"Клиенты, взятые в работу {args.from_date.isoformat()} — {args.to_date.isoformat()}",
+        columns=(
+            Column("kcr_code", "Код KCR"),
+            Column("client_name", "Клиент"),
+            Column("inn", "ИНН"),
+            Column("taken_at", "Взят в работу"),
+            Column("taken_by", "Кем взят"),
+            Column("stage", "Этап"),
+            Column("assignee", "Ответственный"),
+            Column("percent", "% непередано"),
+            Column("open_claims", "Открытых претензий"),
+        ),
+        rows=tuple(rows),
+    )
+    return ToolResult(json.dumps({"total": result.total, "clients": table.as_dicts()}, ensure_ascii=False), table)
+
+
+async def _tool_find_open_claims(source: DataSourcePort, args: OpenClaimsArgs) -> ToolResult:
+    from kcr_ml.domain.model import Column
+
+    statuses = tuple(ClaimStatus(s) for s in args.statuses) if args.statuses else OPEN_CLAIM_STATUSES
+    result = await source.list_claims_by_statuses(statuses)
+    claims = [item for item in result.items if isinstance(item, ClaimListItemView)]
+    rows = [
+        (
+            item.kcr_code,
+            item.client_name,
+            item.number,
+            item.claim_date.isoformat(),
+            claim_status_label(item.status),
+            item.received_by_client_at.isoformat() if item.received_by_client_at else None,
+        )
+        for item in claims
+    ]
+    statuses_title = ", ".join(claim_status_label(status) for status in statuses)
+    table = TabularData(
+        title=f"Претензии ({statuses_title})",
+        columns=(
+            Column("kcr_code", "Код KCR"),
+            Column("client_name", "Клиент"),
+            Column("number", "Номер"),
+            Column("claim_date", "Дата"),
+            Column("status", "Статус"),
+            Column("received_by_client_at", "Получена клиентом"),
+        ),
+        rows=tuple(rows),
+    )
+    return ToolResult(json.dumps({"total": result.total, "claims": table.as_dicts()}, ensure_ascii=False), table)
+
+
+async def _tool_find_untransferred_documents(source: DataSourcePort, args: UntransferredDocsArgs) -> ToolResult:
+    from kcr_ml.domain.model import Column
+
+    clients = await source.search_clients_by_debt_filters(args.min_percent, True)
+    rows = [
+        (
+            item.kcr_code,
+            item.organization_name,
+            item.inn,
+            item.percent_not_transferred,
+            stage_label(item.stage) if item.stage else None,
+        )
+        for item in clients
+    ]
+    table = TabularData(
+        title=f"Были неотправленные документы, сейчас непередано больше {args.min_percent:g}%",
+        columns=(
+            Column("kcr_code", "Код KCR"),
+            Column("organization_name", "Организация"),
+            Column("inn", "ИНН"),
+            Column("percent", "% непередано"),
+            Column("stage", "Этап"),
+        ),
+        rows=tuple(rows),
+    )
+    return ToolResult(json.dumps({"total": len(clients), "clients": table.as_dicts()}, ensure_ascii=False), table)
+
+
 @dataclass(frozen=True, slots=True)
 class ChatTool:
     """One tool exposed to the LLM: spec, args model and DataSourcePort handler."""
@@ -375,6 +509,80 @@ CHAT_TOOLS: tuple[ChatTool, ...] = (
         ),
         args_model=None,
         handler=_tool_get_today_clients,  # type: ignore[arg-type]
+    ),
+    ChatTool(
+        spec=ToolSpec(
+            name="build_client_brief",
+            description=(
+                "Краткая история клиента перед звонком: состояние передачи документов, динамика, "
+                "последние контакты и договорённости, претензии."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {"client_id": {"type": "integer"}},
+                "required": ["client_id"],
+            },
+        ),
+        args_model=ClientIdArgs,
+        handler=_tool_build_client_brief,  # type: ignore[arg-type]
+    ),
+    ChatTool(
+        spec=ToolSpec(
+            name="find_taken_in_work",
+            description=(
+                "Клиенты, взятые в работу за период (даты включительно): кто и когда взял, этап, "
+                "текущая доля непереданных документов, открытые претензии."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "from_date": {"type": "string", "description": "начало периода, ISO ГГГГ-ММ-ДД"},
+                    "to_date": {"type": "string", "description": "конец периода, ISO ГГГГ-ММ-ДД"},
+                },
+                "required": ["from_date", "to_date"],
+            },
+        ),
+        args_model=TakenInWorkArgs,
+        handler=_tool_find_taken_in_work,  # type: ignore[arg-type]
+    ),
+    ChatTool(
+        spec=ToolSpec(
+            name="find_open_claims",
+            description=(
+                "Претензии по всем клиентам: по умолчанию незакрытые — NEW, SENT, RECEIVED; "
+                "SATISFIED и CANCELLED — закрытые, в выборку по умолчанию не попадают."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "statuses": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": [s.value for s in ClaimStatus]},
+                    },
+                },
+            },
+        ),
+        args_model=OpenClaimsArgs,
+        handler=_tool_find_open_claims,  # type: ignore[arg-type]
+    ),
+    ChatTool(
+        spec=ToolSpec(
+            name="find_untransferred_documents",
+            description=(
+                "Клиенты, у которых были неотправленные документы и сейчас доля непереданных "
+                "больше указанной, в процентах (0–100). По семантике списка обзвона новички "
+                "в зоне риска (NEWCOMER_RISK) при фильтре по минимуму процентов не учитываются."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "min_percent": {"type": "number", "minimum": 0, "maximum": 100},
+                },
+                "required": ["min_percent"],
+            },
+        ),
+        args_model=UntransferredDocsArgs,
+        handler=_tool_find_untransferred_documents,  # type: ignore[arg-type]
     ),
 )
 

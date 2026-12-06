@@ -8,17 +8,23 @@ exposes reading methods only — no mutation path exists on any layer.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
 from kcr_ml.domain.model import (
+    ClaimListItemView,
+    ClaimStatus,
     ClaimView,
     ClientQuery,
+    ClientsOverview,
     ClientView,
+    DebtFilterClientView,
+    ItemsPage,
     Page,
     SnapshotView,
     TabularData,
+    TakenInWorkClientView,
 )
 
 # --------------------------------------------------------------------------------------
@@ -89,6 +95,16 @@ class DataSourcePort(Protocol):
     async def list_clients(self, query: ClientQuery) -> Page: ...
     async def get_client(self, client_id: int) -> ClientView | None: ...
     async def list_snapshots(self, client_id: int, reporting_period: str | None = None) -> list[SnapshotView]: ...
+    async def load_clients_overview(self) -> ClientsOverview:
+        """The whole client directory plus snapshot histories in one call (GET /api/v1/clients/overview).
+
+        ``clients`` is the full directory visible to the acting user (the same
+        visibility as ``list_clients``); ``snapshots_by_client`` maps clientId →
+        history ordered by date, then id. This is the load-all path of
+        analytics and report export — no cap, no pagination.
+        """
+        ...
+
     async def list_snapshots_bulk(
         self,
         client_ids: Sequence[int],
@@ -106,48 +122,23 @@ class DataSourcePort(Protocol):
     async def list_claims(self, client_id: int) -> list[ClaimView]: ...
     async def today_worklist(self, page: int = 0, size: int = 20) -> Page: ...
 
+    async def list_taken_in_work(
+        self, date_from: date, date_to: date, limit: int = 200
+    ) -> ItemsPage[TakenInWorkClientView]:
+        """Clients taken in work within the inclusive ISO date range (GET /api/v1/clients/taken-in-work)."""
+        ...
 
-@dataclass(frozen=True, slots=True)
-class ClientScan:
-    """A bounded pass over the client directory plus the honest truncation flag."""
+    async def list_claims_by_statuses(
+        self, statuses: Sequence[ClaimStatus] | None = None, limit: int = 200
+    ) -> ItemsPage[ClaimListItemView]:
+        """Directory-wide claims by optional statuses (GET /api/v1/claims); absent statuses mean all."""
+        ...
 
-    clients: list[ClientView]
-    truncated: bool
-
-
-async def scan_clients(
-    source: DataSourcePort,
-    query: ClientQuery | None = None,
-    max_clients: int = 500,
-) -> ClientScan:
-    """Page through the client directory (bounded by ``max_clients``), honestly.
-
-    One client more than the cap is requested, so ``truncated`` is true exactly
-    when the directory holds more clients than the cap (item 41).
-    """
-    base = query or ClientQuery(size=100)
-    collected: list[ClientView] = []
-    current = replace(base, page=0, size=100)
-    truncated = False
-    while True:
-        result = await source.list_clients(current)
-        collected.extend(item for item in result.content if isinstance(item, ClientView))
-        if len(collected) > max_clients:
-            truncated = True
-            break
-        if current.page + 1 >= result.total_pages:
-            break
-        current = current.next_page()
-    return ClientScan(clients=collected[:max_clients], truncated=truncated)
-
-
-async def iter_all_clients(
-    source: DataSourcePort,
-    query: ClientQuery | None = None,
-    max_clients: int = 500,
-) -> list[ClientView]:
-    """Page through the whole client directory (bounded by ``max_clients``)."""
-    return (await scan_clients(source, query, max_clients)).clients
+    async def search_clients_by_debt_filters(
+        self, min_untransferred_percent: float, had_untransferred_documents: bool = True
+    ) -> list[DebtFilterClientView]:
+        """Worklist preview by debt criteria (POST /api/v1/worklist/preview — a read-only query)."""
+        ...
 
 
 # --------------------------------------------------------------------------------------
