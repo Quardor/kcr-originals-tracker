@@ -1,37 +1,6 @@
-/* Стили панели приоритизации — перенесены со старой отдельной страницы */
+/* Панель «По описанию»: только то, чего нет в общих классах card/field/hint */
 
-.prioritize-controls {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-4);
+/* Кнопка «Подобрать» не прижата к textarea — тот же интервал, что у .filters-actions */
+.prioritize-submit {
   margin-top: var(--space-3);
-}
-
-.prioritize-limit {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-ink-muted);
-  font-size: var(--fs-sm);
-}
-
-.prioritize-limit select {
-  width: auto;
-  padding: 5px 10px;
-}
-
-.prioritize-explanation {
-  margin-top: var(--space-3);
-  max-width: 70ch;
-}
-
-.prioritize-score {
-  font-weight: 700;
-  color: var(--color-brand);
-}
-
-.prioritize-reasons {
-  color: var(--color-ink-muted);
-  font-size: var(--fs-sm);
 }

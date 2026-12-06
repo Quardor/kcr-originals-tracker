@@ -60,8 +60,7 @@ PRIORITIZE_CRITERIA_PROMPT = """\
   "in_work": true,                        // true — клиент в работе, false — не в работе
   "assigned": true,                       // true — есть ответственный оператор, false — нет
   "next_contact_overdue": true,           // true — следующий контакт просрочен или сегодня
-  "has_debt": true,                       // true — есть непереданные документы
-  "sort_direction": "desc"                // "desc" — самые приоритетные сверху
+  "has_debt": true                        // true — есть непереданные документы
 }
 
 Трактуй формулировки так:
@@ -71,21 +70,13 @@ PRIORITIZE_CRITERIA_PROMPT = """\
 - «долг не меняется несколько срезов» → dynamics_categories: ["UNCHANGED_OR_GROWING", "PERSISTENT"]
 - «долг вернулся после погашения» → dynamics_categories: ["REAPPEARED"]
 - «пора позвонить / требуется внимание сегодня» → next_contact_overdue: true
-Если запрос не о выборе клиентов — верни пустой JSON {}."""
 
-PRIORITIZE_EXPLAIN_PROMPT = """\
-Ты — ИИ-помощник сервиса КЦР. Тебе передают критерии выборки и готовый список \
-клиентов с баллами приоритета, рассчитанный кодом по данным базы. Напиши краткое \
-пояснение по-русски (2–4 предложения): кого и почему включили в верх списка, \
-на что обратить внимание. Не меняй порядок, не добавляй клиентов и числа, \
-которых нет в списке, — используй только переданные данные."""
+Система применит эти критерии как точный фильтр ко всей базе клиентов и покажет \
+всех подходящих. Ты не выбираешь количество клиентов и не задаёшь порядок.
+
+Если запрос не о выборе клиентов — верни пустой JSON {}."""
 
 
 def build_brief_user_prompt(facts: str) -> str:
     """User message for the brief: deterministic facts block produced by code."""
     return f"Факты о клиенте (из базы данных сервиса):\n\n{facts}\n\nНапиши сводку перед звонком."
-
-
-def build_prioritize_explain_prompt(criteria_description: str, top_list: str) -> str:
-    """User message for the prioritization explanation call."""
-    return f"Критерии выборки: {criteria_description}\n\nСписок клиентов (лучшие позиции сверху):\n{top_list}"

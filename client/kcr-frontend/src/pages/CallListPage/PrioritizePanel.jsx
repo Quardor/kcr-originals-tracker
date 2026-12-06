@@ -1,90 +1,99 @@
-import { useState } from 'react';
-import { exportXlsx, prioritize } from '../../api/ai';
+import { useRef, useState } from 'react';
+import { prioritize } from '../../api/ai';
 import { errorMessage } from '../../api/errors';
 import { dynamicsCategoryLabel } from '../../labels';
-import { ErrorBox, SortableTh, Spinner } from '../../components/ui';
-import { useSortedRows } from './CallListTable';
+import { ErrorBox, Spinner } from '../../components/ui';
+import { CLIENT_TYPE_LABELS } from './CallListFilters';
 import './PrioritizePanel.css';
 
 /**
- * UC-3: приоритетная выборка (админ). Свободный запрос → структурированные критерии
- * + детерминированный список с баллами и обоснованием. Список — предложение:
- * закрепить его в списке на обзвон админ может здесь же через onPin.
+ * UC-3: отбор по описанию (админ). Свободный запрос → структурированные критерии
+ * выборки; сам список строится общим конвейером предпросмотра на странице
+ * (onCriteria), поэтому панель показывает только условия.
+ *
+ * Состояние панели (текст, загрузка, ошибка, условия) по умолчанию внутреннее, но
+ * страница может поднять его наверх (props state + onStateChange), чтобы оно
+ * переживало размонтирование вкладки «Составить список».
  */
 
-const CRITERIA_CHIPS = [
-  { key: 'minUntransferredPercent', label: (value) => `непередано ≥ ${value}%` },
-  { key: 'maxUntransferredPercent', label: (value) => `непередано ≤ ${value}%` },
-  { key: 'inWork', label: (value) => (value ? 'в работе' : 'не в работе') },
-  { key: 'assigned', label: (value) => (value ? 'есть ответственный' : 'без ответственного') },
-  { key: 'nextContactOverdue', label: () => 'контакт просрочен' },
-  { key: 'hasDebt', label: (value) => (value ? 'есть долг' : 'без долга') },
-];
+/** Пустое состояние панели: им же страница сбрасывает форму после закрепления списка. */
+export const EMPTY_PRIORITIZE_STATE = {
+  prompt: '',
+  loading: false,
+  error: null,
+  criteria: null,
+  noCriteria: false,
+};
 
-export default function PrioritizePanel({ onPin, pinning }) {
-  const [prompt, setPrompt] = useState('');
-  const [limit, setLimit] = useState(20);
-  const [loading, setLoading] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState(null);
-  const [result, setResult] = useState(null);
+/** null/undefined и пустой массив значения не несут — критерий не применяется. */
+const hasValue = (value) =>
+  value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
 
-  const { sorted, sortBy, sortDir, toggleSort } = useSortedRows(result?.items ?? []);
+/** Все ключи без значения: такой предпросмотр вернул бы всю базу — считаем ответ пустым. */
+const criteriaAreEmpty = (criteria) => !criteria || !Object.values(criteria).some(hasValue);
+
+const clientTypeLabel = (type) => CLIENT_TYPE_LABELS[type] ?? type;
+
+/** Чипы карточки критериев: по одному на каждый присутствующий ключ, включая false. */
+const criteriaChips = (criteria) => {
+  const chips = [];
+  for (const type of criteria.clientTypes ?? []) chips.push(`Тип клиента: ${clientTypeLabel(type)}`);
+  for (const type of criteria.excludeClientTypes ?? []) chips.push(`Кроме типа: ${clientTypeLabel(type)}`);
+  for (const category of criteria.dynamicsCategories ?? []) {
+    chips.push(`Категория динамики: ${dynamicsCategoryLabel(category)}`);
+  }
+  if (hasValue(criteria.minUntransferredPercent)) chips.push(`Непередано: от ${criteria.minUntransferredPercent}%`);
+  if (hasValue(criteria.maxUntransferredPercent)) chips.push(`Непередано: до ${criteria.maxUntransferredPercent}%`);
+  if (hasValue(criteria.hasDebt)) chips.push(criteria.hasDebt ? 'С долгом' : 'Без долга');
+  if (hasValue(criteria.inWork)) chips.push(criteria.inWork ? 'В работе' : 'Не в работе');
+  if (hasValue(criteria.assigned)) chips.push(criteria.assigned ? 'Есть ответственный' : 'Без ответственного');
+  if (hasValue(criteria.nextContactOverdue)) {
+    chips.push(criteria.nextContactOverdue ? 'Контакт просрочен или сегодня' : 'Контакт не просрочен');
+  }
+  return chips;
+};
+
+export default function PrioritizePanel({ onCriteria, onReset, state, onStateChange }) {
+  const [internal, setInternal] = useState(EMPTY_PRIORITIZE_STATE);
+  const snapshot = state ?? internal;
+  const { prompt, loading, error, criteria, noCriteria } = snapshot;
+
+  // Единая точка изменения состояния: под контролем страницы — наружу, иначе — внутрь
+  const patch = (partial) =>
+    onStateChange ? onStateChange(partial) : setInternal((prev) => ({ ...prev, ...partial }));
+
+  // Счётчик запусков подбора: правка текста обесценивает ответ, летящий в полёте
+  const runRef = useRef(0);
+
+  const changePrompt = (value) => {
+    patch({ prompt: value });
+    runRef.current += 1; // ответ текущего запроса больше не актуален
+    // Правка описания обесценивает условия: карточка закрывается, предпросмотр страницы сбрасывается
+    if (criteria || noCriteria) {
+      patch({ criteria: null, noCriteria: false });
+      if (criteria) onReset();
+    }
+  };
 
   const run = async (event) => {
     event.preventDefault();
     if (!prompt.trim() || loading) return;
-    setLoading(true);
-    setError(null);
-    setResult(null); // при неудаче ниже не должна оставаться выборка прошлого запроса
+    const runId = ++runRef.current;
+    patch({ loading: true, error: null, criteria: null, noCriteria: false });
     try {
-      setResult(await prioritize({ prompt: prompt.trim(), limit }));
+      const { criteria: next } = await prioritize({ prompt: prompt.trim() });
+      if (runRef.current !== runId) return; // текст правили после отправки — ответ устарел
+      if (criteriaAreEmpty(next)) {
+        patch({ noCriteria: true }); // подсказка вместо предпросмотра
+      } else {
+        patch({ criteria: next });
+        onCriteria(next);
+      }
     } catch (err) {
-      setError(errorMessage(err));
+      if (runRef.current === runId) patch({ error: errorMessage(err) });
     } finally {
-      setLoading(false);
-    }
-  };
-
-  const criteriaChips = () => {
-    if (!result?.criteria) return [];
-    const chips = [];
-    const criteria = result.criteria;
-    for (const chip of CRITERIA_CHIPS) {
-      const value = criteria[chip.key];
-      if (value !== null && value !== undefined && value !== false) chips.push(chip.label(value));
-    }
-    for (const type of criteria.clientTypes ?? []) chips.push(`тип: ${type}`);
-    for (const type of criteria.excludeClientTypes ?? []) chips.push(`исключить: ${type}`);
-    for (const category of criteria.dynamicsCategories ?? []) chips.push(`динамика: ${dynamicsCategoryLabel(category)}`);
-    return chips;
-  };
-
-  const download = async () => {
-    if (!result) return;
-    setExporting(true);
-    try {
-      await exportXlsx(
-        {
-          kind: 'table',
-          table: {
-            title: 'Приоритетная выборка',
-            columns: ['Код KCR', 'Организация', 'Балл', 'Непередано, %', 'Обоснование'],
-            rows: result.items.map((item) => [
-              item.kcrCode,
-              item.organizationName,
-              item.score,
-              item.untransferredPercent ?? '',
-              (item.reasons ?? []).join('; '),
-            ]),
-          },
-        },
-        'prioritization.xlsx',
-      );
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setExporting(false);
+      // В полёте всегда максимум один запрос, поэтому спиннер снимает и устаревший ответ
+      patch({ loading: false });
     }
   };
 
@@ -95,110 +104,37 @@ export default function PrioritizePanel({ onPin, pinning }) {
           <span>Кого обзвонить</span>
           <textarea
             value={prompt}
-            onChange={(event) => setPrompt(event.target.value)}
-            placeholder="Например: не VIP, непередано больше 25% документов, ещё не в работе — сначала самые запущенные"
+            onChange={(event) => changePrompt(event.target.value)}
+            placeholder="Например: не VIP, непередано больше 25% документов, ещё не в работе"
             rows={3}
           />
         </label>
-        <div className="prioritize-controls">
-          <label className="prioritize-limit">
-            Показать:
-            <select value={limit} onChange={(event) => setLimit(Number(event.target.value))}>
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-              <option value={50}>50</option>
-            </select>
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={loading || !prompt.trim()}>
-            Подобрать
-          </button>
-        </div>
+        <button
+          type="submit"
+          className="btn btn-primary prioritize-submit"
+          disabled={loading || !prompt.trim()}
+        >
+          Подобрать
+        </button>
         <p className="hint">
-          Опишите словами, кого нужно обзвонить — помощник превратит описание в критерии
-          и оценит приоритет каждого клиента
+          Опишите словами, кого нужно обзвонить — помощник превратит описание в условия отбора
+          и покажет всех подходящих клиентов
         </p>
+        {noCriteria && !loading && (
+          <p className="hint">Описание не дало условий отбора. Уточните, кого нужно обзвонить.</p>
+        )}
       </form>
 
       <ErrorBox message={error} />
-      {loading && <Spinner label="Формирую выборку…" />}
+      {loading && <Spinner label="Помощник подбирает условия…" />}
 
-      {result && !loading && (
-        <>
-          <div className="card">
-            <h2>Критерии выборки</h2>
-            <div className="chips">
-              {criteriaChips().map((chip) => <span key={chip} className="chip chip-static">{chip}</span>)}
-              {criteriaChips().length === 0 && <span className="muted">без ограничений</span>}
-            </div>
-            {result.explanation && <p className="prioritize-explanation">{result.explanation}</p>}
-            {result.truncated && (
-              <p className="hint">Лимит сканирования достигнут: выборка сделана по первым {result.scanned} клиентам.</p>
-            )}
+      {criteria && !loading && (
+        <div className="card">
+          <h2>Критерии выборки</h2>
+          <div className="chips">
+            {criteriaChips(criteria).map((chip) => <span key={chip} className="chip chip-static">{chip}</span>)}
           </div>
-
-          <div className="table-card">
-            <div className="table-card-head">
-              <h2>Приоритетная выборка · {result.items.length}</h2>
-              <div className="table-card-head-actions">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={download}
-                  disabled={exporting || result.items.length === 0}
-                >
-                  Экспорт в xlsx
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={pinning || result.items.length === 0}
-                  onClick={() => onPin(result)}
-                >
-                  {pinning ? 'Закрепляем…' : `Составить список (${result.items.length} клиентов)`}
-                </button>
-              </div>
-            </div>
-            {result.items.length === 0 ? (
-              <div className="table-empty">Подходящих клиентов не найдено.</div>
-            ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <SortableTh field="organizationName" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
-                        Клиент
-                      </SortableTh>
-                      <SortableTh field="score" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
-                        Балл
-                      </SortableTh>
-                      <SortableTh field="untransferredPercent" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
-                        Непередано, %
-                      </SortableTh>
-                      <th>Обоснование</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sorted.map((item, index) => (
-                      <tr key={item.kcrCode}>
-                        <td>{index + 1}</td>
-                        <td className="cell-wide">
-                          <div className="cell-stack">
-                            <span>{item.organizationName}</span>
-                            <span className="cell-code">{item.kcrCode}</span>
-                          </div>
-                        </td>
-                        <td><span className="prioritize-score">{item.score}</span></td>
-                        <td>{item.untransferredPercent ?? '—'}</td>
-                        <td className="prioritize-reasons">{(item.reasons ?? []).join('; ') || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </>
+        </div>
       )}
     </>
   );

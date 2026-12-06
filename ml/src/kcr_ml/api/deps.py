@@ -23,7 +23,6 @@ from starlette.requests import HTTPConnection
 
 from kcr_ml.application.ports import ExcelExporterPort, LlmPort
 from kcr_ml.config import Settings
-from kcr_ml.domain.criteria import ScoringWeights
 from kcr_ml.domain.model import Principal
 from kcr_ml.exceptions import AccessDeniedError, AppError, AuthenticationRequiredError, InternalTokenRejectedError
 from kcr_ml.infrastructure.data.backend_api import BackendApiDataSource, create_backend_http_client
@@ -134,17 +133,6 @@ def get_llm(
 def get_exporter() -> ExcelExporterPort:
     """Excel rendering adapter (stateless)."""
     return OpenPyxlExporter()
-
-
-def get_scoring_weights(settings: Annotated[Settings, Depends(get_settings)]) -> ScoringWeights:
-    """Deterministic UC-3 weights from configuration (§2)."""
-    return ScoringWeights(
-        untransferred=settings.ai_score_untransferred,
-        dynamics=settings.ai_score_dynamics,
-        urgency=settings.ai_score_urgency,
-        stage=settings.ai_score_stage,
-        vip=settings.ai_score_vip,
-    )
 
 
 def get_today(settings: Annotated[Settings, Depends(get_settings)]) -> date:

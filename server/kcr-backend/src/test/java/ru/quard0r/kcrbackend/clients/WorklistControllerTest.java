@@ -60,7 +60,8 @@ class WorklistControllerTest
     void previewCallList_delegatesToService()
     {
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, true, null, null
+                null, null, true, 1, 5.0, null, true, null, null,
+                null, null, null, null, null, null, null
         );
         CallListClientResponse response = CallListClientResponse.builder()
                 .clientId(10L)
@@ -81,7 +82,8 @@ class WorklistControllerTest
     void generateCallList_delegatesToServiceWithAdminUser()
     {
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, true, null, null
+                null, null, true, 1, 5.0, null, true, null, null,
+                null, null, null, null, null, null, null
         );
         CallListSummaryResponse summary = CallListSummaryResponse.builder()
                 .totalClients(1)

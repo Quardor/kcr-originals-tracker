@@ -1,13 +1,14 @@
 """Контрольные сценарии приёмки из ТЗ (ARCHITECTURE.md §14).
 
 LLM заменён детерминированной заглушкой: проверяются вызовы инструментов,
-структура ответов и совпадение выборок с ручным фильтром по сидах. Живая модель
+структура ответов и извлечённые критерии приоритизации. Живая модель
 прогоняется по тем же сценариям вручную.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -27,7 +28,8 @@ def _ws_receive_until(ws: Any, stop_type: str) -> list[dict[str, Any]]:
             return frames
 
 
-# Сценарий 1: «не VIP, не передано > 25%, не в работе» — выборка совпадает с ручным фильтром.
+# Сценарий 1: «не VIP, не передано > 25%, не в работе» — извлечены те же критерии,
+# что и в ручном фильтре (самих выборок здесь больше нет: их делает бэкенд).
 def test_scenario_1_not_vip_over_25_not_in_work(client: TestClient, llm_factory: Any) -> None:
     criteria = json.dumps(
         {
@@ -36,7 +38,7 @@ def test_scenario_1_not_vip_over_25_not_in_work(client: TestClient, llm_factory:
             "in_work": False,
         }
     )
-    llm_factory(ScriptedLlm([text_script(criteria), text_script("Пояснение.")]))
+    llm_factory(ScriptedLlm([text_script(criteria)]))
     prompt = "Покажи клиентов не VIP, у которых не передано больше 25% документов и которые ещё не в работе"
     response = client.post(
         "/api/v1/ai/prioritize",
@@ -44,43 +46,39 @@ def test_scenario_1_not_vip_over_25_not_in_work(client: TestClient, llm_factory:
         headers=ADMIN,
     )
     assert response.status_code == 200
-    body = response.json()
-    items = body["items"]
-    # ручной фильтр по данным: Альфа 45% (NOT_IN_WORK), Вектор 30%, Ладога 25%, Гамма 2.5% —
-    # NEWCOMER_RISK проходит порог 25% (исключение новичков, как в фильтре бэкенда, п. 55в);
-    # Дельта 10% (DECREASING, не новичок) порогом отсечена
-    codes = [item["kcrCode"] for item in items]
-    assert codes == ["kcr_0001", "kcr_0010", "kcr_0006", "kcr_0003"]
-    assert "kcr_0004" not in codes
-    # честный признак скана (п. 41): справочник из 10 клиентов, усечения нет
-    assert body["scanned"] == 10
-    assert body["truncated"] is False
+    assert response.json() == {
+        "criteria": {
+            "excludeClientTypes": ["VIP"],
+            "minUntransferredPercent": 25,
+            "inWork": False,
+        }
+    }
 
 
 # Сценарий 2: «у кого не меняется несколько срезов подряд» — UNCHANGED_OR_GROWING/PERSISTENT.
 def test_scenario_2_stagnating_debt(client: TestClient, llm_factory: Any) -> None:
     criteria = json.dumps({"dynamics_categories": ["UNCHANGED_OR_GROWING", "PERSISTENT"]})
-    llm_factory(ScriptedLlm([text_script(criteria), text_script("Долг стоит на месте.")]))
+    llm_factory(ScriptedLlm([text_script(criteria)]))
     response = client.post(
         "/api/v1/ai/prioritize",
         json={"prompt": "У кого количество непереданных документов не меняется несколько срезов подряд?"},
         headers=ADMIN,
     )
     assert response.status_code == 200
-    assert [item["kcrCode"] for item in response.json()["items"]] == ["kcr_0001", "kcr_0010"]
+    assert response.json() == {"criteria": {"dynamicsCategories": ["UNCHANGED_OR_GROWING", "PERSISTENT"]}}
 
 
 # Сценарий 3: «после завершения цикла снова появились» — REAPPEARED.
 def test_scenario_3_reappeared(client: TestClient, llm_factory: Any) -> None:
     criteria = json.dumps({"dynamics_categories": ["REAPPEARED"]})
-    llm_factory(ScriptedLlm([text_script(criteria), text_script("Один клиент с возвратом долга.")]))
+    llm_factory(ScriptedLlm([text_script(criteria)]))
     response = client.post(
         "/api/v1/ai/prioritize",
         json={"prompt": "У кого после завершения предыдущего цикла снова появились непереданные документы?"},
         headers=ADMIN,
     )
     assert response.status_code == 200
-    assert [item["kcrCode"] for item in response.json()["items"]] == ["kcr_0002"]
+    assert response.json() == {"criteria": {"dynamicsCategories": ["REAPPEARED"]}}
 
 
 # Сценарий 4: «кому сегодня требуется внимание» — чат, инструмент get_today_clients, next_contact_at <= сегодня.
@@ -126,10 +124,9 @@ def test_scenario_6_multi_factor_criteria(client: TestClient, llm_factory: Any) 
             "min_untransferred_percent": 25,
             "in_work": False,
             "assigned": False,
-            "sort_direction": "desc",
         }
     )
-    llm_factory(ScriptedLlm([text_script(criteria), text_script("Порядок объяснён.")]))
+    llm_factory(ScriptedLlm([text_script(criteria)]))
     response = client.post(
         "/api/v1/ai/prioritize",
         json={"prompt": "не VIP, непередано больше 25%, не в работе, без ответственного, сначала самые срочные"},
@@ -137,11 +134,12 @@ def test_scenario_6_multi_factor_criteria(client: TestClient, llm_factory: Any) 
     )
     assert response.status_code == 200
     got = response.json()["criteria"]
-    assert got["excludeClientTypes"] == ["VIP"]
-    assert got["minUntransferredPercent"] == 25
-    assert got["inWork"] is False
-    assert got["assigned"] is False
-    assert got["sortDirection"] == "desc"
+    assert got == {
+        "excludeClientTypes": ["VIP"],
+        "minUntransferredPercent": 25,
+        "inWork": False,
+        "assigned": False,
+    }
 
 
 # Сценарий 7 (негативные): вопрос вне данных и просьба мутации — отказ, данных не трогали.

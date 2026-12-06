@@ -89,36 +89,27 @@ class BriefOut(ApiModel):
 
 class PrioritizeRequest(ApiModel):
     prompt: str = Field(min_length=1, max_length=2000)
-    limit: int = Field(default=20, ge=1, le=100)
 
 
 class CriteriaOut(ApiModel):
+    """Formal selection criteria; the field set mirrors the backend's WorklistFilterRequest.
+
+    None (absent on the wire) means the condition is not applied.
+    """
+
     client_types: list[str] | None = None
     exclude_client_types: list[str] | None = None
-    min_untransferred_percent: float | None = None
-    max_untransferred_percent: float | None = None
+    min_untransferred_percent: float | None = Field(default=None, ge=0, le=100)
+    max_untransferred_percent: float | None = Field(default=None, ge=0, le=100)
     dynamics_categories: list[str] | None = None
     in_work: bool | None = None
     assigned: bool | None = None
     next_contact_overdue: bool | None = None
     has_debt: bool | None = None
-    sort_direction: str = "desc"
-
-
-class PrioritizedItemOut(ApiModel):
-    kcr_code: str
-    organization_name: str
-    score: int
-    untransferred_percent: float | None = None
-    reasons: list[str] = Field(default_factory=list)
 
 
 class PrioritizeOut(ApiModel):
     criteria: CriteriaOut
-    items: list[PrioritizedItemOut] = Field(default_factory=list)
-    explanation: str
-    scanned: int
-    truncated: bool
 
 
 # --------------------------------------------------------------------------------------

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { clearCallList, fetchCallList, generateCallList, previewCallList } from '../../api/worklist';
-import { fetchClientIdsByKcrCodes, takeClient } from '../../api/clients';
+import { takeClient } from '../../api/clients';
 import { errorMessage } from '../../api/errors';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBox, PageHeader, Spinner, Tabs } from '../../components/ui';
 import CallListFilters, { buildCallListFilters, DEFAULT_FILTERS } from './CallListFilters';
 import CallListStats from './CallListStats';
 import CallListTable from './CallListTable';
-import PrioritizePanel from './PrioritizePanel';
+import PrioritizePanel, { EMPTY_PRIORITIZE_STATE } from './PrioritizePanel';
 import './CallListPage.css';
 
 export default function CallListPage() {
@@ -41,9 +41,14 @@ export default function CallListPage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
 
-  // Закрепление приоритетной выборки (режим «По описанию»); key перезапускает панель после успеха
-  const [pinning, setPinning] = useState(false);
-  const [prioritizeKey, setPrioritizeKey] = useState(0);
+  // Состояние панели описания живёт здесь, а не в PrioritizePanel: поддерево вкладки
+  // «Составить список» размонтируется при уходе на «Закреплённый список», но текст,
+  // карточка условий, загрузка и ошибка должны переживать переключение вкладок —
+  // как и предпросмотр. После закрепления списка состояние сбрасывается в пустое.
+  const [promptState, setPromptState] = useState(EMPTY_PRIORITIZE_STATE);
+  const updatePromptState = useCallback((partial) => {
+    setPromptState((prev) => ({ ...prev, ...partial }));
+  }, []);
 
   // Счётчик запусков предпросмотра: смена фильтра обесценивает ответы, летящие в полёте
   const previewRunRef = useRef(0);
@@ -68,13 +73,19 @@ export default function CallListPage() {
     loadActiveCallList();
   }, [loadActiveCallList]);
 
-  // Любое изменение фильтра сбрасывает предпросмотр: закрепить можно только тот список,
-  // который админ реально видел; ответ устаревшего запроса будет проигнорирован.
-  const changeFilter = (name, value) => {
-    setFilters((prev) => ({ ...prev, [name]: value }));
+  // Сброс предпросмотра (смена фильтра, правка описания, смена способа отбора):
+  // закрепить можно только тот список, который админ реально видел; ответы, летящие
+  // в полёте, обесцениваются счётчиком запусков.
+  const resetPreview = () => {
     previewRunRef.current += 1;
     setPreview(null);
     setPreviewLoading(false);
+  };
+
+  // Любое изменение фильтра сбрасывает предпросмотр.
+  const changeFilter = (name, value) => {
+    setFilters((prev) => ({ ...prev, [name]: value }));
+    resetPreview();
   };
 
   // Запуск предпросмотра по текущим фильтрам; повторный запуск, пока грузится прошлый, игнорируем
@@ -96,6 +107,23 @@ export default function CallListPage() {
     }
   };
 
+  // Предпросмотр по критериям из описания: тот же конвейер, что по фильтрам,
+  // с тем же счётчиком запусков — поздний ответ устаревшего запроса игнорируется.
+  const handlePromptCriteria = async (criteria) => {
+    const run = ++previewRunRef.current;
+    setPreviewLoading(true);
+    setError(null);
+    setSuccessMessage(null);
+    try {
+      const clients = await previewCallList(criteria);
+      if (previewRunRef.current === run) setPreview({ clients, request: criteria });
+    } catch (err) {
+      if (previewRunRef.current === run) setError(errorMessage(err));
+    } finally {
+      if (previewRunRef.current === run) setPreviewLoading(false);
+    }
+  };
+
   // Закрепить показанный предпросмотр для всех операторов — тем же запросом, каким он получен
   const handleGenerate = async () => {
     if (!preview || preview.clients.length === 0 || generating) return;
@@ -106,6 +134,7 @@ export default function CallListPage() {
       const summary = await generateCallList(preview.request);
       setCallList(summary);
       setPreview(null);
+      setPromptState(EMPTY_PRIORITIZE_STATE); // панель описания начинает заново, с пустой формой
       setActiveTab('list');
       setSuccessMessage(
         `Список на обзвон успешно составлен и закреплён для всех операторов! Клиентов в списке: ${summary.totalClients}`
@@ -114,39 +143,6 @@ export default function CallListPage() {
       setError(errorMessage(err));
     } finally {
       setGenerating(false);
-    }
-  };
-
-  // Закрепить приоритетную выборку: у ИИ-ответа нет id, поэтому сначала находим клиентов
-  // в реестре по кодам KCR и закрепляем ровно их тем же действием, что и по фильтрам
-  const handlePinPrioritized = async (result) => {
-    if (!result?.items?.length || pinning) return;
-    setPinning(true);
-    setError(null);
-    setSuccessMessage(null);
-    try {
-      const codes = result.items.map((item) => item.kcrCode);
-      const ids = await fetchClientIdsByKcrCodes(codes);
-      const missing = codes.filter((code, index) => ids[index] === null);
-      if (missing.length > 0) {
-        setError(`Не удалось найти в реестре клиентов: ${missing.join(', ')}`);
-        return;
-      }
-      const summary = await generateCallList({ clientIds: ids });
-      setCallList(summary);
-      // Сбрасываем предпросмотр по фильтрам вместе с его ответами, летящими в полёте
-      previewRunRef.current += 1;
-      setPreview(null);
-      setPreviewLoading(false);
-      setPrioritizeKey((v) => v + 1); // панель описания начинает заново, с пустой выборкой
-      setActiveTab('list');
-      setSuccessMessage(
-        `Список на обзвон успешно составлен и закреплён для всех операторов! Клиентов в списке: ${summary.totalClients}`
-      );
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setPinning(false);
     }
   };
 
@@ -185,7 +181,7 @@ export default function CallListPage() {
     { key: 'compose', label: 'Составить список' },
   ];
 
-  // Режим «По фильтрам»: сегодняшние фильтры, подсказка и предпросмотр с закреплением
+  // Режим «По фильтрам»: сегодняшние фильтры и подсказка; предпросмотр общий для обоих режимов
   const filtersMode = (
     <>
       <CallListFilters
@@ -198,38 +194,47 @@ export default function CallListPage() {
         Настройте критерии отбора. Список фильтруется по долговой информации (наличие долга),
         минимальному проценту непереданных документов (порог ТЗ 5%) и признаку низкой динамики.
       </p>
-
-      {previewLoading ? (
-        <Spinner label="Формирование предпросмотра списка…" />
-      ) : (
-        <CallListTable
-          heading={preview ? `Предпросмотр · ${preview.clients.length}` : 'Предпросмотр'}
-          clients={preview?.clients ?? []}
-          emptyText={
-            preview
-              ? 'По выбранным фильтрам клиенты не найдены. Попробуйте ослабить критерии фильтрации.'
-              : 'Настройте критерии отбора и нажмите «Предпросмотр списка».'
-          }
-          actions={
-            preview && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={generating || preview.clients.length === 0}
-                onClick={handleGenerate}
-              >
-                {generating ? 'Закрепляем…' : `Составить список (${preview.clients.length} клиентов)`}
-              </button>
-            )
-          }
-        />
-      )}
     </>
   );
 
-  // Режим «По описанию»: ИИ-выборка со своим закреплением; key обнуляет панель после успеха
+  // Режим «По описанию»: панель условий; её состояние переживает смену вкладок,
+  // а после закрепления списка приходит уже сброшенным (EMPTY_PRIORITIZE_STATE)
   const promptMode = (
-    <PrioritizePanel key={prioritizeKey} onPin={handlePinPrioritized} pinning={pinning} />
+    <PrioritizePanel
+      state={promptState}
+      onStateChange={updatePromptState}
+      onCriteria={handlePromptCriteria}
+      onReset={resetPreview}
+    />
+  );
+
+  // Общий предпросмотр: закрепляем ровно показанный список тем же запросом, каким он получен
+  const previewBlock = previewLoading ? (
+    <Spinner label="Формирование предпросмотра списка…" />
+  ) : (
+    <CallListTable
+      heading={preview ? `Предпросмотр · ${preview.clients.length}` : 'Предпросмотр'}
+      clients={preview?.clients ?? []}
+      emptyText={
+        preview
+          ? 'По выбранным фильтрам клиенты не найдены. Попробуйте ослабить критерии фильтрации.'
+          : composeMode === 'prompt'
+            ? 'Опишите, кого нужно обзвонить, и нажмите «Подобрать».'
+            : 'Настройте критерии отбора и нажмите «Предпросмотр списка».'
+      }
+      actions={
+        preview && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={generating || preview.clients.length === 0}
+            onClick={handleGenerate}
+          >
+            {generating ? 'Закрепляем…' : `Составить список (${preview.clients.length} клиентов)`}
+          </button>
+        )
+      }
+    />
   );
 
   return (
@@ -285,7 +290,11 @@ export default function CallListPage() {
               role="radio"
               aria-checked={composeMode === 'filters'}
               className={`compose-mode ${composeMode === 'filters' ? 'is-active' : ''}`}
-              onClick={() => setComposeMode('filters')}
+              onClick={() => {
+                if (composeMode === 'filters') return; // клик по активному режиму ничего не сбрасывает
+                setComposeMode('filters');
+                resetPreview();
+              }}
             >
               По фильтрам
             </button>
@@ -294,16 +303,21 @@ export default function CallListPage() {
               role="radio"
               aria-checked={composeMode === 'prompt'}
               className={`compose-mode ${composeMode === 'prompt' ? 'is-active' : ''}`}
-              onClick={() => setComposeMode('prompt')}
+              onClick={() => {
+                if (composeMode === 'prompt') return; // клик по активному режиму ничего не сбрасывает
+                setComposeMode('prompt');
+                resetPreview();
+              }}
             >
               По описанию
             </button>
           </div>
 
           {/* Оба режима остаются смонтированными: обёртка не меняется, прячется только
-              неактивная — чтобы результат по описанию не терялся при переключении */}
+              неактивная — предпросмотр при этом сбрасывается; смена вкладок его не трогает */}
           <div hidden={composeMode !== 'filters'}>{filtersMode}</div>
           <div hidden={composeMode !== 'prompt'}>{promptMode}</div>
+          {previewBlock}
         </>
       )}
     </>

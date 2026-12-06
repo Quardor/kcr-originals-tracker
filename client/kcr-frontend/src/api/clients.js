@@ -46,22 +46,6 @@ export function takeClient(id) {
 }
 
 /**
- * id клиентов по кодам KCR, в порядке входных кодов (null — точного совпадения в реестре нет).
- * Нужен для закрепления приоритетной выборки: у ИИ-ответа только коды, а бэкенд закрепляет по id.
- * @param {string[]} kcrCodes
- * @returns {Promise<Array<number|null>>}
- */
-export async function fetchClientIdsByKcrCodes(kcrCodes) {
-  return Promise.all(
-    kcrCodes.map(async (kcrCode) => {
-      const page = await fetchClients({ search: kcrCode, size: 100 });
-      const found = page.content.find((client) => client.kcrCode === kcrCode);
-      return found ? found.id : null;
-    }),
-  );
-}
-
-/**
  * Переназначение ответственного (админ): assigneeId = id | null (null — освободить).
  * Эндпоинт одноцелевой: тело применяется целиком.
  */
