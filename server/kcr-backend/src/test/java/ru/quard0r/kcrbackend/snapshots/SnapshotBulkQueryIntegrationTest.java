@@ -6,6 +6,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -35,6 +36,9 @@ class SnapshotBulkQueryIntegrationTest
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @Test
     void bulkSnapshotsGroupedByClientWithinPeriod() throws Exception
@@ -144,14 +148,9 @@ class SnapshotBulkQueryIntegrationTest
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception
     {
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))
-                .andExpect(status().isCreated());
-        if (promoteToAdmin)
-        {
-            jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE username = ?", username);
-        }
+        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username, passwordEncoder.encode("password123"), username,
+                promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))

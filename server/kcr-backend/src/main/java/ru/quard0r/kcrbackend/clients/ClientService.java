@@ -10,6 +10,8 @@ import ru.quard0r.kcrbackend.clients.dto.AssignmentUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientCreateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientResponse;
 import ru.quard0r.kcrbackend.clients.dto.ClientUpdateRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserResponse;
 import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
 import ru.quard0r.kcrbackend.clients.events.ClientEventService;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
@@ -230,12 +232,29 @@ public class ClientService {
             return ClientResponse.from(client);
         }
         String previous = client.getAssignee() == null ? "—"
-                : client.getAssignee().getUsername();
-        String next = target == null ? "освобождён" : target.getUsername();
+                : client.getAssignee().getDisplayName();
+        String next = target == null ? "освобождён" : target.getDisplayName();
         client.setAssignee(target);
         eventService.record(client, admin, ClientEventType.ASSIGNEE_CHANGED,
                 "Ответственный: %s → %s".formatted(previous, next));
         return ClientResponse.from(clientRepository.save(client));
+    }
+
+    @Transactional
+    public ReleaseByUserResponse releaseByUser(ReleaseByUserRequest request, User admin) {
+        User releasedUser = userRepository.findById(request.userId())
+                .orElseThrow(() -> new DomainException(ErrorCode.USER_NOT_FOUND));
+        List<Long> releasedIds = clientRepository.releaseAllFromUserReturningIds(request.userId());
+        if (!releasedIds.isEmpty()) {
+            for (Client client : clientRepository.findAllById(releasedIds)) {
+                eventService.record(client, admin, ClientEventType.ASSIGNEE_CHANGED,
+                        "Ответственный: %s → освобождён".formatted(releasedUser.getDisplayName()));
+            }
+        }
+        return ReleaseByUserResponse.builder()
+                .userId(request.userId())
+                .releasedCount(releasedIds.size())
+                .build();
     }
 
     @Transactional

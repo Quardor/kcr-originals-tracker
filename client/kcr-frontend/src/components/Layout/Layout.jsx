@@ -28,6 +28,7 @@ export default function Layout() {
           <nav className="nav" aria-label="Основная навигация">
             <NavLink to="/clients">Реестр</NavLink>
             <NavLink to="/today">Сегодня</NavLink>
+            {isAdmin && <NavLink to="/admin">Администрирование</NavLink>}
             {isAdmin && <NavLink to="/import">Импорт</NavLink>}
             <NavLink to="/call-list">Подбор клиентов</NavLink>
             <NavLink to="/ai/analytics">Аналитика</NavLink>
@@ -35,9 +36,9 @@ export default function Layout() {
           </nav>
 
           <div className="header-user">
-            <span className="avatar" aria-hidden="true">{initials(user?.username)}</span>
+            <span className="avatar" aria-hidden="true">{initials(user?.displayName)}</span>
             <div className="header-user-text">
-              <span className="header-user-name">{user?.username}</span>
+              <span className="header-user-name">{user?.displayName}</span>
               <span className="header-user-role">{roleLabel(user?.role)}</span>
             </div>
             <button type="button" className="header-logout" onClick={handleLogout}>

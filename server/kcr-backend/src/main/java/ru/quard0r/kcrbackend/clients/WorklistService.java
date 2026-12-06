@@ -133,7 +133,8 @@ public class WorklistService
                     .position(i)
                     .build());
 
-            responseClients.add(CallListClientResponse.from(client, debtInfo, now, admin.getUsername()));
+            responseClients.add(CallListClientResponse.from(
+                    client, debtInfo, now, admin.getDisplayName()));
         }
 
         callListItemRepository.saveAll(itemsToSave);
@@ -141,7 +142,7 @@ public class WorklistService
         return CallListSummaryResponse.builder()
                 .totalClients(responseClients.size())
                 .updatedAt(now)
-                .updatedByUsername(admin.getUsername())
+                .updatedByDisplayName(admin.getDisplayName())
                 .clients(responseClients)
                 .build();
     }
@@ -167,14 +168,14 @@ public class WorklistService
             ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
 
             responseClients.add(CallListClientResponse.from(
-                    client, debtInfo, item.getCreatedAt(), item.getCreatedBy().getUsername()));
+                    client, debtInfo, item.getCreatedAt(), item.getCreatedBy().getDisplayName()));
         }
 
         CallListItem first = items.get(0);
         return CallListSummaryResponse.builder()
                 .totalClients(responseClients.size())
                 .updatedAt(first.getCreatedAt())
-                .updatedByUsername(first.getCreatedBy().getUsername())
+                .updatedByDisplayName(first.getCreatedBy().getDisplayName())
                 .clients(responseClients)
                 .build();
     }
@@ -280,7 +281,7 @@ public class WorklistService
         return CallListSummaryResponse.builder()
                 .totalClients(0)
                 .updatedAt(null)
-                .updatedByUsername(null)
+                .updatedByDisplayName(null)
                 .clients(Collections.emptyList())
                 .build();
     }

@@ -102,7 +102,7 @@ export default function CallListTable({
               <SortableTh field="stage" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
                 Этап работы
               </SortableTh>
-              <SortableTh field="assigneeUsername" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
+              <SortableTh field="assigneeDisplayName" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
                 Ответственный
               </SortableTh>
               {onTakeClient && <th>Действие</th>}
@@ -144,9 +144,9 @@ export default function CallListTable({
                     <StageBadge stage={client.stage} />
                   </td>
                   <td>
-                    {client.assigneeUsername ? (
+                    {client.assigneeDisplayName ? (
                       <span className={isAssignedToMe ? 'badge badge-ok' : ''}>
-                        {client.assigneeUsername}
+                        {client.assigneeDisplayName}
                       </span>
                     ) : (
                       <span className="muted">Свободен</span>

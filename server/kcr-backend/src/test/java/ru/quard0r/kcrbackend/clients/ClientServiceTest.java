@@ -22,6 +22,8 @@ import ru.quard0r.kcrbackend.clients.dto.AssignmentUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientCreateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientResponse;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserResponse;
 import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
 import ru.quard0r.kcrbackend.clients.events.ClientEventService;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
@@ -50,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -114,6 +117,7 @@ class ClientServiceTest {
         return User.builder()
                 .id(id)
                 .username(username)
+                .displayName(username)
                 .password("password123")
                 .role(role)
                 .build();
@@ -325,7 +329,7 @@ class ClientServiceTest {
         ClientResponse response = clientService.take(1L, operator);
 
         assertEquals(7L, response.assigneeId());
-        assertEquals("operator", response.assigneeUsername());
+        assertEquals("operator", response.assigneeDisplayName());
         assertEquals(WorkStage.FIRST_CALL, response.stage());
         verify(eventService).record(assigned, operator, ClientEventType.ASSIGNEE_CHANGED,
                 "Взят в работу: operator");
@@ -502,5 +506,50 @@ class ClientServiceTest {
         assertEquals(WorkStage.FIRST_CALL, response.stage());
         verify(eventService, never()).record(any(), any(), any(), any());
         verify(clientRepository, never()).save(any());
+    }
+
+    @Test
+    void releaseByUserReleasesAllClientsInBulkAndRecordsEventPerClient() {
+        User admin = user(1L, "admin", Role.ADMIN);
+        Client first = client();
+        Client second = client();
+        second.setId(2L);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "operator", Role.OPERATOR)));
+        when(clientRepository.releaseAllFromUserReturningIds(7L)).thenReturn(List.of(1L, 2L));
+        when(clientRepository.findAllById(List.of(1L, 2L))).thenReturn(List.of(first, second));
+
+        ReleaseByUserResponse response = clientService.releaseByUser(new ReleaseByUserRequest(7L), admin);
+
+        assertEquals(7L, response.userId());
+        assertEquals(2, response.releasedCount());
+        verify(eventService, times(2)).record(any(), any(), any(), any());
+        verify(eventService).record(first, admin, ClientEventType.ASSIGNEE_CHANGED,
+                "Ответственный: operator → освобождён");
+        verify(eventService).record(second, admin, ClientEventType.ASSIGNEE_CHANGED,
+                "Ответственный: operator → освобождён");
+    }
+
+    @Test
+    void releaseByUserReturnsZeroReleasedForUserWithoutClients() {
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "operator", Role.OPERATOR)));
+        when(clientRepository.releaseAllFromUserReturningIds(7L)).thenReturn(List.of());
+
+        ReleaseByUserResponse response = clientService.releaseByUser(
+                new ReleaseByUserRequest(7L), user(1L, "admin", Role.ADMIN));
+
+        assertEquals(0, response.releasedCount());
+        verify(clientRepository, never()).findAllById(any());
+        verify(eventService, never()).record(any(), any(), any(), any());
+    }
+
+    @Test
+    void releaseByUserThrowsForUnknownUser() {
+        when(userRepository.findById(99L)).thenReturn(Optional.empty());
+
+        DomainException exception = assertThrows(DomainException.class,
+                () -> clientService.releaseByUser(new ReleaseByUserRequest(99L),
+                        user(1L, "admin", Role.ADMIN)));
+        assertEquals(ErrorCode.USER_NOT_FOUND, exception.getErrorCode());
+        verify(clientRepository, never()).releaseAllFromUserReturningIds(any());
     }
 }

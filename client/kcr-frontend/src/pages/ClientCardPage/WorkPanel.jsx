@@ -70,7 +70,7 @@ export default function WorkPanel({ client, isAdmin, ownClient, users, busy, run
               <option value="">Назначить ответственного…</option>
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.username} ({u.role === 'ADMIN' ? 'админ' : 'оператор'})
+                  {u.displayName} ({u.role === 'ADMIN' ? 'админ' : 'оператор'})
                 </option>
               ))}
             </select>

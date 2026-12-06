@@ -68,9 +68,9 @@ export default function ClientsTable({ clients, sortBy, sortDir, onSort }) {
                 </td>
                 <td>
                   <div className="cell-stack">
-                    <span>{client.assigneeUsername ?? 'Свободен'}</span>
+                    <span>{client.assigneeDisplayName ?? 'Свободен'}</span>
                     <span className="cell-stack-sub">
-                      {client.assigneeUsername ? (client.manager ? `Менеджер: ${client.manager}` : 'В работе') : 'Без ответственного'}
+                      {client.assigneeDisplayName ? (client.manager ? `Менеджер: ${client.manager}` : 'В работе') : 'Без ответственного'}
                     </span>
                   </div>
                 </td>

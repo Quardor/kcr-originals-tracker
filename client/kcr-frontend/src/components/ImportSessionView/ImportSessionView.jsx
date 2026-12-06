@@ -258,12 +258,12 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
   if (session?.reportingPeriod) meta.push(`период: ${session.reportingPeriod}`);
   if (session?.snapshotDate) meta.push(`дата среза: ${formatDay(session.snapshotDate)}`);
 
-  const people = [`Загрузил: ${session?.createdByUsername ?? '—'} ${formatDateTime(session?.createdAt)}`];
+  const people = [`Загрузил: ${session?.createdByDisplayName ?? '—'} ${formatDateTime(session?.createdAt)}`];
   if (applied) {
-    people.push(`Применил: ${session.appliedByUsername ?? '—'} ${formatDateTime(session.appliedAt)}`);
+    people.push(`Применил: ${session.appliedByDisplayName ?? '—'} ${formatDateTime(session.appliedAt)}`);
   }
   if (session?.status === 'REJECTED') {
-    people.push(`Отменил: ${session.rejectedByUsername ?? '—'} ${formatDateTime(session.rejectedAt)}`);
+    people.push(`Отменил: ${session.rejectedByDisplayName ?? '—'} ${formatDateTime(session.rejectedAt)}`);
   }
 
   const rowTabs = session && session.status !== 'REJECTED'

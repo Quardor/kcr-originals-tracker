@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -44,6 +45,9 @@ class OperatorCycleIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @AfterEach
     void deleteCycleClients() {
         jdbcTemplate.update("DELETE FROM sanctions WHERE claim_id IN ("
@@ -73,7 +77,7 @@ class OperatorCycleIntegrationTest {
         mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"assigneeUsername\":\"opr-a-" + suffix + "\"")))
+                .andExpect(content().string(containsString("\"assigneeDisplayName\":\"opr-a-" + suffix + "\"")))
                 .andExpect(content().string(containsString("\"stage\":\"FIRST_CALL\"")));
 
         mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
@@ -98,7 +102,7 @@ class OperatorCycleIntegrationTest {
                                 + "\"stage\":\"FIRST_CALL\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(content().string(containsString("\"callResult\":\"CONNECTED\"")))
-                .andExpect(content().string(containsString("\"authorUsername\":\"opr-a-" + suffix + "\"")));
+                .andExpect(content().string(containsString("\"authorDisplayName\":\"opr-a-" + suffix + "\"")));
 
         assertEquals(nextContact, jdbcTemplate.queryForObject(
                 "SELECT next_contact_at FROM clients WHERE id = ?", LocalDate.class, clientId));
@@ -228,7 +232,7 @@ class OperatorCycleIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"assigneeId\":" + otherOperatorId + "}"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"assigneeUsername\":\"opr-b-" + suffix + "\"")));
+                .andExpect(content().string(containsString("\"assigneeDisplayName\":\"opr-b-" + suffix + "\"")));
 
         mockMvc.perform(patch("/api/v1/clients/" + clientId + "/assignment")
                         .header("Authorization", "Bearer " + adminToken)
@@ -242,7 +246,7 @@ class OperatorCycleIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"assigneeId\":null}"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"assigneeUsername\":null")));
+                .andExpect(content().string(containsString("\"assigneeDisplayName\":null")));
 
         mockMvc.perform(get("/api/v1/users")
                         .header("Authorization", "Bearer " + operatorToken))
@@ -348,7 +352,7 @@ class OperatorCycleIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"COMMENT\",\"comment\":\"Комментарий администратора\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(content().string(containsString("\"authorUsername\":\"opr-adm-" + suffix + "\"")));
+                .andExpect(content().string(containsString("\"authorDisplayName\":\"opr-adm-" + suffix + "\"")));
     }
 
     @Test
@@ -379,13 +383,9 @@ class OperatorCycleIntegrationTest {
     }
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))
-                .andExpect(status().isCreated());
-        if (promoteToAdmin) {
-            jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE username = ?", username);
-        }
+        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username, passwordEncoder.encode("password123"), username,
+                promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))

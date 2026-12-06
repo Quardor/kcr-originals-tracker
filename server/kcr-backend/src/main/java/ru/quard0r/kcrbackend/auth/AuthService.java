@@ -5,17 +5,13 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.quard0r.kcrbackend.auth.dto.LoginRequest;
-import ru.quard0r.kcrbackend.auth.dto.RegisterRequest;
 import ru.quard0r.kcrbackend.auth.dto.AuthResponse;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
-import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
-import ru.quard0r.kcrbackend.users.repository.UserRepository;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 import ru.quard0r.kcrbackend.security.JwtService;
 
@@ -23,33 +19,11 @@ import ru.quard0r.kcrbackend.security.JwtService;
 @RequiredArgsConstructor
 public class AuthService {
 
-    private final UserRepository userRepository;
-
-    private final PasswordEncoder passwordEncoder;
-
     private final AuthenticationManager authenticationManager;
 
     private final RefreshTokenService refreshTokenService;
     private final JwtService jwtService;
     private final AccountLockoutService accountLockoutService;
-
-    @Transactional
-    public AuthResponse register(RegisterRequest request) {
-        if (userRepository.existsByUsername(request.username())) {
-            throw new DomainException(ErrorCode.USERNAME_ALREADY_TAKEN);
-        }
-        if (request.email() != null && userRepository.existsByEmail(request.email())) {
-            throw new DomainException(ErrorCode.EMAIL_ALREADY_TAKEN);
-        }
-
-        User user = userRepository.save(User.builder()
-                .username(request.username())
-                .password(passwordEncoder.encode(request.password()))
-                .email(request.email())
-                .role(Role.OPERATOR)
-                .build());
-        return issueTokens(user);
-    }
 
     @Transactional
     public AuthResponse login(LoginRequest request) {

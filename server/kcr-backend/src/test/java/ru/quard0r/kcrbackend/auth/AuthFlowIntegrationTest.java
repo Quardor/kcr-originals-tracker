@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -24,7 +25,6 @@ import java.util.regex.Pattern;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -42,6 +42,9 @@ class AuthFlowIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @Value("${app.security.auth-rate-limit.capacity}")
     private int rateLimitCapacity;
 
@@ -53,14 +56,15 @@ class AuthFlowIntegrationTest {
         String username = "ituser-" + UUID.randomUUID();
         String password = "password123";
 
-        MvcResult register = mockMvc.perform(post("/api/v1/auth/register")
+        seedUser(username, password);
+
+        MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isCreated())
+                .andExpect(status().isOk())
                 .andReturn();
-        String registerBody = register.getResponse().getContentAsString();
-        String accessToken = extractField(registerBody, "accessToken");
-        String refreshToken = extractField(registerBody, "refreshToken");
+        String accessToken = extractField(login.getResponse().getContentAsString(), "accessToken");
+        String refreshToken = extractField(login.getResponse().getContentAsString(), "refreshToken");
         assertNotEquals("", accessToken);
         assertNotEquals("", refreshToken);
         assertEquals(0, countByTokenHash(refreshToken));
@@ -78,7 +82,7 @@ class AuthFlowIntegrationTest {
         mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isNotFound());
 
         mockMvc.perform(get("/api/persons").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNotFound());
@@ -111,12 +115,14 @@ class AuthFlowIntegrationTest {
         String username = "ituser-" + UUID.randomUUID();
         String password = "password123";
 
-        MvcResult register = mockMvc.perform(post("/api/v1/auth/register")
+        seedUser(username, password);
+
+        MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isCreated())
+                .andExpect(status().isOk())
                 .andReturn();
-        String refreshToken = extractField(register.getResponse().getContentAsString(), "refreshToken");
+        String refreshToken = extractField(login.getResponse().getContentAsString(), "refreshToken");
 
         int threads = 4;
         ExecutorService executor = Executors.newFixedThreadPool(threads);
@@ -169,20 +175,22 @@ class AuthFlowIntegrationTest {
         String username = "ituser-" + UUID.randomUUID();
         String password = "password123";
 
-        MvcResult register = mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String accessToken = extractField(register.getResponse().getContentAsString(), "accessToken");
-        String registerRefreshToken = extractField(register.getResponse().getContentAsString(), "refreshToken");
+        seedUser(username, password);
 
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isOk())
                 .andReturn();
-        String loginRefreshToken = extractField(login.getResponse().getContentAsString(), "refreshToken");
+        String accessToken = extractField(login.getResponse().getContentAsString(), "accessToken");
+        String firstRefreshToken = extractField(login.getResponse().getContentAsString(), "refreshToken");
+
+        MvcResult secondLogin = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String loginRefreshToken = extractField(secondLogin.getResponse().getContentAsString(), "refreshToken");
 
         mockMvc.perform(post("/api/v1/auth/logout"))
                 .andExpect(status().isUnauthorized());
@@ -193,7 +201,7 @@ class AuthFlowIntegrationTest {
 
         mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"refreshToken\":\"" + registerRefreshToken + "\"}"))
+                        .content("{\"refreshToken\":\"" + firstRefreshToken + "\"}"))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/auth/refresh")
@@ -212,10 +220,7 @@ class AuthFlowIntegrationTest {
         String username = "ituser-" + UUID.randomUUID();
         String password = "password123";
 
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isCreated());
+        seedUser(username, password);
 
         for (int i = 0; i < maxFailedAttempts; i++) {
             mockMvc.perform(post("/api/v1/auth/login")
@@ -249,12 +254,9 @@ class AuthFlowIntegrationTest {
         String username = "ituser-" + UUID.randomUUID();
         String password = "password123";
 
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isCreated());
+        seedUser(username, password);
 
-        int allowedLogins = rateLimitCapacity - 1;
+        int allowedLogins = rateLimitCapacity;
         for (int i = 0; i < allowedLogins; i++) {
             mockMvc.perform(post("/api/v1/auth/login")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -271,12 +273,14 @@ class AuthFlowIntegrationTest {
     @Test
     void accessTokenOfDeletedUserIsRejectedWith401() throws Exception {
         String username = "ituser-" + UUID.randomUUID();
-        MvcResult register = mockMvc.perform(post("/api/v1/auth/register")
+        seedUser(username, "password123");
+
+        MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))
-                .andExpect(status().isCreated())
+                .andExpect(status().isOk())
                 .andReturn();
-        String accessToken = extractField(register.getResponse().getContentAsString(), "accessToken");
+        String accessToken = extractField(login.getResponse().getContentAsString(), "accessToken");
 
         jdbcTemplate.update(
                 "DELETE FROM refresh_tokens WHERE user_id = (SELECT id FROM users WHERE username = ?)",
@@ -289,45 +293,20 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
-    void registerNormalizesEmailBeforeValidationAndUniquenessCheck() throws Exception {
-        String suffix = UUID.randomUUID().toString().substring(0, 8);
-        String email = "itmail-" + suffix + "@mail.com";
-
+    void registerIsClosedForPublicAndRespondsNotFound() throws Exception {
         mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"itmail-a-" + suffix + "\",\"password\":\"password123\","
-                                + "\"email\":\" " + email + " \"}"))
-                .andExpect(status().isCreated());
-
-        assertEquals(email, jdbcTemplate.queryForObject(
-                "SELECT email FROM users WHERE username = ?", String.class, "itmail-a-" + suffix));
-
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"itmail-b-" + suffix + "\",\"password\":\"password123\","
-                                + "\"email\":\"" + email + "\"}"))
-                .andExpect(status().isConflict());
-
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"itmail-c-" + suffix + "\",\"password\":\"password123\","
-                                + "\"email\":\"   \"}"))
-                .andExpect(status().isCreated());
-
-        assertNull(jdbcTemplate.queryForObject(
-                "SELECT email FROM users WHERE username = ?", String.class, "itmail-c-" + suffix));
+                        .content("{\"username\":\"ghost-" + UUID.randomUUID() + "\",\"password\":\"password123\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
-    void usernameAndEmailUniquenessAndLoginAreCaseInsensitive() throws Exception {
+    void loginIsCaseInsensitiveToUsernameCase() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String username = "caseuser-" + suffix;
         String password = "password123";
 
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"CaseUser-" + suffix + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isCreated());
+        seedUser(username, password);
 
         assertEquals(username, jdbcTemplate.queryForObject(
                 "SELECT username FROM users WHERE lower(username) = ?", String.class, username));
@@ -336,26 +315,12 @@ class AuthFlowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"CASEUSER-" + suffix.toUpperCase() + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isOk());
+    }
 
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"CASEUSER-" + suffix.toUpperCase() + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isConflict());
-
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"caseb-" + suffix + "\",\"password\":\"" + password + "\","
-                                + "\"email\":\"Mixed.Case-" + suffix + "@Mail.COM\"}"))
-                .andExpect(status().isCreated());
-
-        assertEquals("mixed.case-" + suffix + "@mail.com", jdbcTemplate.queryForObject(
-                "SELECT email FROM users WHERE username = ?", String.class, "caseb-" + suffix));
-
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"casec-" + suffix + "\",\"password\":\"" + password + "\","
-                                + "\"email\":\"mixed.case-" + suffix + "@mail.com\"}"))
-                .andExpect(status().isConflict());
+    private void seedUser(String username, String password) {
+        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) "
+                        + "VALUES (?, ?, ?, 'OPERATOR')",
+                username, passwordEncoder.encode(password), username);
     }
 
     private record RefreshResponse(int status, String body) {

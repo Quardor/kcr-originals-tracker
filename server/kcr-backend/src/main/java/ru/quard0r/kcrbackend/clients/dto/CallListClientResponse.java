@@ -20,7 +20,7 @@ public record CallListClientResponse(
         ClientType clientType,
         WorkStage stage,
         Long assigneeId,
-        String assigneeUsername,
+        String assigneeDisplayName,
         LocalDate nextContactAt,
         Integer totalDocuments,
         Integer notTransferredDocuments,
@@ -30,10 +30,10 @@ public record CallListClientResponse(
         String reportingPeriod,
         LocalDate snapshotDate,
         Instant addedAt,
-        String addedByUsername
+        String addedByDisplayName
 ) {
     public static CallListClientResponse from(Client client, ClientDebtInfo debtInfo,
-                                              Instant addedAt, String addedByUsername)
+                                              Instant addedAt, String addedByDisplayName)
     {
         return CallListClientResponse.builder()
                 .clientId(client.getId())
@@ -44,7 +44,7 @@ public record CallListClientResponse(
                 .clientType(client.getClientType())
                 .stage(client.getStage())
                 .assigneeId(client.getAssignee() != null ? client.getAssignee().getId() : null)
-                .assigneeUsername(client.getAssignee() != null ? client.getAssignee().getUsername() : null)
+                .assigneeDisplayName(client.getAssignee() != null ? client.getAssignee().getDisplayName() : null)
                 .nextContactAt(client.getNextContactAt())
                 .totalDocuments(debtInfo != null ? debtInfo.totalDocuments() : null)
                 .notTransferredDocuments(debtInfo != null ? debtInfo.notTransferredDocuments() : 0)
@@ -54,7 +54,7 @@ public record CallListClientResponse(
                 .reportingPeriod(debtInfo != null ? debtInfo.reportingPeriod() : null)
                 .snapshotDate(debtInfo != null ? debtInfo.snapshotDate() : null)
                 .addedAt(addedAt)
-                .addedByUsername(addedByUsername)
+                .addedByDisplayName(addedByDisplayName)
                 .build();
     }
 }

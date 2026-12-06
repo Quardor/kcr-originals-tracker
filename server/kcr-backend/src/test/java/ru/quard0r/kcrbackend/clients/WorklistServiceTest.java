@@ -98,7 +98,7 @@ class WorklistServiceTest
     @BeforeEach
     void setUp()
     {
-        admin = User.builder().id(1L).username("admin").role(Role.ADMIN).build();
+        admin = User.builder().id(1L).username("admin").displayName("admin").role(Role.ADMIN).build();
 
         client1 = Client.builder()
                 .id(10L)
@@ -185,7 +185,7 @@ class WorklistServiceTest
         verify(eventService).record(eq(client1), eq(admin), eq(ClientEventType.STAGE_CHANGED), any());
 
         assertEquals(1, response.totalClients());
-        assertEquals("admin", response.updatedByUsername());
+        assertEquals("admin", response.updatedByDisplayName());
         assertEquals(client1.getId(), response.clients().get(0).clientId());
     }
 
@@ -206,7 +206,7 @@ class WorklistServiceTest
         CallListSummaryResponse response = worklistService.getCallList();
 
         assertEquals(1, response.totalClients());
-        assertEquals("admin", response.updatedByUsername());
+        assertEquals("admin", response.updatedByDisplayName());
         assertEquals(client1.getId(), response.clients().get(0).clientId());
         assertEquals(10, response.clients().get(0).notTransferredDocuments());
     }

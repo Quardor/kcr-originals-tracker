@@ -43,7 +43,7 @@ export default function CallListStats({ callList, onClear, canClear }) {
         </span>
         <span className="stat-note">
           {callList.updatedAt
-            ? `${callList.updatedByUsername ?? 'администратором'} · ${formatDateTime(callList.updatedAt)}`
+            ? `${callList.updatedByDisplayName ?? 'администратором'} · ${formatDateTime(callList.updatedAt)}`
             : 'Ещё не составлен'}
         </span>
         {canClear && (

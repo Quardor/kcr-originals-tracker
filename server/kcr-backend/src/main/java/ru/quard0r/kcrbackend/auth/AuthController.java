@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.quard0r.kcrbackend.auth.dto.LoginRequest;
 import ru.quard0r.kcrbackend.auth.dto.RefreshRequest;
-import ru.quard0r.kcrbackend.auth.dto.RegisterRequest;
 import ru.quard0r.kcrbackend.auth.dto.AuthResponse;
 import ru.quard0r.kcrbackend.security.AuthRateLimiter;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
@@ -28,14 +27,6 @@ public class AuthController {
     private final AuthService authService;
 
     private final AuthRateLimiter authRateLimiter;
-
-    @PostMapping("/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request,
-                                                 HttpServletRequest httpRequest)
-    {
-        authRateLimiter.check(request.username(), clientIp(httpRequest));
-        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
-    }
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,

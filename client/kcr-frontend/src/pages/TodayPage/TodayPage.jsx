@@ -24,7 +24,7 @@ function TaskRow({ client }) {
           <span className="cell-code">{client.kcrCode}</span>
         </div>
         <span className="task-stage">{stageLabel(client.stage)}</span>
-        <span className="task-assignee">{client.assigneeUsername ?? 'Не взят'}</span>
+        <span className="task-assignee">{client.assigneeDisplayName ?? 'Не взят'}</span>
         <span className="task-arrow" aria-hidden="true">→</span>
       </Link>
     </li>

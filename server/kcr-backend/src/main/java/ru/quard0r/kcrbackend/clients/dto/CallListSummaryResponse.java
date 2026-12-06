@@ -9,6 +9,6 @@ import java.util.List;
 public record CallListSummaryResponse(
         int totalClients,
         Instant updatedAt,
-        String updatedByUsername,
+        String updatedByDisplayName,
         List<CallListClientResponse> clients
 ) {}

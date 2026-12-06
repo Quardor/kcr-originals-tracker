@@ -26,4 +26,12 @@ public interface ClientRepository extends JpaRepository<Client, Long>, JpaSpecif
             + " AND c.stage = ru.quard0r.kcrbackend.clients.model.WorkStage.IN_POOL")
     int takeIfFreeInPool(@Param("clientId") Long clientId, @Param("userId") Long userId,
             @Param("targetStage") WorkStage targetStage);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "UPDATE clients SET assignee_id = NULL WHERE assignee_id = :userId RETURNING id",
+            nativeQuery = true)
+    List<Long> releaseAllFromUserReturningIds(@Param("userId") Long userId);
+
+    @Query("SELECT c FROM Client c LEFT JOIN FETCH c.assignee WHERE c.id IN :clientIds")
+    List<Client> findAllByIdWithAssignee(@Param("clientIds") Collection<Long> clientIds);
 }

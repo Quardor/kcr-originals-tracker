@@ -160,7 +160,7 @@ export default function AiAnalyticsPage() {
                   <tr key={item.kcrCode}>
                     <td><span className="badge badge-code">{item.kcrCode}</span></td>
                     <td>{item.organizationName}</td>
-                    <td>{item.assigneeUsername ?? '—'}</td>
+                    <td>{item.assigneeDisplayName ?? '—'}</td>
                     <td>{item.reportingPeriod}</td>
                     <td>{item.notTransferredDocuments} из {item.totalDocuments ?? '—'}</td>
                     <td><span className="ai-score">{item.percentNotTransferred}</span></td>
