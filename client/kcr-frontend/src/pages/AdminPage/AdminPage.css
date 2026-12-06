@@ -1,0 +1,10 @@
+/* Страница «Администрирование»: таблица пользователей + форма создания. */
+
+.admin-users-action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.admin-create-grid {
+  margin-top: var(--space-2);
+}

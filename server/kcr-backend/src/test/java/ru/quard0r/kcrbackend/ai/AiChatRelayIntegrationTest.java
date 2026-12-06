@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -67,6 +68,9 @@ class AiChatRelayIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     static {
         ml.setDispatcher(new Dispatcher() {
@@ -266,8 +270,9 @@ class AiChatRelayIntegrationTest {
     }
 
     private String registerAndLogin(String username) throws Exception {
+        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, 'OPERATOR')",
+                username, passwordEncoder.encode("password123"), username);
         Map<String, Object> credentials = Map.of("username", username, "password", "password123");
-        assertEquals(201, post("/api/v1/auth/register", null, credentials).statusCode());
         JsonNode login = JSON.readTree(post("/api/v1/auth/login", null, credentials).body());
         return login.get("accessToken").asString();
     }

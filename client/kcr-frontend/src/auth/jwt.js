@@ -1,7 +1,8 @@
 /**
  * Декод payload access-токена — только для отображения (имя, роль) и маршрутизации UI.
  * Настоящая проверка прав выполняет бэкенд; спрятать здесь нельзя ничего ценного.
- * Claims бэкенда: sub (id), preferred_username, email, roles (строка ADMIN|OPERATOR), jti.
+ * Claims бэкенда: sub (id), preferred_username, display_name, email,
+ * roles (строка ADMIN|OPERATOR), jti.
  */
 export function decodeUser(accessToken) {
   if (!accessToken) return null;
@@ -17,6 +18,8 @@ export function decodeUser(accessToken) {
     return {
       id: claims.sub != null ? Number(claims.sub) : null,
       username: claims.preferred_username ?? '',
+      // display_name появился позже остальных: у старых токенов его нет — показываем логин.
+      displayName: claims.display_name ?? claims.preferred_username ?? '',
       role: typeof claims.roles === 'string' ? claims.roles : null,
     };
   } catch {

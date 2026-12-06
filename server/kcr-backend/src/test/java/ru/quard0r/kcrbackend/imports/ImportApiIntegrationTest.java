@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -62,6 +63,9 @@ class ImportApiIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -118,7 +122,7 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.session.id").value((int) sessionId))
                 .andExpect(jsonPath("$.session.importType").value("CLIENTS"))
                 .andExpect(jsonPath("$.session.status").value("PREVIEWED"))
-                .andExpect(jsonPath("$.session.createdByUsername").value(adminUsername))
+                .andExpect(jsonPath("$.session.createdByDisplayName").value(adminUsername))
                 .andExpect(jsonPath("$.session.rowsTotal").value(3))
                 .andExpect(jsonPath("$.session.createCount").value(1))
                 .andExpect(jsonPath("$.session.updateCount").value(1))
@@ -144,7 +148,7 @@ class ImportApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value((int) sessionId))
                 .andExpect(jsonPath("$.status").value("APPLIED"))
-                .andExpect(jsonPath("$.appliedByUsername").value(adminUsername));
+                .andExpect(jsonPath("$.appliedByDisplayName").value(adminUsername));
         assertEquals("New Name", organizationName(existingCode));
         assertEquals("123456789012", inn(existingCode));
         assertEquals("Импорт М.", manager(existingCode));
@@ -1262,13 +1266,9 @@ class ImportApiIntegrationTest {
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
         createdUsernames.add(username);
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))
-                .andExpect(status().isCreated());
-        if (promoteToAdmin) {
-            jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE username = ?", username);
-        }
+        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username, passwordEncoder.encode("password123"), username,
+                promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))

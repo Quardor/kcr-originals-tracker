@@ -14,9 +14,9 @@ public record ImportSessionResponse(
         LocalDate snapshotDate, String reportingPeriod, List<String> skippedSheets,
         int rowsTotal, int createCount, int updateCount, int unchangedCount, int unmatchedCount, int issueCount,
         Long duplicateSessionId,
-        Long createdById, String createdByUsername, Instant createdAt,
-        Long appliedById, String appliedByUsername, Instant appliedAt,
-        Long rejectedById, String rejectedByUsername, Instant rejectedAt
+        Long createdById, String createdByDisplayName, Instant createdAt,
+        Long appliedById, String appliedByDisplayName, Instant appliedAt,
+        Long rejectedById, String rejectedByDisplayName, Instant rejectedAt
 ) {
     public static ImportSessionResponse from(ImportSession session)
     {
@@ -38,13 +38,13 @@ public record ImportSessionResponse(
                 .duplicateSessionId(session.getDuplicateSession() == null
                         ? null : session.getDuplicateSession().getId())
                 .createdById(userId(session.getCreatedBy()))
-                .createdByUsername(username(session.getCreatedBy()))
+                .createdByDisplayName(displayName(session.getCreatedBy()))
                 .createdAt(session.getCreatedAt())
                 .appliedById(userId(session.getAppliedBy()))
-                .appliedByUsername(username(session.getAppliedBy()))
+                .appliedByDisplayName(displayName(session.getAppliedBy()))
                 .appliedAt(session.getAppliedAt())
                 .rejectedById(userId(session.getRejectedBy()))
-                .rejectedByUsername(username(session.getRejectedBy()))
+                .rejectedByDisplayName(displayName(session.getRejectedBy()))
                 .rejectedAt(session.getRejectedAt())
                 .build();
     }
@@ -54,8 +54,8 @@ public record ImportSessionResponse(
         return user == null ? null : user.getId();
     }
 
-    private static String username(User user)
+    private static String displayName(User user)
     {
-        return user == null ? null : user.getUsername();
+        return user == null ? null : user.getDisplayName();
     }
 }

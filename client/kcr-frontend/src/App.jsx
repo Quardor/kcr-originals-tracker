@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import Layout from './components/Layout/Layout';
 import Protected from './components/Protected/Protected';
+import AdminPage from './pages/AdminPage/AdminPage';
 import AiAnalyticsPage from './pages/AiAnalyticsPage/AiAnalyticsPage';
 import AiChatPage from './pages/AiChatPage/AiChatPage';
 import CallListPage from './pages/CallListPage/CallListPage';
@@ -33,6 +34,14 @@ export default function App() {
             <Route index element={<Navigate to="/clients" replace />} />
             <Route path="clients" element={<ClientsPage />} />
             <Route path="today" element={<TodayPage />} />
+            <Route
+              path="admin"
+              element={
+                <Protected adminOnly>
+                  <AdminPage />
+                </Protected>
+              }
+            />
             <Route path="call-list" element={<CallListPage />} />
             <Route path="ai" element={<AiChatPage />} />
             {/* Страница «Приоритизация» переехала во вкладку /call-list; старый адрес — редирект */}

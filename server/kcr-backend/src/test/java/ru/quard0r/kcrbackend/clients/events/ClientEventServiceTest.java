@@ -47,7 +47,7 @@ class ClientEventServiceTest {
     private ClientEventService eventService;
 
     private final User operator = User.builder()
-            .id(7L).username("operator").password("password123").role(Role.OPERATOR).build();
+            .id(7L).username("operator").displayName("operator").password("password123").role(Role.OPERATOR).build();
 
     private Client ownClient() {
         Client client = Client.builder()
@@ -161,7 +161,7 @@ class ClientEventServiceTest {
     void createRejectsEventOnForeignClient()
     {
         User stranger = User.builder()
-                .id(8L).username("stranger").password("password123").role(Role.OPERATOR).build();
+                .id(8L).username("stranger").displayName("stranger").password("password123").role(Role.OPERATOR).build();
         when(clientRepository.findById(1L)).thenReturn(Optional.of(ownClient()));
 
         assertThrows(AccessDeniedException.class, () -> eventService.create(1L,
@@ -190,7 +190,7 @@ class ClientEventServiceTest {
     void createAllowsEventForAdminOnAnyClient()
     {
         User admin = User.builder()
-                .id(1L).username("admin").password("password123").role(Role.ADMIN).build();
+                .id(1L).username("admin").displayName("admin").password("password123").role(Role.ADMIN).build();
         Client unassigned = Client.builder()
                 .id(1L).kcrCode("ABC12345").inn("123456789012")
                 .organizationName("Organization").build();
@@ -203,7 +203,7 @@ class ClientEventServiceTest {
                 null, null, null, null, null, null), admin);
 
         assertEquals(ClientEventType.COMMENT, response.type());
-        assertEquals("admin", response.authorUsername());
+        assertEquals("admin", response.authorDisplayName());
     }
 
     @Test
@@ -230,7 +230,7 @@ class ClientEventServiceTest {
                 null, null, null, null, null, null), operator);
 
         assertEquals(ClientEventType.LETTER_SENT, response.type());
-        assertEquals("operator", response.authorUsername());
+        assertEquals("operator", response.authorDisplayName());
     }
 
     private Pageable pageable() {

@@ -22,6 +22,8 @@ import ru.quard0r.kcrbackend.clients.dto.AssignmentUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientCreateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientResponse;
 import ru.quard0r.kcrbackend.clients.dto.ClientUpdateRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserResponse;
 import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
@@ -119,6 +121,15 @@ public class ClientController {
             @AuthenticationPrincipal CustomUserDetails userDetails)
     {
         return ResponseEntity.ok(clientService.updateAssignment(id, request, userDetails.user()));
+    }
+
+    @PostMapping("/release-by-user")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ReleaseByUserResponse> releaseByUser(
+            @Valid @RequestBody ReleaseByUserRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails)
+    {
+        return ResponseEntity.ok(clientService.releaseByUser(request, userDetails.user()));
     }
 
     @PatchMapping("/{id}/stage")

@@ -47,6 +47,7 @@ class IdGenerationIntegrationTest
     {
         author = User.builder()
                 .username("idgen-author")
+                .displayName("idgen-author")
                 .password("idgen")
                 .role(Role.ADMIN)
                 .build();

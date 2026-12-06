@@ -34,6 +34,7 @@ class JwtServiceTest {
         return User.builder()
                 .id(id)
                 .username(username)
+                .displayName(username)
                 .password("hash")
                 .email("user@mail.com")
                 .role(Role.OPERATOR)
@@ -53,6 +54,7 @@ class JwtServiceTest {
         Claims claims = parse(token);
         assertEquals("42", claims.getSubject());
         assertEquals("user", claims.get("preferred_username", String.class));
+        assertEquals("user", claims.get("display_name", String.class));
         assertEquals("user@mail.com", claims.get("email", String.class));
         assertEquals("OPERATOR", claims.get("roles", String.class));
         assertNotNull(claims.getId());

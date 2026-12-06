@@ -86,7 +86,7 @@ class WorklistControllerTest
         CallListSummaryResponse summary = CallListSummaryResponse.builder()
                 .totalClients(1)
                 .updatedAt(Instant.now())
-                .updatedByUsername("admin")
+                .updatedByDisplayName("admin")
                 .clients(List.of())
                 .build();
 
@@ -96,7 +96,7 @@ class WorklistControllerTest
 
         assertEquals(200, result.getStatusCode().value());
         assertEquals(1, result.getBody().totalClients());
-        assertEquals("admin", result.getBody().updatedByUsername());
+        assertEquals("admin", result.getBody().updatedByDisplayName());
     }
 
     @Test

@@ -80,7 +80,7 @@ function SessionRow({ session, isOpen, busyKind, disabled, onToggle, onAction })
           <span className="cell-stack-sub">{formatFileSize(session.fileSizeBytes)}</span>
         </div>
       </td>
-      <td>{session.createdByUsername ?? '—'}</td>
+      <td>{session.createdByDisplayName ?? '—'}</td>
       <td>
         <span className={`badge badge-import-${session.status.toLowerCase()}`}>
           {importSessionStatusLabel(session.status)}
@@ -89,8 +89,8 @@ function SessionRow({ session, isOpen, busyKind, disabled, onToggle, onAction })
       <td className="sessions-counters">{countersText(session)}</td>
       <td>
         {session.status === 'REJECTED'
-          ? `${session.rejectedByUsername ?? '—'} (отменил)`
-          : session.appliedByUsername ?? '—'}
+          ? `${session.rejectedByDisplayName ?? '—'} (отменил)`
+          : session.appliedByDisplayName ?? '—'}
       </td>
       <td className="sessions-actions">
         <div className="sessions-actions-row">

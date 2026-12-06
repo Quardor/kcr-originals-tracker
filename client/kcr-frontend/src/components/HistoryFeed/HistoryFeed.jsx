@@ -87,7 +87,7 @@ export default function HistoryFeed({ clientId, version = 0 }) {
                       )}
                     </dl>
                   )}
-                  <span className="event-meta">{event.authorUsername ?? 'Система'}</span>
+                  <span className="event-meta">{event.authorDisplayName ?? 'Система'}</span>
                 </div>
               </li>
             ))}

@@ -56,8 +56,8 @@ export default function KpiStrip({ client, snapshots }) {
 
       <div className="kpi">
         <span className="kpi-label">Ответственный</span>
-        <span className="kpi-title">{client.assigneeUsername ?? 'Свободен'}</span>
-        <span className="kpi-note">{client.assigneeUsername ? 'В работе' : 'Не взят в работу'}</span>
+        <span className="kpi-title">{client.assigneeDisplayName ?? 'Свободен'}</span>
+        <span className="kpi-note">{client.assigneeDisplayName ? 'В работе' : 'Не взят в работу'}</span>
       </div>
     </section>
   );
