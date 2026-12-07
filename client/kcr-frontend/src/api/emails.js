@@ -1,10 +1,9 @@
 import { apiFetch } from './client';
 
 /**
- * Справочник шаблонов писем и настроек по умолчанию.
+ * Справочник шаблонов писем.
  * @returns {Promise<{templates: Array<{code: string, name: string, subject: string,
- *   extras: Array<{key: string, label: string, required: boolean}>}>,
- *   defaults: {doxiUrl: string, instructionUrl: string, courierAddress: string, postAddress: string}}>}
+ *   extras: Array<{key: string, label: string, required: boolean}>}>}>}
  *   subject — сырой шаблон с {{плейсхолдерами}} (подстановку для показа делает фронтенд).
  */
 export function fetchEmailTemplates() {

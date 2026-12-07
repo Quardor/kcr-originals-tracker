@@ -275,6 +275,19 @@ prioritize). Валидация ответа: `_strip_code_fence` → `json.load
 шаблон и значения ходят как есть, инвариант read-only не затронут (§1); повторную проверку
 целостности делает сам kcr-backend (`LetterIntegrityValidator`) перед сохранением черновика.
 
+С 2026-12-07 четыре значения сервис берёт из своего окружения, а не из запроса: `doxiUrl`,
+`instructionUrl`, `courierAddress`, `postAddress` приходят из настроек (`DOXI_URL`,
+`DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`, пустые по умолчанию, §13) и перед
+вызовом LLM подмешиваются в facts — окружение выигрывает у одноимённого факта запроса. Перед
+вызовом модели каждый плейсхолдер шаблона обязан иметь непустое значение, иначе отказ ещё до
+LLM на общем контракте ошибок §7 (доменное исключение → обработчик `AppError`): для
+env-значений — 500 `LETTER_ENV_NOT_CONFIGURED` с именами переменных (`ML environment is not
+configured: …`), для остальных — 422 `LETTER_FACT_MISSING` с именем плейсхолдера. Шаблоны без
+ссылок и адресов (например, MEETING_AGENDA) работают с пустыми настройками. После каждого
+ответа модели проверяется дословность: каждое используемое шаблоном env-значение обязано
+встретиться в теме или тексте ответа после нормализации пробелов (как в
+`LetterIntegrityValidator` бэкенда); нарушение — тот же ретрай и 502 `LLM_INVALID_RESPONSE`.
+
 ### WebSocket — чат с ИИ (UC-1)
 
 `WS /api/v1/ai/chat` — соединение открывает kcr-backend, не браузер: фронтенд получает у
@@ -352,7 +365,8 @@ HTTP-заголовками (внутренний токен + личность)
 Коды — константы приложения (`AUTHENTICATION_REQUIRED`, `INTERNAL_TOKEN_REJECTED`,
 `ACCESS_DENIED`, `VALIDATION_FAILED`,
 `RESOURCE_NOT_FOUND`, `BACKEND_UNAVAILABLE`, `LLM_TIMEOUT`, `LLM_UNAVAILABLE`,
-`LLM_INVALID_RESPONSE`, `TOOL_LIMIT_EXCEEDED`, `INTERNAL_ERROR`); доменные исключения маппятся
+`LLM_INVALID_RESPONSE`, `TOOL_LIMIT_EXCEEDED`, `LETTER_ENV_NOT_CONFIGURED`,
+`LETTER_FACT_MISSING`, `INTERNAL_ERROR`); доменные исключения маппятся
 в HTTP-статусы единым обработчиком, непредвиденное — catch-all 500 с нейтральным телом.
 Формат ответов REST — camelCase (как у бэкенда); внутри серий `analytics/dynamics` ключи
 категорий — канонические имена `DynamicsCategory` в lower_snake_case (пример выше).
@@ -367,8 +381,10 @@ HTTP-заголовками (внутренний токен + личность)
 | `BACKEND_UNAVAILABLE` | 502 | kcr-backend недоступен, вернул не 2xx/4xx-контракт или расхождение контракта |
 | `LLM_TIMEOUT` | 504 | провайдер не ответил за `LLM_TIMEOUT_SECONDS` |
 | `LLM_UNAVAILABLE` | 502 | ошибка соединения/статуса провайдера |
-| `LLM_INVALID_RESPONSE` | 502 | модель не выдала валидные критерии JSON или аргументы инструмента |
+| `LLM_INVALID_RESPONSE` | 502 | модель не выдала валидные критерии JSON или аргументы инструмента; плейсхолдер заполнен не дословно после ретрая (2026-12-07) |
 | `TOOL_LIMIT_EXCEEDED` | 502 | tool-цикл не завершился за `AI_MAX_TOOL_ITERATIONS` |
+| `LETTER_ENV_NOT_CONFIGURED` | 500 | шаблон письма использует env-плейсхолдер (`doxiUrl`/`instructionUrl`/`courierAddress`/`postAddress`), а его переменная не настроена; message называет переменные (2026-12-07) |
+| `LETTER_FACT_MISSING` | 422 | плейсхолдер шаблона письма без непустого значения в facts; message называет плейсхолдер (2026-12-07) |
 | `INTERNAL_ERROR` | 500 | непредвиденное; тело с `timestamp` (2026-12-03, п. 63 §10 ARCHITECTURE-FULL.md бэкенда) |
 
 Бывшие расхождения с контрактом устранены 2026-12-03: неизвестный маршрут (404 →
@@ -520,6 +536,8 @@ Multi-stage, воспроизводимый, без сборочных инст�
 | `AI_MAX_TABLE_ROWS` | нет | лимит строк таблицы `data` в чате (50) |
 | `BUSINESS_ZONE` | нет | бизнес-зона расчётов «сегодня» (`business_zone`, по умолчанию `Europe/Moscow`, валидируется на старте; 2026-12-03) |
 | `BACKEND_CONCURRENCY` | нет | параллелизм bulk-загрузки срезов `GET /api/v1/snapshots` (`backend_concurrency`, по умолчанию 4, не меньше 1; 2026-12-03) |
+| `DOXI_URL` / `COURIER_ADDRESS` / `POST_ADDRESS` | нет | значения для плейсхолдеров писем `doxiUrl` / `courierAddress` / `postAddress` (`doxi_url` / `courier_address` / `post_address`, пустые по умолчанию; нужны, только если шаблон использует плейсхолдер; 2026-12-07) |
+| `DOCS_INSTRUCTION_URL` | нет | значение для плейсхолдера писем `instructionUrl` (`instruction_url`, псевдоним окружения; пустое по умолчанию; 2026-12-07) |
 
 ## 14. Контрольные сценарии приёмки (из ТЗ)
 

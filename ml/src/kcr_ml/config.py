@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INTERNAL_TOKEN_MIN_BYTES = 32
@@ -18,7 +18,7 @@ INTERNAL_TOKEN_MIN_BYTES = 32
 class Settings(BaseSettings):
     """Strongly-typed settings; field names map 1:1 to environment variables."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", populate_by_name=True)
 
     # kcr-backend: this service answers to the backend alone
     kcr_backend_base_url: str
@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     # Business "today" timezone (item 54): containers run in UTC, so every
     # "today" computation must be anchored to this zone (kcr-backend uses the same).
     business_zone: str = "Europe/Moscow"
+
+    # Letter template values this service injects into {{placeholders}} itself
+    # (letters spec): a blank value only matters when a template actually uses it.
+    doxi_url: str = ""
+    instruction_url: str = Field(default="", validation_alias="DOCS_INSTRUCTION_URL")
+    courier_address: str = ""
+    post_address: str = ""
 
     @model_validator(mode="after")
     def _validate_mandatory_settings(self) -> Settings:
