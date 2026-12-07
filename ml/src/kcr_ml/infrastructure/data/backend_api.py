@@ -176,6 +176,15 @@ class BackendApiDataSource:
 
     @staticmethod
     def _parse_client(raw: dict[str, Any]) -> ClientView:
+        # Displayed types = manual clientTypes ∪ auto newcomer (isNewcomer) — the
+        # same union the main UI shows; unknown values are a contract break.
+        types: list[ClientType] = []
+        for value in raw.get("clientTypes") or ():
+            client_type = ClientType(value)
+            if client_type not in types:
+                types.append(client_type)
+        if raw.get("isNewcomer") and ClientType.NEWCOMER not in types:
+            types.append(ClientType.NEWCOMER)
         return ClientView(
             id=int(raw["id"]),
             kcr_code=str(raw["kcrCode"]),
@@ -183,7 +192,7 @@ class BackendApiDataSource:
             organization_name=str(raw["organizationName"]),
             kpp=raw.get("kpp"),
             internal_id=raw.get("internalId"),
-            client_type=ClientType(raw["clientType"]) if raw.get("clientType") else None,
+            client_types=tuple(types),
             kcr_active=raw.get("kcrActive"),
             kcr_blocked=raw.get("kcrBlocked"),
             tariff=raw.get("tariff"),
@@ -387,7 +396,7 @@ class BackendApiDataSource:
             "/api/v1/clients",
             {
                 "search": query.search,
-                "clientType": query.client_type.value if query.client_type else None,
+                "clientTypes": ",".join(item.value for item in query.client_types) or None,
                 "stage": query.stage.value if query.stage else None,
                 "assigneeId": query.assignee_id,
                 "unassigned": query.unassigned,

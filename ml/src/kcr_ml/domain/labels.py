@@ -10,6 +10,8 @@ values the operators already see in the main interface. Enum names
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from kcr_ml.domain.model import (
     CallResult,
     ClaimStatus,
@@ -94,6 +96,11 @@ def dynamics_category_label(category: DynamicsCategory) -> str:
 def client_type_label(client_type: ClientType) -> str:
     """Russian label of a client type; the raw value as the fallback."""
     return CLIENT_TYPE_LABELS.get(client_type, client_type.value)
+
+
+def client_types_label(client_types: Iterable[ClientType]) -> str:
+    """Russian labels of a client's type set joined with ', '; '' for an empty set."""
+    return ", ".join(client_type_label(client_type) for client_type in client_types)
 
 
 def client_event_type_label(event_type: ClientEventType) -> str:

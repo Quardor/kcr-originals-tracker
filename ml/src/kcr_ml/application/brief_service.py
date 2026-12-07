@@ -16,7 +16,7 @@ from kcr_ml.domain.labels import (
     call_result_label,
     claim_status_label,
     client_event_type_label,
-    client_type_label,
+    client_types_label,
     dynamics_category_label,
     sanction_status_label,
     stage_label,
@@ -80,8 +80,8 @@ def build_facts(
     lines: list[str] = []
     lines.append(f"Клиент: {client.organization_name}")
     lines.append(f"Код KCR: {client.kcr_code}, ИНН: {client.inn}")
-    type_label = client_type_label(client.client_type) if client.client_type is not None else "не указан"
-    lines.append(f"Тип клиента: {type_label}")
+    type_labels = client_types_label(client.client_types) if client.client_types else "не указан"
+    lines.append(f"Тип клиента: {type_labels}")
     lines.append(f"Этап работы: {stage_label(client.stage)}")
     assignee = client.assignee_display_name or "не назначен"
     lines.append(f"Ответственный: {assignee}")

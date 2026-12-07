@@ -19,7 +19,8 @@ class ClientCardOut(ApiModel):
     kcr_code: str
     organization_name: str
     inn: str
-    client_type: str | None = None
+    # displayed type set: manual clientTypes plus the auto newcomer (isNewcomer)
+    client_types: list[str] = Field(default_factory=list)
     stage: str
     assignee_display_name: str | None = None
     next_contact_at: date | None = None
