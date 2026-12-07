@@ -62,7 +62,7 @@ class GlobalExceptionHandlerTest {
     @Test
     void integrityViolationWithUnknownConstraintFallsBackToDataConflict() {
         ResponseEntity<ErrorResponse> response = handler.exceptionHandler(
-                integrityViolation("clients_client_type_check"));
+                integrityViolation("clients_stage_check"));
 
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
         assertEquals("DATA_CONFLICT", response.getBody().code());

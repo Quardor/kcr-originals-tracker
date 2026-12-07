@@ -5,6 +5,7 @@ import ru.quard0r.kcrbackend.clients.model.ClientType;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 @Builder
 public record ClientUpsertCommand(
@@ -13,7 +14,7 @@ public record ClientUpsertCommand(
         String kpp,
         String organizationName,
         String internalId,
-        ClientType clientType,
+        Set<ClientType> clientTypes,
         Boolean kcrActive,
         Boolean kcrBlocked,
         String tariff,
@@ -25,4 +26,8 @@ public record ClientUpsertCommand(
         String contactEmail,
         LocalDate workStartDate
 ) {
+
+    public ClientUpsertCommand {
+        clientTypes = clientTypes == null ? Set.of() : clientTypes;
+    }
 }

@@ -24,6 +24,7 @@ import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
+import ru.quard0r.kcrbackend.snapshots.NewcomerPolicy;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
@@ -32,7 +33,9 @@ import ru.quard0r.kcrbackend.users.model.User;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -251,9 +254,33 @@ class SnapshotImportServiceTest {
         assertSame(storedLater, persisted.get(1));
         List<DocumentTransferSnapshot> sortedHistory = List.of(created, storedLater);
         assertNull(dynamicsService.previousNotTransferred(storedLater, sortedHistory));
-        assertEquals(dynamicsService.classifySnapshot(sortedHistory, first.getCreatedAt()),
+        assertEquals(dynamicsService.classifySnapshot(sortedHistory,
+                        NewcomerPolicy.startInstant(first.getWorkStartDate(), first.getCreatedAt())),
                 storedLater.getDynamicsCategory());
         assertEquals(DynamicsCategory.PERSISTENT, storedLater.getDynamicsCategory());
+    }
+
+    @Test
+    void applyClassifiesSnapshotByWorkStartDateWhenItIsYoungerThanCreatedAt() throws Exception
+    {
+        LocalDate workStartDate = SNAPSHOT_DATE.minusMonths(2);
+        Instant createdAt = workStartDate.minusYears(3).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Client newcomer = Client.builder()
+                .id(3L).kcrCode("DDD44444").inn("1234567890").organizationName("Organization 3")
+                .workStartDate(workStartDate).createdAt(createdAt)
+                .build();
+        when(clientRepository.findByKcrCodeIn(List.of("DDD44444"))).thenReturn(List.of(newcomer));
+        SnapshotImportService.SnapshotImportPlan plan = importService.plan(importService.parse(
+                singleRowFile(PERIOD, "DDD44444", null, 12), SNAPSHOT_DATE, PERIOD).getCommands());
+
+        importService.apply(plan, 5L, author);
+
+        verify(snapshotRepository).saveAll(savedSnapshots.capture());
+        DocumentTransferSnapshot created = savedSnapshots.getValue().get(0);
+        assertEquals(DynamicsCategory.NEWCOMER_RISK, created.getDynamicsCategory());
+        assertEquals(dynamicsService.classifySnapshot(List.of(created),
+                        NewcomerPolicy.startInstant(newcomer.getWorkStartDate(), newcomer.getCreatedAt())),
+                created.getDynamicsCategory());
     }
 
     private void givenMatchedClients()

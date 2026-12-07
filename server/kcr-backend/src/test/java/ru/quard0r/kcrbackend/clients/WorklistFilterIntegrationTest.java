@@ -102,6 +102,40 @@ class WorklistFilterIntegrationTest
     }
 
     @Test
+    void previewAppliesNewcomerTypeIncludingAutoNewcomers() throws Exception
+    {
+        String storedNewcomer = uniqueCode();
+        String autoByWorkStartDate = uniqueCode();
+        String autoByCreatedAt = uniqueCode();
+        String oldNoTypes = uniqueCode();
+        insertClientCreatedAt(storedNewcomer,
+                java.sql.Timestamp.from(java.time.Instant.now().minus(java.time.Duration.ofDays(365))));
+        jdbcTemplate.update("INSERT INTO client_client_types (client_id, client_type) VALUES (?, ?)",
+                jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, storedNewcomer),
+                "NEWCOMER");
+        insertClientCreatedAt(autoByWorkStartDate,
+                java.sql.Timestamp.from(java.time.Instant.now().minus(java.time.Duration.ofDays(365))));
+        setWorkStartDate(jdbcTemplate.queryForObject(
+                "SELECT id FROM clients WHERE kcr_code = ?", Long.class, autoByWorkStartDate),
+                LocalDate.now().minusMonths(5));
+        insertClientCreatedAt(autoByCreatedAt, java.sql.Timestamp.from(java.time.Instant.now()));
+        insertClientCreatedAt(oldNoTypes,
+                java.sql.Timestamp.from(java.time.Instant.now().minus(java.time.Duration.ofDays(365))));
+
+        String included = preview("{\"clientTypes\":[\"NEWCOMER\"]}");
+        assertTrue(included.contains(storedNewcomer));
+        assertTrue(included.contains(autoByWorkStartDate));
+        assertTrue(included.contains(autoByCreatedAt));
+        assertFalse(included.contains(oldNoTypes));
+
+        String excluded = preview("{\"excludeClientTypes\":[\"NEWCOMER\"]}");
+        assertFalse(excluded.contains(storedNewcomer));
+        assertFalse(excluded.contains(autoByWorkStartDate));
+        assertFalse(excluded.contains(autoByCreatedAt));
+        assertTrue(excluded.contains(oldNoTypes));
+    }
+
+    @Test
     void previewAppliesInWorkFilter() throws Exception
     {
         String occupiedPool = uniqueCode();
@@ -214,12 +248,34 @@ class WorklistFilterIntegrationTest
                               LocalDate nextContactAt)
     {
         jdbcTemplate.update(
-                "INSERT INTO clients (kcr_code, inn, organization_name, client_type, stage, assignee_id, "
-                        + "next_contact_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO clients (kcr_code, inn, organization_name, stage, assignee_id, "
+                        + "next_contact_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 kcrCode, "123456789012", "Worklist Filter Organization",
-                clientType, stage, assigneeId, nextContactAt);
+                stage, assigneeId, nextContactAt,
+                java.sql.Timestamp.from(java.time.Instant.now().minus(java.time.Duration.ofDays(365))));
+        if (clientType != null)
+        {
+            jdbcTemplate.update("INSERT INTO client_client_types (client_id, client_type) VALUES (?, ?)",
+                    jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode),
+                    clientType);
+        }
         Long clientId = jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
         createdClientIds.add(clientId);
+    }
+
+    private void insertClientCreatedAt(String kcrCode, java.sql.Timestamp createdAt)
+    {
+        jdbcTemplate.update(
+                "INSERT INTO clients (kcr_code, inn, organization_name, stage, created_at) "
+                        + "VALUES (?, ?, ?, 'NOT_IN_WORK', ?)",
+                kcrCode, "123456789012", "Worklist Filter Organization", createdAt);
+        Long clientId = jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
+        createdClientIds.add(clientId);
+    }
+
+    private void setWorkStartDate(Long clientId, LocalDate workStartDate)
+    {
+        jdbcTemplate.update("UPDATE clients SET work_start_date = ? WHERE id = ?", workStartDate, clientId);
     }
 
     private void insertSnapshot(String kcrCode, LocalDate snapshotDate, Integer totalDocuments,

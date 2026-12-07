@@ -9,6 +9,7 @@ import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Set;
 
 @Builder
 public record CallListClientResponse(
@@ -17,7 +18,7 @@ public record CallListClientResponse(
         String inn,
         String kpp,
         String organizationName,
-        ClientType clientType,
+        Set<ClientType> clientTypes,
         WorkStage stage,
         Long assigneeId,
         String assigneeDisplayName,
@@ -41,7 +42,7 @@ public record CallListClientResponse(
                 .inn(client.getInn())
                 .kpp(client.getKpp())
                 .organizationName(client.getOrganizationName())
-                .clientType(client.getClientType())
+                .clientTypes(Set.copyOf(client.getTypes()))
                 .stage(client.getStage())
                 .assigneeId(client.getAssignee() != null ? client.getAssignee().getId() : null)
                 .assigneeDisplayName(client.getAssignee() != null ? client.getAssignee().getDisplayName() : null)

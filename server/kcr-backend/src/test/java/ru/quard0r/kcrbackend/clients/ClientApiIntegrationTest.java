@@ -11,6 +11,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -91,15 +94,20 @@ class ClientApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientType", "VIP")
+        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "VIP")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientType", "NEWCOMER")
+        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "NEWCOMER")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
+
+        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "VIP,NEWCOMER")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(kcrCode)));
 
         mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("flag", "VIP")
                         .header("Authorization", "Bearer " + operatorToken))
@@ -111,7 +119,7 @@ class ClientApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
 
-        mockMvc.perform(get("/api/v1/clients").param("clientType", "BOGUS")
+        mockMvc.perform(get("/api/v1/clients").param("clientTypes", "BOGUS")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isBadRequest());
 
@@ -204,7 +212,7 @@ class ClientApiIntegrationTest {
         String operatorToken = registerAndLogin("itnew-op-" + suffix, false);
         String adminToken = registerAndLogin("itnew-adm-" + suffix, true);
         String body = "{\"kcrCode\":\"" + kcrCode + "\",\"inn\":\"123456789012\","
-                + "\"organizationName\":\"Created Organization\",\"clientType\":\"VIP\"}";
+                + "\"organizationName\":\"Created Organization\",\"clientTypes\":[\"VIP\"]}";
 
         mockMvc.perform(post("/api/v1/clients")
                         .header("Authorization", "Bearer " + operatorToken)
@@ -298,18 +306,113 @@ class ClientApiIntegrationTest {
         assertEquals("contact@mail.com", contactEmail(clientId));
     }
 
+    @Test
+    void workStartDateChangeRequiresAdmin() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Long clientId = insertClient(iteCode(suffix), "Work Start Organization", null, null);
+        setWorkStartDate(clientId, LocalDate.now().minusMonths(1));
+
+        String operatorToken = registerAndLogin("itdate-op-" + suffix, false);
+        String adminToken = registerAndLogin("itdate-adm-" + suffix, true);
+
+        mockMvc.perform(patch("/api/v1/clients/" + clientId)
+                        .header("Authorization", "Bearer " + operatorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workStartDate\":\"" + LocalDate.now() + "\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/v1/clients/" + clientId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workStartDate\":\"" + LocalDate.now() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"workStartDate\":\"" + LocalDate.now() + "\"")))
+                .andExpect(content().string(containsString("\"isNewcomer\":true")));
+
+        assertEquals(LocalDate.now(), workStartDate(clientId));
+    }
+
+    @Test
+    void clientTypesFilterMatchesStoredTypesAndAutoNewcomers() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String operatorToken = registerAndLogin("itflt-op-" + suffix, false);
+
+        Long storedNewcomer = insertFreshClient("ITF" + suffix + "1",
+                Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
+        insertClientType(storedNewcomer, "NEWCOMER");
+        Long autoByWorkStartDate = insertFreshClient("ITF" + suffix + "2",
+                Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
+        insertClientType(autoByWorkStartDate, "VIP");
+        setWorkStartDate(autoByWorkStartDate, LocalDate.now().minusMonths(5));
+        Long autoByCreatedAt = insertFreshClient("ITF" + suffix + "3", Timestamp.from(Instant.now()));
+        Long oldWithoutTypes = insertFreshClient("ITF" + suffix + "4",
+                Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
+
+        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "NEWCOMER")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("ITF" + suffix + "1")))
+                .andExpect(content().string(containsString("ITF" + suffix + "2")))
+                .andExpect(content().string(containsString("ITF" + suffix + "3")))
+                .andExpect(content().string(not(containsString("ITF" + suffix + "4"))));
+
+        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "VIP,TECH_PARTNER")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("ITF" + suffix + "2")))
+                .andExpect(content().string(not(containsString("ITF" + suffix + "1"))))
+                .andExpect(content().string(not(containsString("ITF" + suffix + "3"))))
+                .andExpect(content().string(not(containsString("ITF" + suffix + "4"))));
+
+        mockMvc.perform(get("/api/v1/clients/" + storedNewcomer)
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"isNewcomer\":false")))
+                .andExpect(content().string(containsString("\"clientTypes\":[\"NEWCOMER\"]")));
+    }
+
     private Long insertClient(String kcrCode, String organizationName, String clientType, String[] flags) {
         jdbcTemplate.update(
-                "INSERT INTO clients (kcr_code, inn, organization_name, client_type, flags) VALUES (?, ?, ?, ?, ?)",
-                kcrCode, "123456789012", organizationName, clientType, flags);
+                "INSERT INTO clients (kcr_code, inn, organization_name, flags, created_at) VALUES (?, ?, ?, ?, ?)",
+                kcrCode, "123456789012", organizationName, flags,
+                java.sql.Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
+        if (clientType != null) {
+            jdbcTemplate.update(
+                    "INSERT INTO client_client_types (client_id, client_type) VALUES (?, ?)",
+                    jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode),
+                    clientType);
+        }
         Long clientId = jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
         createdClientIds.add(clientId);
         return clientId;
     }
 
+    private void insertClientType(Long clientId, String clientType) {
+        jdbcTemplate.update(
+                "INSERT INTO client_client_types (client_id, client_type) VALUES (?, ?)", clientId, clientType);
+    }
+
+    private void setWorkStartDate(Long clientId, LocalDate workStartDate) {
+        jdbcTemplate.update("UPDATE clients SET work_start_date = ? WHERE id = ?", workStartDate, clientId);
+    }
+
+    private LocalDate workStartDate(Long clientId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT work_start_date FROM clients WHERE id = ?", LocalDate.class, clientId);
+    }
+
     private void rememberCreatedClient(String kcrCode) {
         createdClientIds.add(jdbcTemplate.queryForObject(
                 "SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode));
+    }
+
+    private Long insertFreshClient(String kcrCode, Timestamp createdAt) {
+        jdbcTemplate.update(
+                "INSERT INTO clients (kcr_code, inn, organization_name, created_at) VALUES (?, ?, ?, ?)",
+                kcrCode, "123456789012", "Client Types Filter Organization", createdAt);
+        Long clientId = jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
+        createdClientIds.add(clientId);
+        return clientId;
     }
 
     private void insertSnapshot(Long clientId, String reportingPeriod, LocalDate snapshotDate,

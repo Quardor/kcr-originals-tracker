@@ -10,7 +10,9 @@ import ru.quard0r.kcrbackend.common.validation.Inn;
 import ru.quard0r.kcrbackend.common.validation.KcrCode;
 import ru.quard0r.kcrbackend.common.validation.Kpp;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 public record ClientCreateRequest (
         @NotBlank(message = "KCR code must not be blank")
@@ -31,7 +33,7 @@ public record ClientCreateRequest (
         @Size(max = 255, message = "Internal id must be up to 255 characters")
         String internalId,
 
-        ClientType clientType,
+        Set<ClientType> clientTypes,
 
         Boolean kcrActive,
 
@@ -56,7 +58,9 @@ public record ClientCreateRequest (
 
         @Email(message = "Contact email must be valid")
         @Size(max = 255, message = "Contact email must be up to 255 characters")
-        String contactEmail
+        String contactEmail,
+
+        LocalDate workStartDate
 ) {
 
     public ClientCreateRequest {

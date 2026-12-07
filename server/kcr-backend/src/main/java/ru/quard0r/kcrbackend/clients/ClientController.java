@@ -54,7 +54,7 @@ public class ClientController {
     @GetMapping
     public ResponseEntity<PageResponse<ClientResponse>> findClients(
             @RequestParam(required = false) String search,
-            @RequestParam(required = false) ClientType clientType,
+            @RequestParam(required = false) List<ClientType> clientTypes,
             @RequestParam(required = false) Boolean kcrActive,
             @RequestParam(required = false) Boolean kcrBlocked,
             @RequestParam(required = false) String flag,
@@ -74,7 +74,7 @@ public class ClientController {
         }
         Sort.Direction direction = parseDirection(sortDir);
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(direction, sortBy));
-        return ResponseEntity.ok(clientService.findClients(search, clientType, kcrActive, kcrBlocked,
+        return ResponseEntity.ok(clientService.findClients(search, clientTypes, kcrActive, kcrBlocked,
                 flag, stage, assigneeId, unassigned, pageRequest));
     }
 
@@ -107,18 +107,21 @@ public class ClientController {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ClientResponse> createClient(@Valid @RequestBody ClientCreateRequest request)
+    public ResponseEntity<ClientResponse> createClient(
+            @Valid @RequestBody ClientCreateRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails)
     {
-        return ResponseEntity.status(HttpStatus.CREATED).body(clientService.create(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(clientService.create(request, userDetails.user()));
     }
 
     @PatchMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ClientResponse> updateClient(
             @PathVariable Long id,
-            @Valid @RequestBody ClientUpdateRequest request)
+            @Valid @RequestBody ClientUpdateRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails)
     {
-        return ResponseEntity.ok(clientService.update(id, request));
+        return ResponseEntity.ok(clientService.update(id, request, userDetails.user()));
     }
 
     @PostMapping("/{id}/take")

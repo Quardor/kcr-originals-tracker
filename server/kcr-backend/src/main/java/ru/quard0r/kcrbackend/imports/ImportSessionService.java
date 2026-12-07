@@ -394,7 +394,7 @@ public class ImportSessionService
                 .kpp(request.kpp())
                 .organizationName(request.organizationName())
                 .internalId(request.internalId())
-                .clientType(request.clientType())
+                .clientTypes(request.clientTypes())
                 .kcrActive(request.kcrActive())
                 .kcrBlocked(request.kcrBlocked())
                 .tariff(request.tariff())

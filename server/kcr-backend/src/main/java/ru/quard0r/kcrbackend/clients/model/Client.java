@@ -10,7 +10,9 @@ import ru.quard0r.kcrbackend.users.model.User;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Entity
 @EntityListeners(AuditingEntityListener.class)
@@ -37,8 +39,12 @@ public class Client {
 
     private String internalId;
 
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "client_client_types", joinColumns = @JoinColumn(name = "client_id"))
+    @Column(name = "client_type")
     @Enumerated(EnumType.STRING)
-    private ClientType clientType;
+    @Builder.Default
+    private Set<ClientType> types = new HashSet<>();
 
     private Boolean kcrActive;
 
@@ -71,6 +77,9 @@ public class Client {
 
     @Column(name = "next_contact_at")
     private LocalDate nextContactAt;
+
+    @Column(name = "work_start_date")
+    private LocalDate workStartDate;
 
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)

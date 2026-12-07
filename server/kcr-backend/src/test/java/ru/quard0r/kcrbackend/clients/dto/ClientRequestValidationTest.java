@@ -59,7 +59,7 @@ class ClientRequestValidationTest {
     void createRequestNormalizesKcrCodeBeforeValidation() {
         ClientCreateRequest request = new ClientCreateRequest(
                 " abc12345 ", "123456789012", null, "Organization",
-                null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
 
         assertEquals("ABC12345", request.kcrCode());
         assertTrue(validator.validate(request).isEmpty());
@@ -69,7 +69,7 @@ class ClientRequestValidationTest {
     void createRequestRejectsImportIncompatibleInn() {
         ClientCreateRequest request = new ClientCreateRequest(
                 "ABC12345", "12345678901", null, "Organization",
-                null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
         assertEquals(1, validator.validate(request).size());
     }
 
@@ -77,13 +77,13 @@ class ClientRequestValidationTest {
     void updateRequestValidatesInnAndKppWithSameRules() {
         ClientUpdateRequest valid = new ClientUpdateRequest(
                 "1234567890", "987654321", null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
         assertTrue(validator.validate(valid).isEmpty());
 
         Set<ConstraintViolation<ClientUpdateRequest>> violations = validator.validate(
                 new ClientUpdateRequest(
                         "123", null, null, null, null, null, null, null,
-                        null, null, null, null, null, null));
+                        null, null, null, null, null, null, null));
         assertEquals(1, violations.size());
         assertEquals("inn", violations.iterator().next().getPropertyPath().toString());
     }
