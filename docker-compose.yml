@@ -56,6 +56,20 @@ services:
       ML_INTERNAL_TOKEN: ${ML_INTERNAL_TOKEN}
       # Параметры JVM для контейнера (например -Xmx512m); пусто — размер кучи JVM выбирает сама
       JAVA_OPTS: ${JAVA_OPTS:-}
+      # Письма клиентам по SMTP: MAIL_ENABLED=false (по умолчанию) — отправка отвечает
+      # MAIL_NOT_CONFIGURED; SMTP_* и MAIL_FROM — параметры почтового сервера,
+      # DOXI_URL / DOCS_INSTRUCTION_URL / COURIER_ADDRESS / POST_ADDRESS — префиллы
+      # ручных полей письма из карточки клиента
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      DOXI_URL: ${DOXI_URL:-}
+      DOCS_INSTRUCTION_URL: ${DOCS_INSTRUCTION_URL:-}
+      COURIER_ADDRESS: ${COURIER_ADDRESS:-}
+      POST_ADDRESS: ${POST_ADDRESS:-}
     ports:
       # Только для локальных обращений к API (curl, разработка фронта через npm run dev, тесты);
       # браузер работает через frontend, внутри стенда app доступен по имени сервиса
