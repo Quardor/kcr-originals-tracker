@@ -74,6 +74,16 @@ class LlmInvalidResponseError(AppError):
     http_status = 502
 
 
+class LetterEnvNotConfiguredError(AppError):
+    code = "LETTER_ENV_NOT_CONFIGURED"
+    http_status = 500
+
+
+class LetterFactMissingError(AppError):
+    code = "LETTER_FACT_MISSING"
+    http_status = 422
+
+
 class ToolLoopLimitExceededError(AppError):
     code = "TOOL_LIMIT_EXCEEDED"
     http_status = 502

@@ -84,8 +84,16 @@ config    → security, ai                  (регистрация WebSocket-х
 клиентам из карточки клиента — `EmailController` (`GET /api/v1/email-templates`, `POST|GET
 /api/v1/clients/{id}/emails/drafts`, `POST …/emails/drafts/{draftId}/send`), `EmailService`,
 `EmailAccessPolicy` (право «админ или ответственный клиента»), `LetterIntegrityValidator`,
-`MailConfig` + `MailSendingService` (SMTP-отправка), `MailDefaults`; `model/`, `repository/`,
+`MailConfig` + `MailSendingService` (SMTP-отправка); `model/`, `repository/`,
 `dto/` — по общей схеме. Подробности — §3, §4, §6, §7 ARCHITECTURE-FULL.md.
+
+2026-12-07 — составление письма без ручного ввода фактов: адресат письма (`contactFullName`) —
+«Имя Отчество» менеджера, разбирается из поля `clients.manager` (пустой — разбор `contactPerson`,
+оба пусты — «коллега»), `period` — отчётный период последнего среза клиента (срезов нет —
+`EMAIL_EXTRA_REQUIRED`), ссылки/адреса (`doxiUrl`/`instructionUrl`/`courierAddress`/
+`postAddress`) подставляет kcr-ml из своего окружения; `GET /api/v1/email-templates` отдаёт
+только шаблоны, единственное ручное поле — `deadline` CALL_SUMMARY. Подробности — §4, §7
+ARCHITECTURE-FULL.md.
 
 2026-12-06 — read-only дополнения для вопросов ИИ-помощника: `GET /api/v1/clients/taken-in-work`
 (клиенты, взятые в работу в диапазоне дат; факт восстанавливается по событиям `ASSIGNEE_CHANGED`
@@ -168,7 +176,11 @@ ARCHITECTURE-FULL.md): `EmailTemplate` (`email_templates`) — справочн�
 письмо по клиенту — админ или его ответственный (`emails/EmailAccessPolicy`, иначе 403
 `EMAIL_ACCESS_FORBIDDEN`). Заполненное ИИ письмо перед сохранением проверяет
 `emails/LetterIntegrityValidator` — в тексте остались все сегменты шаблона и не осталось `{{`,
-иначе 502 `LETTER_FILL_INVALID`.
+иначе 502 `LETTER_FILL_INVALID`. Факты собирает бэкенд сам (2026-12-07): `contactFullName` —
+«Имя Отчество» из `clients.manager`, `period` — отчётный период последнего среза клиента
+(правило разбора и фолбэки — §4 ARCHITECTURE-FULL.md); единственное ручное поле — `deadline`
+CALL_SUMMARY; ссылки/адреса бэкенд не отправляет — их подставляет kcr-ml из своего окружения
+(§7 ARCHITECTURE-FULL.md).
 
 ## 5. Аутентификация (JWT)
 
@@ -262,7 +274,8 @@ ARCHITECTURE-FULL.md): `EmailTemplate` (`email_templates`) — справочн�
 
 Коды писем (2026-12-06, домен `emails/`): 403 — `EMAIL_ACCESS_FORBIDDEN`; 404 —
 `EMAIL_TEMPLATE_NOT_FOUND`, `EMAIL_DRAFT_NOT_FOUND` (черновик не существует или принадлежит другому
-клиенту); 400 — `EMAIL_RECIPIENT_INVALID`, `EMAIL_EXTRA_REQUIRED`; 409 — `EMAIL_DRAFT_ALREADY_SENT`;
+клиенту); 400 — `EMAIL_RECIPIENT_INVALID`, `EMAIL_EXTRA_REQUIRED` (пустой `deadline` CALL_SUMMARY
+либо у клиента нет срезов — отчётный период взять неоткуда); 409 — `EMAIL_DRAFT_ALREADY_SENT`;
 503 — `MAIL_NOT_CONFIGURED` (SMTP выключен, `app.mail.enabled=false`); 502 — `LETTER_FILL_INVALID`.
 Недоступный kcr-ml при составлении отвечает существующим 503 `AI_SERVICE_UNAVAILABLE`. Полный
 реестр с источниками — §6 ARCHITECTURE-FULL.md.
@@ -303,8 +316,10 @@ ARCHITECTURE-FULL.md): `EmailTemplate` (`email_templates`) — справочн�
 - SMTP писем (2026-12-06): `app.mail.enabled` (env `MAIL_ENABLED`, по умолчанию `false`) — при
   `false` бин `JavaMailSender` не создаётся и отправка отвечает 503 `MAIL_NOT_CONFIGURED`;
   `app.mail.host`/`port`/`username`/`password`/`from` (env `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
-  `SMTP_PASSWORD`, `MAIL_FROM`) и префиллы ручных полей шаблонов `app.mail.defaults.*` (env
-  `DOXI_URL`, `DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`). Схема данных писем —
+  `SMTP_PASSWORD`, `MAIL_FROM`). Префиллов у бэкенда больше нет (2026-12-07): `doxiUrl`/
+  `instructionUrl`/`courierAddress`/`postAddress` подставляет kcr-ml из своих переменных
+  `DOXI_URL`/`DOCS_INSTRUCTION_URL`/`COURIER_ADDRESS`/`POST_ADDRESS` (в compose — сервис `ml`).
+  Схема данных писем —
   миграция `V15__email_letters.sql`: таблицы `email_templates` и `email_drafts`, сид трёх шаблонов
   (составление черновика, проверка целостности и коды ошибок — §4 и §6 ARCHITECTURE-FULL.md).
 

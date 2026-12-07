@@ -213,19 +213,28 @@ config    → security, ai                  (регистрация WebSocket-х
 письма клиентам из карточки клиента (SMTP + ИИ-заполнение шаблонов). EmailController —
 `GET /api/v1/email-templates` и `/api/v1/clients/{id}/emails/**` (§11.4); EmailService —
 составление черновика одной транзакцией (доступ → шаблон по `code` → проверка получателя →
-обязательные extras → сборка facts → вызов kcr-ml `POST /api/v1/ai/letters/fill` через
+отчётный период из последнего среза клиента → сборка facts → вызов kcr-ml `POST /api/v1/ai/letters/fill` через
 `ai/MlServiceClient` с внутренним токеном и заголовками личности → проверка целостности →
 сохранение `EmailDraft(PENDING)`), выдача последних 20 черновиков клиента и SMTP-отправка
 (`PENDING → SENT`); EmailAccessPolicy — статическая проверка «админ — ok; иначе ответственный
 клиента; иначе DomainException» по образцу `clients/StagePolicy` (403
 `EMAIL_ACCESS_FORBIDDEN`); LetterIntegrityValidator — гарантия «ИИ не менял письмо» (§4);
 MailConfig — бин `JavaMailSenderImpl` только при `app.mail.enabled=true`
-(`@ConditionalOnProperty`, UTF-8, аутентификация если username задан) и бин `MailDefaults`
-(префиллы `app.mail.defaults.*`); MailSendingService — `ObjectProvider<JavaMailSender>`, бина
+(`@ConditionalOnProperty`, UTF-8, аутентификация если username задан); MailSendingService —
+`ObjectProvider<JavaMailSender>`, бина
 нет → 503 `MAIL_NOT_CONFIGURED`; model/ — EmailTemplate, EmailDraft, EmailDraftStatus;
 repository/ — EmailTemplateRepository, EmailDraftRepository; dto/ — EmailTemplatesResponse,
 EmailTemplateResponse, EmailExtraResponse, EmailDraftCreateRequest, EmailDraftResponse,
 LetterFillMlRequest, LetterFillMlResponse.
+
+Дополнение 2026-12-07 — составление письма без ручных полей, кроме `deadline` CALL_SUMMARY:
+`GET /api/v1/email-templates` отдаёт только `templates` (метаданные extras: CALL_MISSED и
+MEETING_AGENDA — без ручных полей, CALL_SUMMARY — `deadline` «Срок передачи документов»);
+`period` бэкенд берёт сам из последнего среза клиента, `contactFullName` — «Имя Отчество» из
+`clients.manager` (§4), а `doxiUrl`/`instructionUrl`/`courierAddress`/`postAddress` бэкенд не
+отправляет — их подставляет kcr-ml из собственного окружения (`DOXI_URL`, `DOCS_INSTRUCTION_URL`,
+`COURIER_ADDRESS`, `POST_ADDRESS`; §7). Бин `MailDefaults` и свойства `app.mail.defaults.*`
+удалены.
 
 Дополнение 2026-12-06 — read-only методы для кросс-клиентских вопросов ИИ-помощника (в дерево
 выше не включены, лежат в существующих доменах): `GET /api/v1/clients/taken-in-work` (домен
@@ -608,7 +617,10 @@ varchar(64) not null, уникален (`uq_email_templates_code`); `name` varch
 название для списка в UI; `subject` и `body` — TEXT not null, сырые шаблоны с плейсхолдерами вида
 `{{ключ}}`. PK — IDENTITY. Сид миграции — три шаблона: `CALL_MISSED` («Если не дозвонились»),
 `CALL_SUMMARY` («Письмо после успешного звонка»), `MEETING_AGENDA` («Письмо, если клиент запросил
-адженду»); тексты сидов — дословные формулировки продукта, не редактируются.
+адженду»); тексты сидов — дословные формулировки продукта, не редактируются. Метаданные ручных
+полей (extras, 2026-12-07): CALL_MISSED и MEETING_AGENDA — без ручных полей, CALL_SUMMARY —
+`deadline` («Срок передачи документов», вводит оператор); автоматический `deadline` CALL_MISSED
+(+14 дней) в метаданные не входит и остался без изменений.
 
 ### EmailDraft (`email_drafts`)
 Черновик письма клиенту (`V15__email_letters.sql`, 2026-12-06): составляется из шаблона
@@ -628,17 +640,24 @@ varchar(64) not null, уникален (`uq_email_templates_code`); `name` varch
 | createdAt | Instant | not null |
 | sentAt | Instant | опционален — проставляется при отправке |
 
-**Составление (2026-12-06).** `POST /api/v1/clients/{id}/emails/drafts` — одна транзакция без
+**Составление (2026-12-06; редакция 2026-12-07).** `POST /api/v1/clients/{id}/emails/drafts` — одна транзакция без
 фоновых задач: доступ (`EmailAccessPolicy`), клиент существует (`CLIENT_NOT_FOUND`), шаблон по
 `code` (`EMAIL_TEMPLATE_NOT_FOUND`), получатель непуст и похож на email (`EMAIL_RECIPIENT_INVALID`),
-обязательные extras шаблона непустые (`EMAIL_EXTRA_REQUIRED`, сообщение называет поле лейблом).
-Факты (словарь для kcr-ml): автоматические — `organizationName`, `kcrCode`, `contactFullName`
-(пустой → «коллега»), `operatorName` (displayName пользователя, пустой → username); ручные —
-extras запроса, состав по шаблону: CALL_MISSED — `period` + `doxiUrl`/`instructionUrl`/
-`courierAddress`/`postAddress` (префиллились фронтендом из `defaults`), CALL_SUMMARY — то же плюс
-`deadline` (вводит оператор), MEETING_AGENDA — только `period`; у CALL_MISSED `deadline` бэкенд
-считает сам — дата составления (Europe/Moscow) + 14 дней, формат «20 декабря 2026 г.»
-(`DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru"))`). Заполнение вызывает
+единственное ручное extras — `deadline` CALL_SUMMARY — непусто (`EMAIL_EXTRA_REQUIRED`, сообщение
+называет поле лейблом). Факты (словарь для kcr-ml): автоматические — `organizationName`,
+`kcrCode`, `operatorName` (displayName пользователя, пустой → username), `contactFullName` —
+«Имя Отчество» менеджера клиента, разбирается из свободного текстового поля `clients.manager`
+(«Фамилия Имя Отчество»): 3 слова и больше → 2-е и 3-е; 2 слова → оба, если второе похоже на
+отчество, иначе только второе; 1 слово → как есть; пустой `manager` → тот же разбор
+`contactPerson`; оба пусты → «коллега». `period` — `reporting_period` последнего среза клиента
+(`document_transfer_snapshots`, последний по `snapshot_date`, затем по `id`) — для всех шаблонов;
+оператор период больше не вводит, срезов нет → `EMAIL_EXTRA_REQUIRED` «Отчётный период не найден:
+у клиента нет ни одного среза». Ручное поле одно — `deadline` CALL_SUMMARY (вводит оператор);
+у CALL_MISSED `deadline` бэкенд считает сам — дата составления (Europe/Moscow) + 14 дней,
+формат «20 декабря 2026 г.»
+(`DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru"))`). `doxiUrl`/
+`instructionUrl`/`courierAddress`/`postAddress` бэкенд в facts не кладёт — kcr-ml подставляет
+их из своего окружения (§7, §11.4). Заполнение вызывает
 kcr-ml `POST /api/v1/ai/letters/fill` (§11.4); недоступен ml — 503 `AI_SERVICE_UNAVAILABLE`.
 Целостность — `emails/LetterIntegrityValidator.isIntact(templateText, filledText)` и для subject,
 и для body: заполненный текст не содержит `{{`, а все литеральные сегменты шаблона (разрез по
@@ -908,7 +927,7 @@ HTTP-статус и сообщение по умолчанию, имя конс
 | `EMAIL_TEMPLATE_NOT_FOUND` | 404 | шаблона с таким `code` нет (`POST …/emails/drafts`) |
 | `EMAIL_DRAFT_NOT_FOUND` | 404 | черновик не существует или принадлежит другому клиенту (`POST …/emails/drafts/{draftId}/send`) |
 | `EMAIL_RECIPIENT_INVALID` | 400 | получатель пуст или не похож на email (`POST …/emails/drafts`) |
-| `EMAIL_EXTRA_REQUIRED` | 400 | обязательное ручное поле шаблона (`extras`) пусто — сообщение называет поле лейблом |
+| `EMAIL_EXTRA_REQUIRED` | 400 | не хватает ввода оператора или данных клиента: пустое ручное поле `deadline` (CALL_SUMMARY) либо у клиента нет ни одного среза — отчётный период `period` взять неоткуда; сообщение называет поле лейблом или причину («Отчётный период не найден: у клиента нет ни одного среза») |
 | `EMAIL_DRAFT_ALREADY_SENT` | 409 | повторная отправка черновика в статусе `SENT` |
 | `MAIL_NOT_CONFIGURED` | 503 | SMTP не настроен: `app.mail.enabled=false` — бина `JavaMailSender` нет (`MailSendingService` через `ObjectProvider`) |
 | `LETTER_FILL_INVALID` | 502 | заполненное ИИ письмо не прошло проверку `LetterIntegrityValidator` — черновик не сохраняется |
@@ -1016,14 +1035,19 @@ sequence при `MINVALUE 1`, то есть чистая база не подн�
 `spring-boot-starter-mail`; секция `app.mail` добавлена в общую часть `application.yaml` и
 passthrough-ом в `application-prod.yaml`: `app.mail.enabled` (env `MAIL_ENABLED`, по умолчанию
 `false`), `app.mail.host`/`port`/`username`/`password` (env `SMTP_HOST`, `SMTP_PORT`,
-`SMTP_USERNAME`, `SMTP_PASSWORD`; порт по умолчанию 587), `app.mail.from` (env `MAIL_FROM`) и
-префиллы ручных полей шаблонов `app.mail.defaults.doxi-url`/`instruction-url`/`courier-address`/
-`post-address` (env `DOXI_URL`, `DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`; пустая
-строка, если не задано, — их отдаёт `GET /api/v1/email-templates` блоком `defaults`). Бин
+`SMTP_USERNAME`, `SMTP_PASSWORD`; порт по умолчанию 587), `app.mail.from` (env `MAIL_FROM`). Бин
 `JavaMailSenderImpl` создаётся только при `app.mail.enabled=true`; отправка —
 `emails/MailSendingService` (`text/plain;charset=UTF-8`, From = `app.mail.from`), переменные
 добавлены в `server/kcr-backend/.env.example`. Миграция `V15__email_letters.sql` (после `V14`):
 `email_templates`, `email_drafts` + сид трёх шаблонов (§4).
+
+Дополнение 2026-12-07 — префиллы писем ушли из бэкенда: свойства `app.mail.defaults.*`, бин
+`MailDefaults` и блок `defaults` ответа `GET /api/v1/email-templates` (теперь только
+`templates`) удалены. Ссылки и адреса (`doxiUrl`, `instructionUrl`, `courierAddress`,
+`postAddress`) при заполнении письма подставляет kcr-ml из своего окружения — `DOXI_URL`,
+`DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS` (настройки `doxi_url`,
+`instruction_url`, `courier_address`, `post_address`, по умолчанию пустые); в
+`docker-compose.yml` четыре ключа перенесены из сервиса `app` в сервис `ml`.
 
 ## 8. Сборка и запуск
 
@@ -1934,6 +1958,27 @@ docker compose down              # остановить; down -v — вмест�
   значение не проходит ту же проверку, что и при сохранении; исправленное поле возвращается к
   обычному виду (пустое обязательное поле остаётся подсвеченным).
 
+- письма клиентам: адресат, период и ссылки/адреса — без ручного ввода (2026-12-07):
+  `contactFullName` теперь «Имя Отчество» менеджера клиента, разбирается из свободного поля
+  `clients.manager` («Фамилия Имя Отчество»: 3 слова и больше → 2-е и 3-е; 2 слова → оба, если
+  второе похоже на отчество, иначе только второе; 1 слово → как есть; пустой `manager` → тот же
+  разбор `contactPerson`, оба пусты → «коллега»); `period` — `reporting_period` последнего среза
+  клиента (`document_transfer_snapshots`, последний по `snapshot_date`, затем по `id`) для всех
+  шаблонов, оператор период больше не вводит (срезов нет — `EMAIL_EXTRA_REQUIRED` «Отчётный
+  период не найден: у клиента нет ни одного среза»); `doxiUrl`/`instructionUrl`/`courierAddress`/
+  `postAddress` бэкенд не отправляет — kcr-ml берёт их из своего окружения (`DOXI_URL`,
+  `DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`; в compose перенесены из `app` в
+  `ml`): перед вызовом LLM каждый плейсхолдер шаблона обязан получить непустое значение (пустая
+  env-переменная — HTTP 500 с именем переменной, другой отсутствующий факт — 422), а ответ LLM
+  обязан дословно содержать использованные env-значения (иначе ретрай, затем 502). Из бэкенда
+  удалены `app.mail.defaults.*`, бин `MailDefaults` и блок `defaults` из
+  `GET /api/v1/email-templates` (только `templates`); метаданные extras: CALL_MISSED и
+  MEETING_AGENDA — без ручных полей, CALL_SUMMARY — `deadline` («Срок передачи документов»);
+  автоматический +14 дней CALL_MISSED не изменился. Фронтенд: в модалке составления остались
+  карты шаблонов, получатель и для CALL_SUMMARY «Срок передачи документов»; после перезагрузки
+  страницы перегенерация восстанавливает только шаблон и получателя — ручной `deadline` вводится
+  заново.
+
 Выявленные проблемы и требуемые изменения собраны в §10 (архитектурные ревью 2026-10-24,
 2026-10-29 и 2026-11-28); ранее перечислявшиеся здесь «известные особенности» включены туда.
 
@@ -2680,14 +2725,18 @@ status, createdAt, sentAt):
 
 | Метод и путь | Доступ | Назначение |
 |---|---|---|
-| `GET /api/v1/email-templates` | обе | справочник шаблонов: сырые `subject` с `{{…}}`, метаданные ручных полей `extras` (ключ, лейбл, обязательность) и префиллы `defaults` из `app.mail.defaults.*` |
-| `POST /api/v1/clients/{id}/emails/drafts` | свои/админ | составление черновика в одной транзакции: шаблон по `code`, получатель, обязательные extras, facts → kcr-ml `POST /api/v1/ai/letters/fill`, проверка `LetterIntegrityValidator` (провал — 502 `LETTER_FILL_INVALID`, черновик не сохраняется), сохранение `PENDING`; 201 → `EmailDraftResponse` (правила — §4) |
+| `GET /api/v1/email-templates` | обе | справочник шаблонов: сырые `subject` с `{{…}}`, метаданные ручных полей `extras` (ключ, лейбл, обязательность; с 2026-12-07 только `deadline` у CALL_SUMMARY), блока `defaults` больше нет |
+| `POST /api/v1/clients/{id}/emails/drafts` | свои/админ | составление черновика в одной транзакции: шаблон по `code`, получатель, ручной `deadline` (CALL_SUMMARY), facts без ссылок/адресов (`contactFullName` — из `clients.manager`, `period` — из последнего среза; правила — §4) → kcr-ml `POST /api/v1/ai/letters/fill`, проверка `LetterIntegrityValidator` (провал — 502 `LETTER_FILL_INVALID`, черновик не сохраняется), сохранение `PENDING`; 201 → `EmailDraftResponse` |
 | `GET /api/v1/clients/{id}/emails/drafts` | свои/админ | последние 20 черновиков клиента, новые раньше |
 | `POST /api/v1/clients/{id}/emails/drafts/{draftId}/send` | свои/админ | отправка SMTP (`text/plain;charset=UTF-8`, From = `app.mail.from`): не-`PENDING` — 409 `EMAIL_DRAFT_ALREADY_SENT`, SMTP не настроен (`app.mail.enabled=false`) — 503 `MAIL_NOT_CONFIGURED`; успех — `SENT`, `sentAt` |
 
 Обращение к kcr-ml `POST /api/v1/ai/letters/fill` при составлении идёт с бэкенда напрямую через
 `ai/MlServiceClient` (внутренний токен + заголовки личности) — в браузерный whitelist выше оно не
-входит; контракт ручки — §7 ARCHITECTURE.md kcr-ml.
+входит; контракт ручки — §7 ARCHITECTURE.md kcr-ml. Перед вызовом LLM kcr-ml проверяет, что у
+каждого плейсхолдера шаблона есть непустое значение: пустая env-переменная (`DOXI_URL`,
+`DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`) — HTTP 500 с именем переменной,
+любой другой отсутствующий факт — 422; ответ LLM обязан дословно содержать использованные
+env-значения — иначе ретрай и 502 `LLM_INVALID_RESPONSE`.
 
 ### 11.5. Целевая структура пакетов
 

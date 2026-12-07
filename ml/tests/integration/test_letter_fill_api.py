@@ -15,6 +15,8 @@ REQUEST_BODY = {
     "templateBody": "Добрый день, {{contactFullName}}!!!",
     "facts": {"organizationName": "ООО «Ромашка»", "contactFullName": "Иван Иванович"},
 }
+DOXI_URL = "https://doxi.example.com/pay"
+COURIER_ADDRESS = "г. Москва, ул. Свободы, д. 89, стр. 3"
 
 
 def test_letter_fill_happy_path(client: TestClient, admin_headers: dict[str, str], llm_factory: Any) -> None:
@@ -81,3 +83,77 @@ def test_letter_fill_validation_error_is_400(client: TestClient, admin_headers: 
     body = response.json()
     assert body["code"] == "VALIDATION_FAILED"
     assert "templateBody" in body["message"]
+
+
+# --------------------------------------------------------------------------------------
+# Environment-backed values (doxiUrl, instructionUrl, courierAddress, postAddress)
+# --------------------------------------------------------------------------------------
+
+
+def test_letter_fill_missing_env_value_for_used_placeholder_is_500(
+    client: TestClient, admin_headers: dict[str, str], llm_factory: Any
+) -> None:
+    """The settings fixture leaves every letter variable blank: a used one is a server misconfiguration."""
+    llm = llm_factory(ScriptedLlm([text_script(FILLED)]))
+    response = client.post(
+        "/api/v1/ai/letters/fill",
+        json={
+            "templateSubject": "Тема {{organizationName}}",
+            "templateBody": "Курьером: {{courierAddress}}",
+            "facts": {"organizationName": "ООО «Ромашка»"},
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 500
+    body = response.json()
+    assert body["code"] == "LETTER_ENV_NOT_CONFIGURED"
+    assert "COURIER_ADDRESS" in body["message"]
+    assert "timestamp" in body
+    assert llm.calls == []
+
+
+def test_letter_fill_missing_fact_is_422(client: TestClient, admin_headers: dict[str, str], llm_factory: Any) -> None:
+    llm = llm_factory(ScriptedLlm([text_script(FILLED)]))
+    response = client.post(
+        "/api/v1/ai/letters/fill",
+        json={
+            "templateSubject": "Тема {{organizationName}}",
+            "templateBody": "Текст {{period}}",
+            "facts": {"organizationName": "ООО «Ромашка»"},
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == "LETTER_FACT_MISSING"
+    assert "period" in body["message"]
+    assert "timestamp" in body
+    assert llm.calls == []
+
+
+def test_letter_fill_with_env_values_is_200(
+    client: TestClient,
+    settings: Any,
+    admin_headers: dict[str, str],
+    llm_factory: Any,
+    monkeypatch: Any,
+) -> None:
+    """The route injects the configured environment values: they travel with the facts to the LLM."""
+    monkeypatch.setattr(settings, "doxi_url", DOXI_URL)
+    monkeypatch.setattr(settings, "courier_address", COURIER_ADDRESS)
+    filled = json.dumps(
+        {"subject": f"Оплата по {DOXI_URL}", "body": f"Курьером: {COURIER_ADDRESS}"}, ensure_ascii=False
+    )
+    llm = llm_factory(ScriptedLlm([text_script(filled)]))
+    response = client.post(
+        "/api/v1/ai/letters/fill",
+        json={
+            "templateSubject": "Оплата по {{doxiUrl}}",
+            "templateBody": "Курьером: {{courierAddress}}",
+            "facts": {},
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    assert response.json() == json.loads(filled)
+    assert len(llm.calls) == 1

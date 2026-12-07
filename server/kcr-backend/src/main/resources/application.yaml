@@ -52,8 +52,3 @@ app:
     username: ${SMTP_USERNAME:}
     password: ${SMTP_PASSWORD:}
     from: ${MAIL_FROM:}
-    defaults:
-      doxi-url: ${DOXI_URL:}
-      instruction-url: ${DOCS_INSTRUCTION_URL:}
-      courier-address: ${COURIER_ADDRESS:}
-      post-address: ${POST_ADDRESS:}

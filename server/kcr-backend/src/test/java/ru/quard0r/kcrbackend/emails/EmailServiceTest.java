@@ -15,6 +15,8 @@ import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.emails.dto.EmailDraftCreateRequest;
 import ru.quard0r.kcrbackend.emails.dto.EmailDraftResponse;
+import ru.quard0r.kcrbackend.emails.dto.EmailExtraResponse;
+import ru.quard0r.kcrbackend.emails.dto.EmailTemplatesResponse;
 import ru.quard0r.kcrbackend.emails.dto.LetterFillMlRequest;
 import ru.quard0r.kcrbackend.emails.dto.LetterFillMlResponse;
 import ru.quard0r.kcrbackend.emails.model.EmailDraft;
@@ -22,6 +24,8 @@ import ru.quard0r.kcrbackend.emails.model.EmailDraftStatus;
 import ru.quard0r.kcrbackend.emails.model.EmailTemplate;
 import ru.quard0r.kcrbackend.emails.repository.EmailDraftRepository;
 import ru.quard0r.kcrbackend.emails.repository.EmailTemplateRepository;
+import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
+import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 import tools.jackson.databind.ObjectMapper;
@@ -39,6 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +57,7 @@ class EmailServiceTest
 
     private static final Instant NOW = Instant.parse("2026-12-06T09:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final String REPORTING_PERIOD = "2 кв 2026";
 
     @Mock
     private EmailTemplateRepository emailTemplateRepository;
@@ -61,6 +67,9 @@ class EmailServiceTest
 
     @Mock
     private ClientRepository clientRepository;
+
+    @Mock
+    private DocumentTransferSnapshotRepository documentTransferSnapshotRepository;
 
     @Mock
     private MlServiceClient mlServiceClient;
@@ -77,8 +86,8 @@ class EmailServiceTest
     void createEmailService()
     {
         emailService = new EmailService(emailTemplateRepository, emailDraftRepository, clientRepository,
-                mlServiceClient, letterIntegrityValidator, mailSendingService, jsonMapper(), CLOCK,
-                new MailDefaults("", "", "", ""));
+                documentTransferSnapshotRepository, mlServiceClient, letterIntegrityValidator,
+                mailSendingService, jsonMapper(), CLOCK);
     }
 
     private ObjectMapper jsonMapper()
@@ -93,41 +102,81 @@ class EmailServiceTest
 
     private Client client(User assignee)
     {
+        return client(assignee, "Петров Пётр Петрович", "Иванов Иван");
+    }
+
+    private Client client(User assignee, String manager, String contactPerson)
+    {
         return Client.builder().id(3L).kcrCode("ABC12345").organizationName("ООО Ромашка")
-                .contactPerson("Иванов Иван").assignee(assignee).build();
+                .manager(manager).contactPerson(contactPerson).assignee(assignee).build();
     }
 
     private EmailTemplate callMissedTemplate()
     {
         return EmailTemplate.builder().id(2L).code("CALL_MISSED").name("Если не дозвонились")
                 .subject("Сертификаты {{organizationName}}, {{kcrCode}}")
-                .body("Добрый день, {{contactFullName}}!!! Я {{operatorName}}. Жду документы {{period}} до {{deadline}}. Ссылка {{doxiUrl}}")
+                .body("Добрый день, {{contactFullName}}!!! Я {{operatorName}}. Жду документы {{period}} до {{deadline}}.")
+                .build();
+    }
+
+    private EmailTemplate callSummaryTemplate()
+    {
+        return EmailTemplate.builder().id(3L).code("CALL_SUMMARY").name("После звонка")
+                .subject("Сертификаты {{organizationName}}, {{kcrCode}}")
+                .body("Добрый день, {{contactFullName}}! Отчёт {{period}}, срок {{deadline}}.")
                 .build();
     }
 
     private EmailDraftCreateRequest callMissedRequest(String recipientEmail)
     {
-        return new EmailDraftCreateRequest("CALL_MISSED", recipientEmail, Map.of(
-                "period", "за 3 квартал 2026 года",
-                "doxiUrl", "https://doxi.example",
-                "instructionUrl", "https://docs.example",
-                "courierAddress", "Екатеринбург",
-                "postAddress", "620000, Екатеринбург"));
+        return new EmailDraftCreateRequest("CALL_MISSED", recipientEmail, Map.of());
+    }
+
+    private DocumentTransferSnapshot snapshot(Client client, String reportingPeriod)
+    {
+        return DocumentTransferSnapshot.builder().id(5L).client(client).reportingPeriod(reportingPeriod)
+                .snapshotDate(LocalDate.parse("2026-06-30")).notTransferredDocuments(1).build();
+    }
+
+    private void stubSnapshot(Client client)
+    {
+        when(documentTransferSnapshotRepository.findTopByClientIdOrderBySnapshotDateDescIdDesc(client.getId()))
+                .thenReturn(Optional.of(snapshot(client, REPORTING_PERIOD)));
     }
 
     private void stubFillFlow(Client client, User actor, EmailTemplate template)
     {
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode(template.getCode())).thenReturn(Optional.of(template));
+        stubSnapshot(client);
         when(mlServiceClient.exchange(any())).thenAnswer(invocation -> {
             LetterFillMlRequest request = jsonMapper().readValue(
                     ((AiProxyRequest) invocation.getArgument(0)).body(), LetterFillMlRequest.class);
-            String filled = request.templateBody().replace("{{contactFullName}}", "Иванов Иван");
+            String filled = request.templateBody().replace("{{contactFullName}}", "Пётр Петрович");
             return new AiProxyResponse(200, "application/json", null,
                     jsonMapper().writeValueAsBytes(new LetterFillMlResponse("Заполненная тема", filled)));
         });
         when(letterIntegrityValidator.isIntact(any(), any())).thenReturn(true);
         when(emailDraftRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void listTemplates_exposesOnlyOperatorExtrasPerTemplate()
+    {
+        when(emailTemplateRepository.findAll()).thenReturn(List.of(
+                EmailTemplate.builder().id(1L).code("CALL_MISSED").name("Если не дозвонились")
+                        .subject("Тема").body("Текст").build(),
+                EmailTemplate.builder().id(2L).code("CALL_SUMMARY").name("После звонка")
+                        .subject("Тема").body("Текст").build(),
+                EmailTemplate.builder().id(3L).code("MEETING_AGENDA").name("К встрече")
+                        .subject("Тема").body("Текст").build()));
+
+        EmailTemplatesResponse response = emailService.listTemplates();
+
+        assertEquals(List.of(), response.templates().get(0).extras());
+        assertEquals(List.of("deadline"), response.templates().get(1).extras().stream()
+                .map(EmailExtraResponse::key).toList());
+        assertEquals(List.of(), response.templates().get(2).extras());
     }
 
     @Test
@@ -153,11 +202,14 @@ class EmailServiceTest
         Map<String, String> facts = sent.facts();
         assertEquals("ООО Ромашка", facts.get("organizationName"));
         assertEquals("ABC12345", facts.get("kcrCode"));
-        assertEquals("Иванов Иван", facts.get("contactFullName"));
+        assertEquals("Пётр Петрович", facts.get("contactFullName"));
         assertEquals("operatorDisplayName", facts.get("operatorName"));
-        assertEquals("за 3 квартал 2026 года", facts.get("period"));
+        assertEquals(REPORTING_PERIOD, facts.get("period"));
         assertEquals(expectedAutoDeadline(), facts.get("deadline"));
-        assertEquals("https://doxi.example", facts.get("doxiUrl"));
+        assertNull(facts.get("doxiUrl"));
+        assertNull(facts.get("instructionUrl"));
+        assertNull(facts.get("courierAddress"));
+        assertNull(facts.get("postAddress"));
 
         ArgumentCaptor<EmailDraft> draftCaptor = ArgumentCaptor.forClass(EmailDraft.class);
         verify(emailDraftRepository).save(draftCaptor.capture());
@@ -171,6 +223,69 @@ class EmailServiceTest
         assertEquals(EmailDraftStatus.PENDING, response.status());
         assertEquals("Если не дозвонились", response.templateName());
         assertEquals(NOW, response.createdAt());
+    }
+
+    @Test
+    void createDraft_blankManager_parsesContactPerson()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client client = client(operator, "  ", "Иванова Анна Сергеевна");
+        EmailTemplate template = callMissedTemplate();
+        stubFillFlow(client, operator, template);
+
+        emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator);
+
+        LetterFillMlRequest sent = capturedFacts();
+        assertEquals("Анна Сергеевна", sent.facts().get("contactFullName"));
+    }
+
+    @Test
+    void createDraft_blankManagerAndContactPerson_usesFallbackName()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client client = client(operator, "", "");
+        EmailTemplate template = callMissedTemplate();
+        stubFillFlow(client, operator, template);
+
+        emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator);
+
+        LetterFillMlRequest sent = capturedFacts();
+        assertEquals("коллега", sent.facts().get("contactFullName"));
+    }
+
+    @Test
+    void createDraft_callSummary_passesManualDeadlineAndIgnoresUnknownExtras()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client client = client(operator);
+        EmailTemplate template = callSummaryTemplate();
+        stubFillFlow(client, operator, template);
+
+        emailService.createDraft(client.getId(), new EmailDraftCreateRequest("CALL_SUMMARY",
+                "client@example.ru", Map.of("deadline", "до 20 декабря 2026 г.", "unknownKey", "x")), operator);
+
+        LetterFillMlRequest sent = capturedFacts();
+        assertEquals("до 20 декабря 2026 г.", sent.facts().get("deadline"));
+        assertFalse(sent.facts().containsKey("unknownKey"));
+    }
+
+    @Test
+    void createDraft_clientWithoutSnapshots_requiresPeriodBeforeMlCall()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client client = client(operator);
+        when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
+        when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.of(callMissedTemplate()));
+        when(documentTransferSnapshotRepository.findTopByClientIdOrderBySnapshotDateDescIdDesc(client.getId()))
+                .thenReturn(Optional.empty());
+
+        DomainException exception = assertThrows(DomainException.class,
+                () -> emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator));
+
+        assertEquals(ErrorCode.EMAIL_EXTRA_REQUIRED, exception.getErrorCode());
+        assertEquals("Отчётный период не найден: у клиента нет ни одного среза", exception.getMessage());
+        verify(mlServiceClient, never()).exchange(any());
+        verify(emailDraftRepository, never()).save(any(EmailDraft.class));
     }
 
     @Test
@@ -249,16 +364,16 @@ class EmailServiceTest
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
-        when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.of(callMissedTemplate()));
+        when(emailTemplateRepository.findByCode("CALL_SUMMARY")).thenReturn(Optional.of(callSummaryTemplate()));
+        stubSnapshot(client);
 
         DomainException exception = assertThrows(DomainException.class, () -> emailService.createDraft(
                 client.getId(),
-                new EmailDraftCreateRequest("CALL_MISSED", "client@example.ru",
-                        Map.of("doxiUrl", "https://doxi.example")),
+                new EmailDraftCreateRequest("CALL_SUMMARY", "client@example.ru", Map.of()),
                 operator));
 
         assertEquals(ErrorCode.EMAIL_EXTRA_REQUIRED, exception.getErrorCode());
-        assertEquals("Required field is missing: Отчётный период", exception.getMessage());
+        assertEquals("Required field is missing: Срок передачи документов", exception.getMessage());
         verify(mlServiceClient, never()).exchange(any());
         verify(emailDraftRepository, never()).save(any(EmailDraft.class));
     }
@@ -270,6 +385,7 @@ class EmailServiceTest
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.of(callMissedTemplate()));
+        stubSnapshot(client);
         when(mlServiceClient.exchange(any()))
                 .thenThrow(new DomainException(ErrorCode.AI_SERVICE_UNAVAILABLE));
 
@@ -288,6 +404,7 @@ class EmailServiceTest
         EmailTemplate template = callMissedTemplate();
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode(template.getCode())).thenReturn(Optional.of(template));
+        stubSnapshot(client);
         when(mlServiceClient.exchange(any())).thenReturn(new AiProxyResponse(200, "application/json", null,
                 jsonMapper().writeValueAsBytes(new LetterFillMlResponse("Правки темы !!!", "Правки тела"))));
         when(letterIntegrityValidator.isIntact(any(), any())).thenReturn(false);
@@ -389,6 +506,13 @@ class EmailServiceTest
         assertEquals(EmailDraftStatus.PENDING, drafts.get(0).status());
         assertEquals("MEETING_AGENDA", drafts.get(1).templateName());
         assertEquals(NOW.minusSeconds(30), drafts.get(1).sentAt());
+    }
+
+    private LetterFillMlRequest capturedFacts()
+    {
+        ArgumentCaptor<AiProxyRequest> mlCaptor = ArgumentCaptor.forClass(AiProxyRequest.class);
+        verify(mlServiceClient).exchange(mlCaptor.capture());
+        return jsonMapper().readValue(mlCaptor.getValue().body(), LetterFillMlRequest.class);
     }
 
     private static String expectedAutoDeadline()
