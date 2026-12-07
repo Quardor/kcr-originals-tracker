@@ -132,7 +132,8 @@ Boolean `hadUntransferredDocuments` в `WorklistFilterRequest` («у клиен�
 (`ISSUE`/`SKIPPED`/`UNMATCHED`) можно исправить из предпросмотра, пока сессия `PREVIEWED`
 (`PUT …/rows/{rowId}/client|snapshot`). Форма правки подставляет в отбракованные поля значение
 из файла (поле `problemFields` в ответе строк) и выделяет эти поля; сохранение правки снимает
-остальные `ISSUE`-записи той же строки файла. |
+остальные `ISSUE`-записи той же строки файла; выделение и подсказка снимаются, когда значение
+поля становится корректным. |
 
 Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список); расширение справочника —
 новая миграция с заменой CHECK. Значения остальных справочников — §4 ARCHITECTURE-FULL.md.
