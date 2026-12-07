@@ -169,6 +169,10 @@ export default function ImportRowEditForm({ type, row, problem, onSave, onSaved,
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  // Нормализованные значения текущего ввода — чтобы подсветка проблемных полей
+  // зеркалила валидацию, которая сработала бы при сохранении.
+  const builtValues = buildPayload(fields, values);
+
   const change = (name) => (event) => {
     const { value } = event.target;
     setValues((current) => ({ ...current, [name]: value }));
@@ -204,7 +208,10 @@ export default function ImportRowEditForm({ type, row, problem, onSave, onSaved,
       <div className="form-grid">
           {fields.map((field) => {
             const raw = problemFields[field.name];
-            const problem = raw !== undefined;
+            // Подсвечиваем проблемное поле, только пока его текущее значение не проходит ту же
+            // проверку, что и при сохранении; исправили — подсветка и подсказка исчезают.
+            const problem =
+              raw !== undefined && fieldError(field, builtValues[field.name], builtValues) !== null;
             return (
               <label key={field.name} className={problem ? 'field field-problem' : 'field'}>
                 <span>
