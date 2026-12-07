@@ -55,6 +55,20 @@ LLM_PROVIDER=api
 LLM_BASE_URL=https://api.example.com/v1
 LLM_API_KEY=your-llm-api-key
 LLM_MODEL=your-model-name
+
+# Письма клиентам по SMTP — необязательно, по умолчанию выключено:
+# отправка письма отвечает MAIL_NOT_CONFIGURED
+# MAIL_ENABLED=true
+# SMTP_HOST=
+# SMTP_PORT=587
+# SMTP_USERNAME=
+# SMTP_PASSWORD=
+# MAIL_FROM=
+# Префиллы ручных полей письма (период, ссылки, адреса)
+# DOXI_URL=
+# DOCS_INSTRUCTION_URL=
+# COURIER_ADDRESS=
+# POST_ADDRESS=
 ```
 
 `JWT_SECRET` и `ML_INTERNAL_TOKEN` — два разных значения, каждое длиной не меньше 32 байтов. Значения из `.env.example` (`change-me-32-bytes-minimum`) короче минимума — с ними backend и AI-сервис не стартуют. Сгенерировать каждое:
@@ -63,7 +77,7 @@ LLM_MODEL=your-model-name
 openssl rand -hex 32
 ```
 
-Для писем клиентам по SMTP необязательно задайте `MAIL_ENABLED=true` и настройки `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` (плюс необязательные префиллы `DOXI_URL`, `DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`). Пока `MAIL_ENABLED=false` (по умолчанию), отправка письма отвечает `MAIL_NOT_CONFIGURED` — остальная функциональность от почты не зависит.
+Почтовый блок в примере закомментирован: раскомментируйте его и подставьте параметры своего SMTP-сервера, чтобы включить отправку писем. Пока `MAIL_ENABLED=false` (по умолчанию), отправка отвечает `MAIL_NOT_CONFIGURED` — остальная функциональность от почты не зависит.
 
 Вместо `https://api.example.com/v1` и `your-model-name` укажите URL и название модели вашего LLM-провайдера. Облачный провайдер получает данные клиентов (названия, ИНН, комментарии); для реальных данных нужен локальный Qwen — `docker compose --profile local up -d ollama` и `LLM_PROVIDER=local` в `.env` (подробности — в [ml/README.md](ml/README.md)).
 
