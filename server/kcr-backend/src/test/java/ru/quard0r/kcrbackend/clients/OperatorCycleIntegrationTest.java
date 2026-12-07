@@ -305,20 +305,21 @@ class OperatorCycleIntegrationTest {
     }
 
     @Test
-    void takeRejectsClientOutsidePool() throws Exception
+    void takeKeepsStageForFreeClientInWorkingStage() throws Exception
     {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        Long clientId = insertClient(oprCode(suffix), "NOT_IN_WORK");
+        Long clientId = insertClient(oprCode(suffix), "SECOND_CALL");
         String operatorToken = registerAndLogin("opr-e-" + suffix, false);
 
         mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
                         .header("Authorization", "Bearer " + operatorToken))
-                .andExpect(status().isConflict())
-                .andExpect(content().string(containsString("CLIENT_NOT_IN_POOL")));
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"assigneeDisplayName\":\"opr-e-" + suffix + "\"")))
+                .andExpect(content().string(containsString("\"stage\":\"SECOND_CALL\"")));
 
         String stage = jdbcTemplate.queryForObject(
                 "SELECT stage FROM clients WHERE id = ?", String.class, clientId);
-        assertEquals("NOT_IN_WORK", stage);
+        assertEquals("SECOND_CALL", stage);
     }
 
     @Test

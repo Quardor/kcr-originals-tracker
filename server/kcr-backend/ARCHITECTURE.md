@@ -148,8 +148,9 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
 
 - `WorkStage`: `NOT_IN_WORK → IN_POOL → FIRST_CALL → WAITING_CLIENT_DEADLINE → RECHECK →
   SECOND_CALL → CLAIM_WORK → COMPLETED`. Порядок переходов не контролируется; тот же этап —
-  no-op без события; взятие клиента (`take` — только `IN_POOL` без ответственного) автоматически
-  ставит `FIRST_CALL` и пишет события «Взят в работу» и `STAGE_CHANGED`. Права
+  no-op без события; взятие клиента (`take` — любой клиент без ответственного на любом этапе)
+  при текущем этапе `NOT_IN_WORK`/`IN_POOL` ставит `FIRST_CALL`, рабочий этап сохраняется;
+  всегда пишется «Взят в работу», `STAGE_CHANGED` — только при фактической смене этапа. Права
   (`clients/StagePolicy`): админ — любой этап, оператор — рабочие этапы
   (кроме `NOT_IN_WORK`/`IN_POOL`) своих клиентов.
 - `DynamicsCategory`: `NO_DEBT`, `FIRST_OCCURRENCE`, `DECREASING`, `UNCHANGED_OR_GROWING`,
@@ -249,7 +250,7 @@ CALL_SUMMARY; ссылки/адреса бэкенд не отправляет �
 403 — `STAGE_CHANGE_FORBIDDEN`, `ACCESS_DENIED`; 404 — `CLIENT_NOT_FOUND`, `USER_NOT_FOUND`,
 `CLAIM_NOT_FOUND`, `SANCTION_NOT_FOUND`, `IMPORT_SESSION_NOT_FOUND`, `IMPORT_ROW_NOT_FOUND`,
 `RESOURCE_NOT_FOUND`;
-405 — `METHOD_NOT_ALLOWED`; 409 — `CLIENT_ALREADY_TAKEN`, `CLIENT_NOT_IN_POOL`, `DATA_CONFLICT`,
+405 — `METHOD_NOT_ALLOWED`; 409 — `CLIENT_ALREADY_TAKEN`, `DATA_CONFLICT`,
 коды уникальности из пункта выше и `IMPORT_SESSION_ALREADY_APPLIED`, `IMPORT_SESSION_REJECTED`,
 `IMPORT_SESSION_STALE`, `IMPORT_ROW_NOT_EDITABLE`, `IMPORT_ROW_KCR_CODE_DUPLICATE`; 415 —
 `UNSUPPORTED_MEDIA_TYPE`; 429 — `TOO_MANY_AUTH_ATTEMPTS`; 503 — `AI_SERVICE_UNAVAILABLE`; 500 —

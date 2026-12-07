@@ -321,11 +321,13 @@ class ClientServiceTest {
     void takeAssignsFreeInPoolClientSetsFirstCallStageAndRecordsEvents()
     {
         User operator = user(7L, "operator", Role.OPERATOR);
+        Client free = client();
+        free.setStage(WorkStage.IN_POOL);
         Client assigned = client();
         assigned.setAssignee(operator);
         assigned.setStage(WorkStage.FIRST_CALL);
-        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(1);
-        when(clientRepository.findById(1L)).thenReturn(Optional.of(assigned));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(free), Optional.of(assigned));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(1);
 
         ClientResponse response = clientService.take(1L, operator);
 
@@ -339,12 +341,52 @@ class ClientServiceTest {
     }
 
     @Test
+    void takeSetsFirstCallStageForNotInWorkClientAndRecordsStageChanged()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client free = client();
+        free.setStage(WorkStage.NOT_IN_WORK);
+        Client assigned = client();
+        assigned.setAssignee(operator);
+        assigned.setStage(WorkStage.FIRST_CALL);
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(free), Optional.of(assigned));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(1);
+
+        ClientResponse response = clientService.take(1L, operator);
+
+        assertEquals(WorkStage.FIRST_CALL, response.stage());
+        verify(eventService).record(assigned, operator, ClientEventType.ASSIGNEE_CHANGED,
+                "Взят в работу: operator");
+        verify(eventService).record(assigned, operator, ClientEventType.STAGE_CHANGED,
+                "Этап: NOT_IN_WORK → FIRST_CALL");
+    }
+
+    @Test
+    void takeKeepsWorkingStageAndSkipsStageChangedEvent()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client free = client();
+        free.setStage(WorkStage.SECOND_CALL);
+        Client taken = client();
+        taken.setAssignee(operator);
+        taken.setStage(WorkStage.SECOND_CALL);
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(free), Optional.of(taken));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.SECOND_CALL)).thenReturn(1);
+
+        ClientResponse response = clientService.take(1L, operator);
+
+        assertEquals(7L, response.assigneeId());
+        assertEquals(WorkStage.SECOND_CALL, response.stage());
+        verify(eventService).record(taken, operator, ClientEventType.ASSIGNEE_CHANGED,
+                "Взят в работу: operator");
+        verify(eventService, never()).record(any(), any(), ArgumentMatchers.eq(ClientEventType.STAGE_CHANGED), any());
+    }
+
+    @Test
     void takeThrowsForClientTakenByAnotherOperator() {
         User operator = user(7L, "operator", Role.OPERATOR);
-        Client taken = client();
-        taken.setAssignee(user(8L, "other", Role.OPERATOR));
-        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
-        when(clientRepository.findById(1L)).thenReturn(Optional.of(taken));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client()));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(1L, operator));
@@ -353,26 +395,27 @@ class ClientServiceTest {
     }
 
     @Test
-    void takeThrowsForClientOutsidePool()
-    {
+    void takeThrowsForAlreadyAssignedClient() {
         User operator = user(7L, "operator", Role.OPERATOR);
-        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
-        when(clientRepository.findById(1L)).thenReturn(Optional.of(client()));
+        Client taken = client();
+        taken.setAssignee(user(8L, "other", Role.OPERATOR));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(taken));
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(1L, operator));
-        assertEquals(ErrorCode.CLIENT_NOT_IN_POOL, exception.getErrorCode());
+        assertEquals(ErrorCode.CLIENT_ALREADY_TAKEN, exception.getErrorCode());
+        verify(clientRepository, never()).takeIfFree(any(), any(), any());
         verify(eventService, never()).record(any(), any(), any(), any());
     }
 
     @Test
     void takeThrowsForUnknownClient() {
-        when(clientRepository.takeIfFreeInPool(42L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
         when(clientRepository.findById(42L)).thenReturn(Optional.empty());
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(42L, user(7L, "operator", Role.OPERATOR)));
         assertEquals(ErrorCode.CLIENT_NOT_FOUND, exception.getErrorCode());
+        verify(clientRepository, never()).takeIfFree(any(), any(), any());
     }
 
     @Test
