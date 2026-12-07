@@ -145,11 +145,17 @@ def default_directory_claims(clients: list[ClientView], claims: list[ClaimView])
     ]
 
 
-def _client(n: int, kcr: str, name: str, client_type: ClientType | None = None, **kw: Any) -> ClientView:
+def _client(
+    n: int,
+    kcr: str,
+    name: str,
+    client_types: ClientType | tuple[ClientType, ...] | None = None,
+    **kw: Any,
+) -> ClientView:
     defaults: dict[str, Any] = {
         "inn": f"77000000{n:02d}",
         "organization_name": name,
-        "client_type": client_type,
+        "client_types": (client_types,) if isinstance(client_types, ClientType) else tuple(client_types or ()),
         "stage": WorkStage.NOT_IN_WORK,
         "created_at": LONG_AGO,
     }
@@ -399,8 +405,9 @@ class FakeDataSource:
         if query.search:
             needle = query.search.lower()
             rows = [c for c in rows if needle in c.kcr_code.lower() or needle in c.inn.lower()]
-        if query.client_type is not None:
-            rows = [c for c in rows if c.client_type == query.client_type]
+        if query.client_types:
+            wanted = set(query.client_types)
+            rows = [c for c in rows if wanted & set(c.client_types)]
         if query.stage is not None:
             rows = [c for c in rows if c.stage == query.stage]
         if query.assignee_id is not None:

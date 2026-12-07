@@ -17,6 +17,7 @@ import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 import ru.quard0r.kcrbackend.imports.parser.SnapshotExcelParser;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
+import ru.quard0r.kcrbackend.snapshots.NewcomerPolicy;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
@@ -140,8 +141,8 @@ public class SnapshotImportService {
             for (DocumentTransferSnapshot snapshot : merged)
             {
                 Integer previousNotTransferred = dynamicsService.previousNotTransferred(snapshot, merged);
-                DynamicsCategory category =
-                        dynamicsService.classifySnapshot(snapshot, merged, client.getCreatedAt());
+                DynamicsCategory category = dynamicsService.classifySnapshot(snapshot, merged,
+                        NewcomerPolicy.startInstant(client.getWorkStartDate(), client.getCreatedAt()));
                 if (snapshot.getId() == null)
                 {
                     snapshot.setPreviousNotTransferred(previousNotTransferred);

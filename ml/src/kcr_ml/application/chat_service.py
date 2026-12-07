@@ -34,6 +34,7 @@ from kcr_ml.domain.labels import (
     claim_status_label,
     client_event_type_label,
     client_type_label,
+    client_types_label,
     sanction_status_label,
     stage_label,
 )
@@ -95,7 +96,7 @@ class ToolResult:
 
 class SearchClientsArgs(BaseModel):
     search: str | None = None
-    client_type: str | None = None
+    client_types: list[str] | None = None
     stage: str | None = None
     unassigned: bool | None = None
     page: int = Field(default=0, ge=0, le=1000)
@@ -137,7 +138,7 @@ def _clients_table(clients: list[ClientView]) -> TabularData:
         (
             client.kcr_code,
             client.organization_name,
-            client_type_label(client.client_type) if client.client_type else None,
+            client_types_label(client.client_types) or None,
             stage_label(client.stage),
             client.assignee_display_name,
             client.next_contact_at.isoformat() if client.next_contact_at else None,
@@ -149,7 +150,7 @@ def _clients_table(clients: list[ClientView]) -> TabularData:
         columns=(
             Column("kcr_code", "Код KCR"),
             Column("organization_name", "Организация"),
-            Column("client_type", "Тип"),
+            Column("client_types", "Типы"),
             Column("stage", "Этап"),
             Column("assignee", "Ответственный"),
             Column("next_contact_at", "След. контакт"),
@@ -166,7 +167,7 @@ def _clients_content(clients: list[ClientView], total: int) -> str:
                 "id": client.id,
                 "kcr_code": client.kcr_code,
                 "organization_name": client.organization_name,
-                "client_type": client_type_label(client.client_type) if client.client_type else None,
+                "client_types": [client_type_label(item) for item in client.client_types],
                 "stage": stage_label(client.stage),
                 "assignee": client.assignee_display_name,
                 "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
@@ -180,7 +181,7 @@ def _clients_content(clients: list[ClientView], total: int) -> str:
 async def _tool_search_clients(source: DataSourcePort, args: SearchClientsArgs) -> ToolResult:
     query = ClientQuery(
         search=args.search,
-        client_type=ClientType(args.client_type) if args.client_type else None,
+        client_types=tuple(ClientType(value) for value in args.client_types or ()),
         stage=WorkStage(args.stage) if args.stage else None,
         unassigned=args.unassigned,
         page=args.page,
@@ -200,7 +201,7 @@ async def _tool_get_client(source: DataSourcePort, args: ClientIdArgs) -> ToolRe
         "kcr_code": client.kcr_code,
         "organization_name": client.organization_name,
         "inn": client.inn,
-        "client_type": client_type_label(client.client_type) if client.client_type else None,
+        "client_types": [client_type_label(item) for item in client.client_types],
         "stage": stage_label(client.stage),
         "assignee": client.assignee_display_name,
         "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
@@ -429,13 +430,19 @@ CHAT_TOOLS: tuple[ChatTool, ...] = (
         spec=ToolSpec(
             name="search_clients",
             description=(
-                "Поиск клиентов по фильтрам: подстрока в коде KCR или ИНН, тип клиента, этап, без ответственного."
+                "Поиск клиентов по фильтрам: подстрока в коде KCR или ИНН, типы клиента "
+                "(любой из перечисленных; NEWCOMER ловит и автоматических новичков), этап, "
+                "без ответственного."
             ),
             parameters={
                 "type": "object",
                 "properties": {
                     "search": {"type": "string", "description": "подстрока в коде KCR или ИНН"},
-                    "client_type": {"type": "string", "enum": [t.value for t in ClientType]},
+                    "client_types": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": [t.value for t in ClientType]},
+                        "description": "типы клиента: подойдут клиенты с любым из них",
+                    },
                     "stage": {"type": "string", "enum": [s.value for s in WorkStage]},
                     "unassigned": {"type": "boolean"},
                     "page": {"type": "integer", "minimum": 0},

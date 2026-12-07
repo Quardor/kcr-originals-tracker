@@ -4,10 +4,12 @@ import lombok.Builder;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
+import ru.quard0r.kcrbackend.snapshots.NewcomerPolicy;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 @Builder
 public record ClientResponse (
@@ -17,7 +19,7 @@ public record ClientResponse (
         String kpp,
         String organizationName,
         String internalId,
-        ClientType clientType,
+        Set<ClientType> clientTypes,
         Boolean kcrActive,
         Boolean kcrBlocked,
         String tariff,
@@ -27,13 +29,15 @@ public record ClientResponse (
         String contactPerson,
         String contactPhone,
         String contactEmail,
+        LocalDate workStartDate,
+        boolean isNewcomer,
         WorkStage stage,
         Long assigneeId,
         String assigneeDisplayName,
         LocalDate nextContactAt,
         Instant createdAt
 ){
-    public static ClientResponse from(Client client) {
+    public static ClientResponse from(Client client, LocalDate today) {
         return ClientResponse.builder()
                 .id(client.getId())
                 .kcrCode(client.getKcrCode())
@@ -41,7 +45,7 @@ public record ClientResponse (
                 .kpp(client.getKpp())
                 .organizationName(client.getOrganizationName())
                 .internalId(client.getInternalId())
-                .clientType(client.getClientType())
+                .clientTypes(Set.copyOf(client.getTypes()))
                 .kcrActive(client.getKcrActive())
                 .kcrBlocked(client.getKcrBlocked())
                 .tariff(client.getTariff())
@@ -51,6 +55,8 @@ public record ClientResponse (
                 .contactPerson(client.getContactPerson())
                 .contactPhone(client.getContactPhone())
                 .contactEmail(client.getContactEmail())
+                .workStartDate(client.getWorkStartDate())
+                .isNewcomer(NewcomerPolicy.isAutoNewcomer(client.getWorkStartDate(), today))
                 .stage(client.getStage())
                 .assigneeId(client.getAssignee() == null ? null : client.getAssignee().getId())
                 .assigneeDisplayName(client.getAssignee() == null ? null : client.getAssignee().getDisplayName())

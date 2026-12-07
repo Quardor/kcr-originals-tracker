@@ -90,6 +90,13 @@ textarea {
   cursor: pointer;
 }
 
+/* Группа чекбоксов в одном поле (мультивыбор типов клиента и т.п.) */
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

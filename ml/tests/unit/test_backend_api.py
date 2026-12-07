@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 import kcr_ml.infrastructure.data.backend_api as backend_api_module
-from kcr_ml.domain.model import ClaimStatus, ClientView, DynamicsCategory, WorkStage
+from kcr_ml.domain.model import ClaimStatus, ClientQuery, ClientType, ClientView, DynamicsCategory, WorkStage
 from kcr_ml.exceptions import BackendUnavailableError
 from kcr_ml.infrastructure.data.backend_api import BULK_SNAPSHOTS_CHUNK, BackendApiDataSource
 
@@ -323,7 +323,9 @@ def _overview_client(client_id: int, **overrides: Any) -> dict[str, Any]:
         "inn": f"77000000{client_id:02d}",
         "organizationName": f"Клиент-{client_id}",
         "kpp": None,
-        "clientType": "VIP",
+        "clientTypes": ["VIP"],
+        "isNewcomer": False,
+        "workStartDate": None,
         "stage": "FIRST_CALL",
         "assigneeId": 11,
         "assigneeDisplayName": "Морозова А. В." if client_id == 1 else None,
@@ -385,6 +387,55 @@ async def test_overview_one_call_parses_clients_and_groups_snapshots() -> None:
     assert sorted(result.snapshots_by_client) == [1, 2]
     history = result.snapshots_by_client[1]
     assert [snapshot.id for snapshot in history] == [21, 22]  # ordered by date even if payload is not
+
+
+async def test_client_types_manual_union_auto_newcomer_without_duplicates() -> None:
+    """Displayed types = manual clientTypes ∪ auto newcomer (isNewcomer), no duplicates."""
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        payload = {
+            "clients": [
+                _overview_client(1),  # manual VIP only
+                _overview_client(2, clientTypes=[], isNewcomer=True),  # auto newcomer only
+                _overview_client(3, clientTypes=["VIP", "NEWCOMER"], isNewcomer=True),  # no duplicate
+                _overview_client(4, clientTypes=["TECH_PARTNER", "WORKS_VIA_MP"]),  # several manual
+            ],
+            "snapshots": [],
+        }
+        return httpx.Response(200, json=payload)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://backend.test")
+    source = BackendApiDataSource("http://backend.test", "token", client)
+    try:
+        result = await source.load_clients_overview()
+    finally:
+        await client.aclose()
+
+    types = {item.kcr_code: item.client_types for item in result.clients}
+    assert types["kcr_0001"] == (ClientType.VIP,)
+    assert types["kcr_0002"] == (ClientType.NEWCOMER,)
+    assert types["kcr_0003"] == (ClientType.VIP, ClientType.NEWCOMER)
+    assert types["kcr_0004"] == (ClientType.TECH_PARTNER, ClientType.WORKS_VIA_MP)
+
+
+async def test_list_clients_sends_client_types_comma_separated() -> None:
+    """The directory filter is the multi-value clientTypes param, "any of" semantics."""
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"content": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://backend.test")
+    source = BackendApiDataSource("http://backend.test", "token", client)
+    try:
+        await source.list_clients(ClientQuery(client_types=(ClientType.VIP, ClientType.NEWCOMER)))
+        await source.list_clients(ClientQuery())  # no filter → the param is absent
+    finally:
+        await client.aclose()
+
+    assert requests[0].url.params["clientTypes"] == "VIP,NEWCOMER"
+    assert "clientTypes" not in requests[1].url.params
 
 
 async def test_overview_contract_break_is_explicit() -> None:

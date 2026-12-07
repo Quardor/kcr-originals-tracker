@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -66,7 +67,7 @@ class ClientExcelParserTest {
         assertEquals("770501001", command.kpp());
         assertEquals("ООО Ромашка", command.organizationName());
         assertEquals("л/с 42", command.internalId());
-        assertEquals(ClientType.VIP, command.clientType());
+        assertEquals(Set.of(ClientType.VIP), command.clientTypes());
         assertEquals("Базовый", command.tariff());
         assertEquals("3 часа", command.ekbTravelTime());
         assertEquals(List.of("VIP", "Интегратор"), command.flags());
@@ -201,7 +202,76 @@ class ClientExcelParserTest {
                     result.getIssues().get(0).problemFields());
             assertEquals(Map.of("kcrActive", "вроде бы", "kcrBlocked", "наверное"),
                     result.getIssues().get(1).problemFields());
-            assertEquals(Map.of("clientType", "Непонятный"), result.getIssues().get(2).problemFields());
+            assertEquals(Map.of("clientTypes", "Непонятный"), result.getIssues().get(2).problemFields());
+        }
+    }
+
+    @Test
+    void parsesSeveralClientTypesSeparatedByCommaAndSemicolon() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Тип клиента");
+            Row first = sheet.createRow(2);
+            first.createCell(1).setCellValue("SSO90976");
+            first.createCell(2).setCellValue("VIP, Тех. партнер");
+            Row second = sheet.createRow(3);
+            second.createCell(1).setCellValue("JFM31276");
+            second.createCell(2).setCellValue("МПП; новичок");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getIssues().isEmpty());
+            assertEquals(2, result.getCommands().size());
+            assertEquals(Set.of(ClientType.VIP, ClientType.TECH_PARTNER),
+                    result.getCommands().get(0).clientTypes());
+            assertEquals(Set.of(ClientType.WORKS_VIA_MP, ClientType.NEWCOMER),
+                    result.getCommands().get(1).clientTypes());
+        }
+    }
+
+    @Test
+    void unknownTypePartRaisesIssueAndKnownPartsAreKept() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Тип клиента");
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue("SSO90976");
+            data.createCell(2).setCellValue("VIP, Непонятный");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getCommands().isEmpty());
+            assertEquals(1, result.getIssues().size());
+            assertEquals(3, result.getIssues().get(0).row());
+            assertTrue(result.getIssues().get(0).message().contains("Unknown client type 'Непонятный'"));
+            assertEquals(Map.of("clientTypes", "VIP, Непонятный"),
+                    result.getIssues().get(0).problemFields());
+            ClientUpsertCommand partial = (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
+            assertEquals(Set.of(ClientType.VIP), partial.clientTypes());
+        }
+    }
+
+    @Test
+    void emptyTypeCellYieldsNoClientTypes() throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Все КЦР");
+            Row header = sheet.createRow(1);
+            header.createCell(1).setCellValue("Код КЦР");
+            header.createCell(2).setCellValue("Тип клиента");
+            Row data = sheet.createRow(2);
+            data.createCell(1).setCellValue("SSO90976");
+            workbook.write(out);
+
+            ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
+
+            assertTrue(result.getIssues().isEmpty());
+            assertEquals(Set.of(), result.getCommands().get(0).clientTypes());
         }
     }
 

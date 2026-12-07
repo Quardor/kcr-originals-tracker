@@ -79,6 +79,14 @@
   font-family: var(--font-mono);
 }
 
+/* Несколько бейджей в одной ячейке (набор типов клиента, признаки) */
+.badge-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
 /* Индикатор динамики: точка + текст, без плашки (как в реестре макета) */
 .dot-status {
   display: inline-flex;

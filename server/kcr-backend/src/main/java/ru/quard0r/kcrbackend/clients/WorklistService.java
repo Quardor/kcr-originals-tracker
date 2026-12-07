@@ -195,17 +195,15 @@ public class WorklistService
 
         if (request.clientType() != null)
         {
-            spec = spec.and((root, query, cb) -> cb.equal(root.get("clientType"), request.clientType()));
+            spec = spec.and(ClientTypeFilters.anyOf(List.of(request.clientType()), businessDateService.today()));
         }
         if (request.clientTypes() != null && !request.clientTypes().isEmpty())
         {
-            spec = spec.and((root, query, cb) -> root.get("clientType").in(request.clientTypes()));
+            spec = spec.and(ClientTypeFilters.anyOf(request.clientTypes(), businessDateService.today()));
         }
         if (request.excludeClientTypes() != null && !request.excludeClientTypes().isEmpty())
         {
-            spec = spec.and((root, query, cb) -> cb.or(
-                    cb.isNull(root.get("clientType")),
-                    cb.not(root.get("clientType").in(request.excludeClientTypes()))));
+            spec = spec.and(ClientTypeFilters.noneOf(request.excludeClientTypes(), businessDateService.today()));
         }
         if (request.inWork() != null)
         {

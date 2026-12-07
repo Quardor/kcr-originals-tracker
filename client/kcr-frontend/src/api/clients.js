@@ -12,7 +12,8 @@ function buildQuery(params) {
 
 /**
  * Страница клиентов.
- * @param {object} params search, clientType, kcrActive, kcrBlocked, flag, stage,
+ * @param {object} params search, clientTypes (типы через запятую, «любой из»:
+ *   NEWCOMER сервер ловит и для авто-новичков), kcrActive, kcrBlocked, flag, stage,
  *   assigneeId, unassigned (true — только свободные),
  *   page (>=0), size (1..100), sortBy (id|kcrCode|inn|organizationName|stage|nextContactAt),
  *   sortDir (asc|desc)

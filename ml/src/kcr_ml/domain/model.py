@@ -16,7 +16,7 @@ from typing import Self
 
 
 class ClientType(StrEnum):
-    """clients.client_type — VIP is expressed through this enum (no separate flag)."""
+    """One manual value of clients.clientTypes; auto NEWCOMER (isNewcomer) joins the set."""
 
     VIP = "VIP"
     TECH_PARTNER = "TECH_PARTNER"
@@ -93,7 +93,13 @@ class DynamicsCategory(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ClientView:
-    """Client directory card (backend ClientResponse)."""
+    """Client directory card (backend ClientResponse).
+
+    ``client_types`` is the displayed type set: the manual ``clientTypes`` of the
+    payload plus the auto newcomer (``isNewcomer`` computed by kcr-backend from
+    the work start date) — the union is applied by the backend API parser, so
+    consumers see the final set the user sees in the main interface.
+    """
 
     id: int
     kcr_code: str
@@ -101,7 +107,7 @@ class ClientView:
     organization_name: str
     kpp: str | None = None
     internal_id: str | None = None
-    client_type: ClientType | None = None
+    client_types: tuple[ClientType, ...] = ()
     kcr_active: bool | None = None
     kcr_blocked: bool | None = None
     tariff: str | None = None
@@ -119,7 +125,7 @@ class ClientView:
 
     @property
     def is_vip(self) -> bool:
-        return self.client_type == ClientType.VIP
+        return ClientType.VIP in self.client_types
 
     @property
     def in_work(self) -> bool:
@@ -327,10 +333,14 @@ class Page:
 
 @dataclass(frozen=True, slots=True)
 class ClientQuery:
-    """Filters of the backend client directory (GET /api/v1/clients)."""
+    """Filters of the backend client directory (GET /api/v1/clients).
+
+    ``client_types`` is "any of": the backend matches clients having at least
+    one of the values (auto newcomers count as NEWCOMER server-side).
+    """
 
     search: str | None = None
-    client_type: ClientType | None = None
+    client_types: tuple[ClientType, ...] = ()
     stage: WorkStage | None = None
     assignee_id: int | None = None
     unassigned: bool | None = None

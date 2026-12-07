@@ -14,6 +14,7 @@ import ru.quard0r.kcrbackend.snapshots.dto.SnapshotResponse;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,6 +26,7 @@ public class ClientAnalyticsService {
 
     private final ClientRepository clientRepository;
     private final DocumentTransferSnapshotRepository snapshotRepository;
+    private final BusinessDateService businessDateService;
 
     @Transactional(readOnly = true)
     public ClientsOverviewResponse getOverview()
@@ -46,7 +48,8 @@ public class ClientAnalyticsService {
 
     private List<ClientResponse> mapClients(List<Client> clients)
     {
-        return clients.stream().map(ClientResponse::from).toList();
+        LocalDate today = businessDateService.today();
+        return clients.stream().map(client -> ClientResponse.from(client, today)).toList();
     }
 
     private List<SnapshotResponse> loadSnapshots(List<Client> clients)

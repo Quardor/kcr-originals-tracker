@@ -12,19 +12,19 @@ class EmailNormalizationTest {
         assertEquals("contact@mail.com",
                 new ClientCreateRequest("ABC12345", "123456789012", null, "Organization",
                         null, null, null, null, null, null, null, null, null, null,
-                        " contact@mail.com ").contactEmail());
+                        " contact@mail.com ", null).contactEmail());
         assertNull(new ClientCreateRequest("ABC12345", "123456789012", null, "Organization",
-                null, null, null, null, null, null, null, null, null, null, "   ").contactEmail());
+                null, null, null, null, null, null, null, null, null, null, "   ", null).contactEmail());
         assertNull(new ClientCreateRequest("ABC12345", "123456789012", null, "Organization",
-                null, null, null, null, null, null, null, null, null, null, null).contactEmail());
+                null, null, null, null, null, null, null, null, null, null, null, null).contactEmail());
     }
 
     @Test
     void clientUpdateRequestNormalizesContactEmail() {
         assertEquals("contact@mail.com",
                 new ClientUpdateRequest(null, null, null, null, null, null, null,
-                        null, null, null, null, null, null, " contact@mail.com ").contactEmail());
+                        null, null, null, null, null, null, " contact@mail.com ", null).contactEmail());
         assertNull(new ClientUpdateRequest(null, null, null, null, null, null, null,
-                null, null, null, null, null, null, "   ").contactEmail());
+                null, null, null, null, null, null, "   ", null).contactEmail());
     }
 }
