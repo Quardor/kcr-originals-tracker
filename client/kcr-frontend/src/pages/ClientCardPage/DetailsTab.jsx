@@ -1,4 +1,5 @@
-import { ClientTypeBadge, TriStateBadge } from '../../components/ui';
+import { ClientTypeBadges, TriStateBadge, displayedClientTypes } from '../../components/ui';
+import { formatDay } from '../../utils/format';
 import './DetailsTab.css';
 
 function Field({ label, children }) {
@@ -22,7 +23,8 @@ export default function DetailsTab({ client }) {
           <Field label="КПП"><span className="mono">{client.kpp ?? '—'}</span></Field>
           <Field label="Организация">{client.organizationName}</Field>
           <Field label="Внутренний ID / лицевой счёт">{client.internalId ?? '—'}</Field>
-          <Field label="Тип клиента"><ClientTypeBadge type={client.clientType} /></Field>
+          <Field label="Тип клиента"><ClientTypeBadges types={displayedClientTypes(client)} /></Field>
+          <Field label="Дата начала работы">{client.workStartDate ? formatDay(client.workStartDate) : '—'}</Field>
         </dl>
       </section>
 

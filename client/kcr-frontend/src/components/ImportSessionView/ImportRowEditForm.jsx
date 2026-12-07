@@ -15,6 +15,15 @@ const CLIENT_TYPE_OPTIONS = [
   { value: 'NEWCOMER', label: 'Новичок' },
 ];
 
+const CLIENT_TYPE_VALUES = new Set(CLIENT_TYPE_OPTIONS.map((option) => option.value));
+
+// Колонка «тип клиента» файла может нести несколько значений через ',' или ';'.
+function clientTypesFromValue(value) {
+  const items = Array.isArray(value) ? value : String(value ?? '').split(/[,;]/);
+  const known = items.map((item) => item.trim()).filter((item) => CLIENT_TYPE_VALUES.has(item));
+  return [...new Set(known)];
+}
+
 // Поля команды в порядке колонок выгрузки; kind задаёт тип поля формы.
 // Подписи — первые алиасы заголовков колонок в ClientExcelParser (бэкенд).
 const CLIENT_FIELDS = [
@@ -22,7 +31,7 @@ const CLIENT_FIELDS = [
   { name: 'organizationName', label: 'Название' },
   { name: 'inn', label: 'ИНН', hint: '10 или 12 цифр' },
   { name: 'kpp', label: 'КПП', hint: '9 цифр' },
-  { name: 'clientType', label: 'Тип клиента', kind: 'clientType' },
+  { name: 'clientTypes', label: 'Тип клиента', kind: 'clientTypes', hint: 'можно выбрать несколько' },
   { name: 'kcrActive', label: 'Действует ли КЦР', kind: 'boolean' },
   { name: 'kcrBlocked', label: 'Блокировка в сервисе', kind: 'boolean' },
   { name: 'internalId', label: 'Внутренний id' },
@@ -65,6 +74,9 @@ function initialValues(fields, command, problemFields) {
       values[name] = value === true ? 'true' : value === false ? 'false' : '';
     } else if (kind === 'flags') {
       values[name] = Array.isArray(value) ? value.join(', ') : '';
+    } else if (kind === 'clientTypes') {
+      // команда несёт список; сырое значение файла — строка «VIP;NEWCOMER»
+      values[name] = clientTypesFromValue(value ?? raw);
     } else {
       values[name] = value === null || value === undefined ? '' : String(value);
     }
@@ -76,6 +88,11 @@ function initialValues(fields, command, problemFields) {
 function buildPayload(fields, values) {
   const payload = {};
   for (const { name, kind } of fields) {
+    if (kind === 'clientTypes') {
+      const items = clientTypesFromValue(values[name]);
+      payload[name] = items.length > 0 ? items : null;
+      continue;
+    }
     const raw = String(values[name] ?? '').trim();
     if (kind === 'boolean') {
       payload[name] = raw === 'true' ? true : raw === 'false' ? false : null;
@@ -127,7 +144,7 @@ function validate(fields, payload) {
   return errors;
 }
 
-function fieldInput(field, value, onChange) {
+function fieldInput(field, value, onChange, onToggleType) {
   if (field.kind === 'boolean') {
     return (
       <select value={value} onChange={onChange}>
@@ -137,16 +154,21 @@ function fieldInput(field, value, onChange) {
       </select>
     );
   }
-  if (field.kind === 'clientType') {
+  if (field.kind === 'clientTypes') {
+    const selected = Array.isArray(value) ? value : [];
     return (
-      <select value={value} onChange={onChange}>
-        <option value="">{BOOLEAN_EMPTY_LABEL}</option>
+      <div className="checkbox-group">
         {CLIENT_TYPE_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
+          <label key={option.value} className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={selected.includes(option.value)}
+              onChange={(event) => onToggleType(option.value, event.target.checked)}
+            />
             {option.label}
-          </option>
+          </label>
         ))}
-      </select>
+      </div>
     );
   }
   if (field.kind === 'date') {
@@ -176,6 +198,16 @@ export default function ImportRowEditForm({ type, row, problem, onSave, onSaved,
   const change = (name) => (event) => {
     const { value } = event.target;
     setValues((current) => ({ ...current, [name]: value }));
+  };
+
+  const toggleType = (value, checked) => {
+    setValues((current) => {
+      const list = Array.isArray(current.clientTypes) ? current.clientTypes : [];
+      return {
+        ...current,
+        clientTypes: checked ? [...list, value] : list.filter((item) => item !== value),
+      };
+    });
   };
 
   const submit = async (event) => {
@@ -212,19 +244,21 @@ export default function ImportRowEditForm({ type, row, problem, onSave, onSaved,
             // проверку, что и при сохранении; исправили — подсветка и подсказка исчезают.
             const problem =
               raw !== undefined && fieldError(field, builtValues[field.name], builtValues) !== null;
+            // Группа чекбоксов не может лежать внутри label — для неё обёртка div.
+            const FieldTag = field.kind === 'clientTypes' ? 'div' : 'label';
             return (
-              <label key={field.name} className={problem ? 'field field-problem' : 'field'}>
+              <FieldTag key={field.name} className={problem ? 'field field-problem' : 'field'}>
                 <span>
                   {field.label}
                   {field.required && <span className="required"> *</span>}
                   {field.hint && <span className="field-hint"> — {field.hint}</span>}
                 </span>
-                {fieldInput(field, values[field.name], change(field.name))}
+                {fieldInput(field, values[field.name], change(field.name), toggleType)}
                 {problem && <span className="field-source">{fileValueHint(raw)}</span>}
                 {fieldErrors[field.name] && (
                   <span className="field-error">{fieldErrors[field.name]}</span>
                 )}
-              </label>
+              </FieldTag>
             );
           })}
       </div>

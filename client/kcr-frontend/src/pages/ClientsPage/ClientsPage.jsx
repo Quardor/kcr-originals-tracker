@@ -18,7 +18,7 @@ export default function ClientsPage() {
   // Критерии выборки. Вкладки «Все / Свободные / Мои» — это фильтр по ответственному.
   const [filters, setFilters] = useState({
     search: '',
-    clientType: '',
+    clientTypes: [],
     kcrActive: '',
     kcrBlocked: '',
     flag: '',
@@ -51,7 +51,7 @@ export default function ClientsPage() {
     () =>
       fetchClients({
         search: debouncedSearch || undefined,
-        clientType: filters.clientType || undefined,
+        clientTypes: filters.clientTypes.length > 0 ? filters.clientTypes.join(',') : undefined,
         kcrActive: filters.kcrActive === '' ? undefined : filters.kcrActive === 'true',
         kcrBlocked: filters.kcrBlocked === '' ? undefined : filters.kcrBlocked === 'true',
         flag: filters.flag.trim() || undefined,
@@ -67,7 +67,7 @@ export default function ClientsPage() {
     // иначе запрос уходит на каждую введённую букву.
     [
       debouncedSearch,
-      filters.clientType,
+      filters.clientTypes,
       filters.kcrActive,
       filters.kcrBlocked,
       filters.flag,

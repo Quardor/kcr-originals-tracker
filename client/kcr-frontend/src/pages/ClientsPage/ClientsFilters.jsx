@@ -11,8 +11,8 @@ export const SORT_FIELDS = [
   { value: 'id', label: 'ID' },
 ];
 
+// Ручные типы; NEWCOMER сервер ловит и для авто-новичков (isNewcomer по дате начала работы).
 const CLIENT_TYPES = [
-  { value: '', label: 'Любой' },
   { value: 'VIP', label: 'VIP' },
   { value: 'TECH_PARTNER', label: 'Техпартнёр' },
   { value: 'WORKS_VIA_MP', label: 'Через МП' },
@@ -29,8 +29,20 @@ const TRI_STATE = [
 export default function ClientsFilters({ values, onChange, onSearch }) {
   const [open, setOpen] = useState(false);
 
-  const activeCount = [values.clientType, values.kcrActive, values.kcrBlocked, values.flag.trim(), values.stage]
-    .filter(Boolean).length;
+  const toggleType = (value) => {
+    const next = values.clientTypes.includes(value)
+      ? values.clientTypes.filter((t) => t !== value)
+      : [...values.clientTypes, value];
+    onChange('clientTypes', next);
+  };
+
+  const activeCount = [
+    values.clientTypes.length > 0,
+    values.kcrActive,
+    values.kcrBlocked,
+    values.flag.trim(),
+    values.stage,
+  ].filter(Boolean).length;
 
   return (
     <div className="filters">
@@ -47,7 +59,21 @@ export default function ClientsFilters({ values, onChange, onSearch }) {
 
       {open && (
         <div className="filters-panel">
-          <SelectField label="Тип клиента" value={values.clientType} onChange={(v) => onChange('clientType', v)} options={CLIENT_TYPES} />
+          <div className="field">
+            <span>Тип клиента</span>
+            <div className="checkbox-group" role="group" aria-label="Тип клиента">
+              {CLIENT_TYPES.map((t) => (
+                <label key={t.value} className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={values.clientTypes.includes(t.value)}
+                    onChange={() => toggleType(t.value)}
+                  />
+                  {t.label}
+                </label>
+              ))}
+            </div>
+          </div>
           <SelectField label="KCR действует" value={values.kcrActive} onChange={(v) => onChange('kcrActive', v)} options={TRI_STATE} />
           <SelectField label="KCR заблокирован" value={values.kcrBlocked} onChange={(v) => onChange('kcrBlocked', v)} options={TRI_STATE} />
           <label className="field">
