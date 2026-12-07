@@ -12,6 +12,7 @@ import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.imports.model.ImportSession;
 import ru.quard0r.kcrbackend.imports.model.ImportSessionFile;
 import ru.quard0r.kcrbackend.imports.model.ImportType;
+import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
 import ru.quard0r.kcrbackend.imports.repository.ImportRowRepository;
 import ru.quard0r.kcrbackend.imports.repository.ImportSessionFileRepository;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;

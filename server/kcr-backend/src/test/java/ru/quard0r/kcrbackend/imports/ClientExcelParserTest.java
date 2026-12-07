@@ -8,6 +8,9 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
+import ru.quard0r.kcrbackend.imports.parser.ClientExcelParser;
+import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
+import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
