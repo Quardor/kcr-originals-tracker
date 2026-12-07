@@ -8,6 +8,7 @@ No framework, HTTP, LLM SDK or pandas imports are allowed here.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -75,8 +76,10 @@ class SanctionStatus(StrEnum):
 class DynamicsCategory(StrEnum):
     """Snapshot dynamics categories — canonical 7 values (backend ARCHITECTURE.md §11.2).
 
-    kcr-backend will compute them at import (migration V11); until then kcr-ml
-    computes them deterministically from snapshot history (domain/dynamics.py).
+    Single source of the rules is kcr-backend (Java DynamicsService): the category
+    is computed there at snapshot import (migration V11) and arrives in the
+    snapshot payload (``dynamicsCategory``); kcr-ml never classifies snapshots
+    itself (item 42c).
     """
 
     NO_DEBT = "NO_DEBT"
@@ -110,7 +113,7 @@ class ClientView:
     contact_email: str | None = None
     stage: WorkStage = WorkStage.NOT_IN_WORK
     assignee_id: int | None = None
-    assignee_username: str | None = None
+    assignee_display_name: str | None = None
     next_contact_at: date | None = None
     created_at: datetime | None = None
 
@@ -120,13 +123,23 @@ class ClientView:
 
     @property
     def in_work(self) -> bool:
-        """A client is "in work" once an operator picked it out of the pool."""
-        return self.stage not in (WorkStage.NOT_IN_WORK, WorkStage.IN_POOL)
+        """In work = has an assignee or a working stage (item 55a).
+
+        Taking a client does not change its stage (item 44), so a client picked
+        from the pool into work may still sit on IN_POOL — the assignee counts.
+        """
+        return self.assignee_id is not None or self.stage not in (WorkStage.NOT_IN_WORK, WorkStage.IN_POOL)
 
 
 @dataclass(frozen=True, slots=True)
 class SnapshotView:
-    """One document transfer snapshot (backend SnapshotResponse)."""
+    """One document transfer snapshot (backend SnapshotResponse).
+
+    ``dynamics_category`` and ``previous_not_transferred`` are the values saved
+    by the backend at snapshot import — kcr-ml takes them as is (item 42c).
+    ``dynamics_category is None`` means the backend has no category for the
+    snapshot: consumers must treat it as "unknown", not guess one.
+    """
 
     id: int
     client_id: int
@@ -135,6 +148,8 @@ class SnapshotView:
     total_documents: int | None
     not_transferred_documents: int
     percent_not_transferred: float | None = None
+    dynamics_category: DynamicsCategory | None = None
+    previous_not_transferred: int | None = None
 
     @property
     def untransferred_percent(self) -> float | None:
@@ -144,6 +159,20 @@ class SnapshotView:
         if not self.total_documents:
             return None
         return round(self.not_transferred_documents * 100.0 / self.total_documents, 2)
+
+
+@dataclass(frozen=True, slots=True)
+class ClientsOverview:
+    """The whole client directory with snapshot histories (backend GET /api/v1/clients/overview).
+
+    ``clients`` is the full directory visible to the user (same visibility rules
+    as the paged listing); ``snapshots_by_client`` maps clientId → history
+    ordered by snapshot date, then id. Clients without snapshots are absent
+    from the mapping.
+    """
+
+    clients: tuple[ClientView, ...]
+    snapshots_by_client: Mapping[int, list[SnapshotView]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +218,61 @@ class ClaimView:
     comment: str | None = None
     created_at: datetime | None = None
     sanctions: tuple[SanctionView, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimListItemView:
+    """One claim of the directory-wide listing (GET /api/v1/claims) — flat, without sanctions."""
+
+    claim_id: int
+    client_id: int
+    kcr_code: str
+    client_name: str
+    number: str
+    claim_date: date
+    incident_number: str | None = None
+    status: ClaimStatus = ClaimStatus.NEW
+    received_by_client_at: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TakenInWorkClientView:
+    """One item of the «taken in work» directory (GET /api/v1/clients/taken-in-work)."""
+
+    client_id: int
+    kcr_code: str
+    client_name: str
+    inn: str
+    taken_at: datetime
+    taken_by: str | None = None
+    stage: WorkStage | None = None
+    assignee_name: str | None = None
+    in_work: bool = False
+    current_untransferred_percent: float | None = None
+    open_claims_count: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class DebtFilterClientView:
+    """One client of the worklist preview (POST /api/v1/worklist/preview — read-only query)."""
+
+    client_id: int
+    kcr_code: str
+    organization_name: str
+    inn: str | None = None
+    stage: WorkStage | None = None
+    assignee_name: str | None = None
+    total_documents: int | None = None
+    not_transferred_documents: int = 0
+    percent_not_transferred: float | None = None
+
+
+@dataclass(frozen=True)
+class ItemsPage[T]:
+    """Non-paged directory listing of the backend contract ``{total, items}``."""
+
+    total: int
+    items: tuple[T, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,10 +355,9 @@ class ClientQuery:
 
 @dataclass(frozen=True, slots=True)
 class Principal:
-    """Authenticated user decoded from a kcr-backend access token."""
+    """Acting user as asserted by kcr-backend for one request or connection."""
 
     user_id: int
-    username: str
     role: str
     token: str = field(repr=False)
 

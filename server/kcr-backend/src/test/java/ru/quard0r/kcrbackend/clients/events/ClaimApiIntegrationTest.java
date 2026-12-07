@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -15,6 +16,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -22,10 +25,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Претензии и санкции (§11.4, шаг 5 §11.8): мутации — админ, чтение — обе роли,
- * каждая мутация дублируется событием CLAIM/SANCTION в истории клиента.
- */
 @SpringBootTest
 @AutoConfigureMockMvc
 class ClaimApiIntegrationTest {
@@ -38,6 +37,9 @@ class ClaimApiIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @AfterEach
     void deleteClaimClients() {
@@ -62,7 +64,6 @@ class ClaimApiIntegrationTest {
         String operatorToken = registerAndLogin("clm-op-" + suffix, false);
         String adminToken = registerAndLogin("clm-adm-" + suffix, true);
 
-        // мутации претензий — только админ
         mockMvc.perform(post("/api/v1/clients/" + clientId + "/claims")
                         .header("Authorization", "Bearer " + operatorToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -80,7 +81,6 @@ class ClaimApiIntegrationTest {
                 .andReturn();
         Long claimId = extractId(created.getResponse().getContentAsString());
 
-        // карточка претензий читается обеими ролями, санкции вложены
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/claims")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
@@ -91,7 +91,6 @@ class ClaimApiIntegrationTest {
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isNotFound());
 
-        // статус и дата получения — patch-семантика, мутация видна в истории
         mockMvc.perform(patch("/api/v1/claims/" + claimId)
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -114,7 +113,6 @@ class ClaimApiIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(containsString("CLAIM_NOT_FOUND")));
 
-        // санкция по претензии: создание и смена статуса применения
         MvcResult sanctionCreated = mockMvc.perform(post("/api/v1/claims/" + claimId + "/sanctions")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -122,7 +120,7 @@ class ClaimApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(content().string(containsString("\"status\":\"PLANNED\"")))
                 .andReturn();
-        Long sanctionId = extractId(sanctionCreated.getResponse().getContentAsString());
+        Long sanctionId = extractSanctionId(sanctionCreated.getResponse().getContentAsString());
 
         mockMvc.perform(post("/api/v1/claims/999999999/sanctions")
                         .header("Authorization", "Bearer " + adminToken)
@@ -150,26 +148,108 @@ class ClaimApiIntegrationTest {
                         .content("{\"name\":\"Ещё санкция\"}"))
                 .andExpect(status().isForbidden());
 
-        // санкция вложена в претензию клиента
+        mockMvc.perform(patch("/api/v1/claims/" + claimId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SENT\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
+
+        mockMvc.perform(patch("/api/v1/claims/" + claimId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":\"Обновлённый комментарий\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Обновлённый комментарий")));
+
+        mockMvc.perform(patch("/api/v1/sanctions/" + sanctionId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Приостановка\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"name\":\"Приостановка\"")));
+
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/claims")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].sanctions.length()").value(1))
-                .andExpect(content().string(containsString("Уведомление о приостановке")));
+                .andExpect(content().string(containsString("Приостановка")));
 
-        // каждая мутация продублирована в истории клиента
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/events")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(5))
+                .andExpect(jsonPath("$.content.length()").value(7))
                 .andExpect(jsonPath("$.content[0].type").value("SANCTION"))
-                .andExpect(jsonPath("$.content[1].type").value("SANCTION"))
-                .andExpect(jsonPath("$.content[2].type").value("CLAIM"))
-                .andExpect(jsonPath("$.content[3].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[1].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[2].type").value("SANCTION"))
+                .andExpect(jsonPath("$.content[3].type").value("SANCTION"))
                 .andExpect(jsonPath("$.content[4].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[5].type").value("CLAIM"))
+                .andExpect(jsonPath("$.content[6].type").value("CLAIM"))
                 .andExpect(content().string(containsString("Претензия №ПР-123 зарегистрирована (статус NEW)")))
                 .andExpect(content().string(containsString("Претензия №ПР-123: статус NEW → SENT")))
-                .andExpect(content().string(containsString("Санкция «Уведомление о приостановке» по претензии №ПР-123: статус PLANNED → APPLIED")));
+                .andExpect(content().string(containsString("Претензия №ПР-123: комментарий изменён")))
+                .andExpect(content().string(containsString(
+                        "Санкция «Приостановка» по претензии №ПР-123: "
+                                + "название «Уведомление о приостановке» → «Приостановка»")))
+                .andExpect(content().string(containsString(
+                        "Санкция «Уведомление о приостановке» по претензии №ПР-123: статус PLANNED → APPLIED")));
+    }
+
+    @Test
+    void claimListFiltersByStatusAndValidatesParameters() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String kcrCode = clmCode(suffix);
+        Long clientId = insertClient(kcrCode);
+        String numberNew = "ПР-L-" + suffix + "-1";
+        String numberSent = "ПР-L-" + suffix + "-2";
+        String operatorToken = registerAndLogin("clm-lst-" + suffix, false);
+        jdbcTemplate.update("INSERT INTO claims (client_id, number, claim_date, status, created_at) "
+                + "VALUES (?, ?, '2030-01-15', 'NEW', now())", clientId, numberNew);
+        jdbcTemplate.update("INSERT INTO claims (client_id, number, claim_date, status, created_at) "
+                + "VALUES (?, ?, '2030-02-20', 'SENT', now())", clientId, numberSent);
+
+        String all = mockMvc.perform(get("/api/v1/claims")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertTrue(all.contains(numberNew));
+        assertTrue(all.contains(numberSent));
+        assertTrue(all.contains(kcrCode));
+        assertTrue(all.contains("\"claimId\":"));
+
+        String onlyNew = mockMvc.perform(get("/api/v1/claims")
+                        .param("status", "NEW")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertTrue(onlyNew.contains(numberNew));
+        assertFalse(onlyNew.contains(numberSent));
+
+        String newerFirst = mockMvc.perform(get("/api/v1/claims")
+                        .param("status", "SENT,NEW")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertTrue(newerFirst.indexOf(numberSent) < newerFirst.indexOf(numberNew));
+
+        mockMvc.perform(get("/api/v1/claims")
+                        .param("status", "WRONG")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("INVALID_REQUEST_PARAMETER")));
+
+        mockMvc.perform(get("/api/v1/claims")
+                        .param("limit", "501")
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("VALIDATION_FAILED")));
     }
 
     private String claimBody() {
@@ -185,6 +265,14 @@ class ClaimApiIntegrationTest {
         throw new IllegalStateException("no id in response: " + json);
     }
 
+    private Long extractSanctionId(String json) {
+        Matcher matcher = Pattern.compile("\"sanctions\"\\s*:\\s*\\[\\s*\\{\"id\"\\s*:\\s*(\\d+)").matcher(json);
+        if (matcher.find()) {
+            return Long.parseLong(matcher.group(1));
+        }
+        throw new IllegalStateException("no sanction id in response: " + json);
+    }
+
     private Long insertClient(String kcrCode) {
         jdbcTemplate.update(
                 "INSERT INTO clients (kcr_code, inn, organization_name) VALUES (?, ?, ?)",
@@ -193,13 +281,9 @@ class ClaimApiIntegrationTest {
     }
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))
-                .andExpect(status().isCreated());
-        if (promoteToAdmin) {
-            jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE username = ?", username);
-        }
+        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username, passwordEncoder.encode("password123"), username,
+                promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))

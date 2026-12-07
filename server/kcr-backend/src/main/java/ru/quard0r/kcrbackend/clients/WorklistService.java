@@ -1,5 +1,6 @@
 package ru.quard0r.kcrbackend.clients;
 
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotReposi
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -34,6 +36,7 @@ public class WorklistService
     private final CallListItemRepository callListItemRepository;
     private final DynamicsService dynamicsService;
     private final ClientEventService eventService;
+    private final BusinessDateService businessDateService;
 
     @Transactional(readOnly = true)
     public List<CallListClientResponse> previewCallList(WorklistFilterRequest request)
@@ -54,7 +57,7 @@ public class WorklistService
                     snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList());
             ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
 
-            if (!matchesDebtFilters(request, debtInfo))
+            if (!matchesDebtFilters(request, debtInfo, snapshots))
             {
                 continue;
             }
@@ -89,7 +92,7 @@ public class WorklistService
                     snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList());
             ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
 
-            if (matchesDebtFilters(request, debtInfo))
+            if (matchesDebtFilters(request, debtInfo, snapshots))
             {
                 filtered.add(client);
                 debtInfoByClientId.put(client.getId(), debtInfo);
@@ -133,7 +136,8 @@ public class WorklistService
                     .position(i)
                     .build());
 
-            responseClients.add(CallListClientResponse.from(client, debtInfo, now, admin.getUsername()));
+            responseClients.add(CallListClientResponse.from(
+                    client, debtInfo, now, admin.getDisplayName()));
         }
 
         callListItemRepository.saveAll(itemsToSave);
@@ -141,7 +145,7 @@ public class WorklistService
         return CallListSummaryResponse.builder()
                 .totalClients(responseClients.size())
                 .updatedAt(now)
-                .updatedByUsername(admin.getUsername())
+                .updatedByDisplayName(admin.getDisplayName())
                 .clients(responseClients)
                 .build();
     }
@@ -167,14 +171,14 @@ public class WorklistService
             ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
 
             responseClients.add(CallListClientResponse.from(
-                    client, debtInfo, item.getCreatedAt(), item.getCreatedBy().getUsername()));
+                    client, debtInfo, item.getCreatedAt(), item.getCreatedBy().getDisplayName()));
         }
 
         CallListItem first = items.get(0);
         return CallListSummaryResponse.builder()
                 .totalClients(responseClients.size())
                 .updatedAt(first.getCreatedAt())
-                .updatedByUsername(first.getCreatedBy().getUsername())
+                .updatedByDisplayName(first.getCreatedBy().getDisplayName())
                 .clients(responseClients)
                 .build();
     }
@@ -193,13 +197,53 @@ public class WorklistService
         {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("clientType"), request.clientType()));
         }
+        if (request.clientTypes() != null && !request.clientTypes().isEmpty())
+        {
+            spec = spec.and((root, query, cb) -> root.get("clientType").in(request.clientTypes()));
+        }
+        if (request.excludeClientTypes() != null && !request.excludeClientTypes().isEmpty())
+        {
+            spec = spec.and((root, query, cb) -> cb.or(
+                    cb.isNull(root.get("clientType")),
+                    cb.not(root.get("clientType").in(request.excludeClientTypes()))));
+        }
+        if (request.inWork() != null)
+        {
+            spec = spec.and((root, query, cb) ->
+            {
+                Predicate inWork = cb.or(
+                        cb.isNotNull(root.get("assignee")),
+                        cb.not(root.get("stage").in(WorkStage.NOT_IN_WORK, WorkStage.IN_POOL)));
+                return Boolean.TRUE.equals(request.inWork()) ? inWork : cb.not(inWork);
+            });
+        }
+        if (request.assigned() != null)
+        {
+            spec = spec.and((root, query, cb) -> Boolean.TRUE.equals(request.assigned())
+                    ? cb.isNotNull(root.get("assignee"))
+                    : cb.isNull(root.get("assignee")));
+        }
+        if (request.nextContactOverdue() != null)
+        {
+            LocalDate businessToday = businessDateService.today();
+            spec = spec.and((root, query, cb) ->
+            {
+                Predicate overdue = cb.and(
+                        cb.isNotNull(root.get("nextContactAt")),
+                        cb.lessThanOrEqualTo(root.get("nextContactAt"), businessToday));
+                return Boolean.TRUE.equals(request.nextContactOverdue())
+                        ? overdue
+                        : cb.or(cb.isNull(root.get("nextContactAt")),
+                                cb.greaterThan(root.get("nextContactAt"), businessToday));
+            });
+        }
         if (request.search() != null && !request.search().isBlank())
         {
-            String pattern = "%" + request.search().trim().toLowerCase(Locale.ROOT) + "%";
+            String pattern = likePattern(request.search());
             spec = spec.and((root, query, cb) -> cb.or(
-                    cb.like(cb.lower(root.get("kcrCode")), pattern),
-                    cb.like(cb.lower(root.get("inn")), pattern),
-                    cb.like(cb.lower(root.get("organizationName")), pattern)
+                    cb.like(cb.lower(root.get("kcrCode")), pattern, '\\'),
+                    cb.like(cb.lower(root.get("inn")), pattern, '\\'),
+                    cb.like(cb.lower(root.get("organizationName")), pattern, '\\')
             ));
         }
         if (request.clientIds() != null && !request.clientIds().isEmpty())
@@ -210,6 +254,15 @@ public class WorklistService
         return clientRepository.findAll(spec);
     }
 
+    private static String likePattern(String search)
+    {
+        String escaped = search.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
     private Map<Long, List<DocumentTransferSnapshot>> loadSnapshotsByClientId(Collection<Long> clientIds)
     {
         return snapshotRepository.findByClientIdIn(clientIds).stream()
@@ -217,8 +270,19 @@ public class WorklistService
                 .collect(Collectors.groupingBy(s -> s.getClient().getId()));
     }
 
-    private boolean matchesDebtFilters(WorklistFilterRequest request, ClientDebtInfo debtInfo)
+    private boolean matchesDebtFilters(WorklistFilterRequest request, ClientDebtInfo debtInfo,
+                                       List<DocumentTransferSnapshot> snapshots)
     {
+        if (request.hadUntransferredDocuments() != null)
+        {
+            boolean hadUntransferred = snapshots.stream().anyMatch(snapshot ->
+                    snapshot.getNotTransferredDocuments() != null
+                            && snapshot.getNotTransferredDocuments() > 0);
+            if (hadUntransferred != request.hadUntransferredDocuments())
+            {
+                return false;
+            }
+        }
         if (Boolean.TRUE.equals(request.hasDebt()) && debtInfo.notTransferredDocuments() <= 0)
         {
             return false;
@@ -256,6 +320,14 @@ public class WorklistService
         {
             return false;
         }
+        if (request.dynamicsCategories() != null && !request.dynamicsCategories().isEmpty())
+        {
+            DynamicsCategory category = debtInfo.dynamicsCategory();
+            if (category == null || !request.dynamicsCategories().contains(category))
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -271,7 +343,7 @@ public class WorklistService
         return CallListSummaryResponse.builder()
                 .totalClients(0)
                 .updatedAt(null)
-                .updatedByUsername(null)
+                .updatedByDisplayName(null)
                 .clients(Collections.emptyList())
                 .build();
     }

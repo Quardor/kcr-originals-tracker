@@ -4,17 +4,22 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import ru.quard0r.kcrbackend.common.error.ErrorResponse;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
+import java.io.IOException;
 import java.sql.SQLException;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class GlobalExceptionHandlerTest {
 
@@ -40,7 +45,6 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void integrityViolationMapsCaseInsensitiveUniqueIndexesToSpecificCodes() {
-        // Функциональные unique-индексы по lower(...) из V7 — имя индекса в нарушении.
         assertEquals("USERNAME_ALREADY_TAKEN",
                 handleIntegrityViolation("idx_users_username_lower").code());
         assertEquals("EMAIL_ALREADY_TAKEN",
@@ -77,8 +81,6 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void integrityViolationParsesConstraintNameFromDriverMessage() {
-        // Без hibernate-обёртки в цепочке причин имя констрейнта извлекается
-        // из сообщения драйвера.
         SQLException driver = new SQLException(
                 "ERROR: duplicate key value violates unique constraint \"idx_users_username_lower\"");
         DataIntegrityViolationException e =
@@ -92,7 +94,6 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void catchAllMapsUnexpectedExceptionToNeutralInternalError() {
-        // Причина не раскрывается клиенту (стек — в лог): единый контракт 500.
         ResponseEntity<ErrorResponse> response =
                 handler.exceptionHandler(new IllegalStateException("boom with details"));
 
@@ -102,16 +103,61 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void accessDeniedIsRethrownForSecurityFilterChain() {
-        // 403 решается ExceptionTranslationFilter: переброс из advice сохраняет
-        // семантику авторизации (иначе catch-all превратил бы её в 500).
-        assertThrows(AccessDeniedException.class,
-                () -> handler.exceptionHandler(new AccessDeniedException("denied")));
+    void accessDeniedMapsToForbiddenWithAccessDeniedCode()
+    {
+        ResponseEntity<ErrorResponse> response =
+                handler.exceptionHandler(new AccessDeniedException("denied"));
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals("ACCESS_DENIED", response.getBody().code());
+        assertEquals("Access denied", response.getBody().message());
+    }
+
+    @Test
+    void methodNotSupportedMapsToMethodNotAllowed()
+    {
+        ResponseEntity<ErrorResponse> response =
+                handler.exceptionHandler(new HttpRequestMethodNotSupportedException("PUT"));
+
+        assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
+        assertEquals("METHOD_NOT_ALLOWED", response.getBody().code());
+        assertEquals("HTTP method is not allowed for this endpoint", response.getBody().message());
+    }
+
+    @Test
+    void unsupportedMediaTypeMapsToUnsupportedMediaType()
+    {
+        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(
+                new HttpMediaTypeNotSupportedException(MediaType.TEXT_PLAIN, List.of(MediaType.MULTIPART_FORM_DATA)));
+
+        assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, response.getStatusCode());
+        assertEquals("UNSUPPORTED_MEDIA_TYPE", response.getBody().code());
+    }
+
+    @Test
+    void missingFilePartMapsToImportFileRequired()
+    {
+        ResponseEntity<ErrorResponse> response =
+                handler.exceptionHandler(new MissingServletRequestPartException("file"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("IMPORT_FILE_REQUIRED", response.getBody().code());
+        assertEquals("Import file is required", response.getBody().message());
+    }
+
+    @Test
+    void missingNonFilePartMapsToValidationFailed()
+    {
+        ResponseEntity<ErrorResponse> response =
+                handler.exceptionHandler(new MissingServletRequestPartException("snapshotDate"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("VALIDATION_FAILED", response.getBody().code());
+        assertEquals("Missing request part: snapshotDate", response.getBody().message());
     }
 
     @Test
     void domainExceptionIsNotCaughtByCatchAll() {
-        // Более специфичный хендлер побеждает catch-all — доменный контракт сохранён.
         ResponseEntity<ErrorResponse> response = assertDoesNotThrow(() ->
                 handler.exceptionHandler(new DomainException(ErrorCode.INVALID_CREDENTIALS)));
 
@@ -126,6 +172,26 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertEquals("VALIDATION_FAILED", response.getBody().code());
+    }
+
+    @Test
+    void multipartExpectedMapsToUnsupportedMediaType()
+    {
+        ResponseEntity<ErrorResponse> response =
+                handler.exceptionHandler(new MultipartException("Current request is not a multipart request"));
+
+        assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, response.getStatusCode());
+        assertEquals("UNSUPPORTED_MEDIA_TYPE", response.getBody().code());
+    }
+
+    @Test
+    void multipartFailureCausedByIoErrorMapsToInternalError()
+    {
+        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(
+                new MultipartException("Failed to parse multipart servlet request", new IOException("boom")));
+
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+        assertEquals("INTERNAL_ERROR", response.getBody().code());
     }
 
     private DataIntegrityViolationException integrityViolation(String constraintName) {

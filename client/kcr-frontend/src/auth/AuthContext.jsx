@@ -38,13 +38,6 @@ export function AuthProvider({ children }) {
     [applyAuthResponse]
   );
 
-  const register = useCallback(
-    async (payload) => {
-      applyAuthResponse(await authApi.register(payload));
-    },
-    [applyAuthResponse]
-  );
-
   const logout = useCallback(async () => {
     try {
       // Отзыв всех refresh-токенов; неудача (например, истёкший access) сессию всё равно чистит.
@@ -61,10 +54,9 @@ export function AuthProvider({ children }) {
       user,
       isAdmin: user?.role === 'ADMIN',
       login,
-      register,
       logout,
     }),
-    [user, login, register, logout]
+    [user, login, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

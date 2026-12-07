@@ -1,30 +1,23 @@
-"""UC-3: priority selection — LLM structures the request, code filters and scores.
+"""UC-3: priority selection — the LLM turns free text into formal criteria.
 
 Anti-hallucination core (ARCHITECTURE.md §2): the LLM only converts free text
-into ``ClientCriteria`` (validated Pydantic schema, one retry, then refusal);
-filtering, scoring and ordering are deterministic (domain/criteria.py). The
-explanation is worded by the LLM on top of the already computed list.
+into ``ClientCriteria`` (validated Pydantic schema, one retry, then refusal).
+Applying the criteria to the client directory — preview, selection, ordering —
+is done by kcr-backend's worklist filter, so this service never scans data.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
-from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 
-from kcr_ml.application.ports import DataSourcePort, LlmPort, TextDelta, ToolCall, iter_all_clients
-from kcr_ml.domain.criteria import ClientCriteria, ScoredClient, ScoringWeights, rank
+from kcr_ml.application.ports import LlmPort, TextDelta, ToolCall
+from kcr_ml.domain.criteria import ClientCriteria
 from kcr_ml.domain.model import ClientType, DynamicsCategory
-from kcr_ml.domain.prompts import (
-    PRIORITIZE_CRITERIA_PROMPT,
-    PRIORITIZE_EXPLAIN_PROMPT,
-    build_prioritize_explain_prompt,
-)
+from kcr_ml.domain.prompts import PRIORITIZE_CRITERIA_PROMPT
 from kcr_ml.exceptions import LlmInvalidResponseError
 
-EXPLAIN_TOP_ITEMS = 10
 VALID_CLIENT_TYPES = {item.value for item in ClientType}
 VALID_CATEGORIES = {item.value for item in DynamicsCategory}
 
@@ -41,7 +34,6 @@ class PrioritizeCriteriaModel(BaseModel):
     assigned: bool | None = None
     next_contact_overdue: bool | None = None
     has_debt: bool | None = None
-    sort_direction: str = "desc"
 
     def to_domain(self) -> ClientCriteria:
         criteria = ClientCriteria(
@@ -54,22 +46,12 @@ class PrioritizeCriteriaModel(BaseModel):
             assigned=self.assigned,
             next_contact_overdue=self.next_contact_overdue,
             has_debt=self.has_debt,
-            sort_direction=self.sort_direction,
         )
         return criteria.normalized()
 
 
-@dataclass(frozen=True, slots=True)
-class PrioritizeResult:
-    """Criteria (machine-readable) + scored list + LLM explanation."""
-
-    criteria: ClientCriteria
-    items: list[ScoredClient]
-    explanation: str
-
-
 def _validate_semantics(criteria: PrioritizeCriteriaModel) -> None:
-    """Unknown enum names or inverted bounds are invalid structured output."""
+    """Unknown enum names, inverted bounds or a type both included and excluded are invalid."""
     if criteria.client_types and not set(criteria.client_types) <= VALID_CLIENT_TYPES:
         raise ValueError(f"unknown client types: {criteria.client_types}")
     if criteria.exclude_client_types and not set(criteria.exclude_client_types) <= VALID_CLIENT_TYPES:
@@ -82,6 +64,9 @@ def _validate_semantics(criteria: PrioritizeCriteriaModel) -> None:
         and criteria.min_untransferred_percent > criteria.max_untransferred_percent
     ):
         raise ValueError("min_untransferred_percent must not exceed max_untransferred_percent")
+    contradiction = sorted(set(criteria.client_types or ()) & set(criteria.exclude_client_types or ()))
+    if contradiction:
+        raise ValueError(f"client types both included and excluded: {contradiction}")
 
 
 def _strip_code_fence(text: str) -> str:
@@ -105,8 +90,13 @@ async def _collect_text(llm: LlmPort, messages: list[dict[str, str]]) -> str:
     return "".join(parts)
 
 
-async def _extract_criteria(llm: LlmPort, prompt: str) -> ClientCriteria:
-    """Free text → validated criteria; one retry on invalid output, then refusal."""
+async def prioritize(llm: LlmPort, prompt: str) -> ClientCriteria:
+    """UC-3: free text → validated criteria; one retry on invalid output, then refusal.
+
+    The only work of the endpoint: exactly one LLM call per attempt, no data
+    access, no scoring — kcr-backend applies the criteria to the directory.
+    An empty criteria object (nothing follows from the text) is a valid result.
+    """
     messages = [
         {"role": "system", "content": PRIORITIZE_CRITERIA_PROMPT},
         {"role": "user", "content": prompt},
@@ -128,37 +118,3 @@ async def _extract_criteria(llm: LlmPort, prompt: str) -> ClientCriteria:
                 }
             )
     raise LlmInvalidResponseError(f"LLM failed to produce valid criteria: {last_error}")
-
-
-async def _explain(llm: LlmPort, criteria: ClientCriteria, items: list[ScoredClient]) -> str:
-    if not items:
-        return "По заданным критериям подходящие клиенты не найдены."
-    top_lines = [
-        f"{item.client.kcr_code} — {item.client.organization_name} — балл {item.score} — "
-        f"{'; '.join(item.reasons) or 'без выраженных факторов'}"
-        for item in items[:EXPLAIN_TOP_ITEMS]
-    ]
-    messages = [
-        {"role": "system", "content": PRIORITIZE_EXPLAIN_PROMPT},
-        {"role": "user", "content": build_prioritize_explain_prompt(criteria.describe(), "\n".join(top_lines))},
-    ]
-    return await _collect_text(llm, messages)
-
-
-async def prioritize(
-    source: DataSourcePort,
-    llm: LlmPort,
-    prompt: str,
-    *,
-    limit: int,
-    weights: ScoringWeights,
-    today: date,
-    max_clients: int,
-) -> PrioritizeResult:
-    """Full UC-3 flow: criteria → deterministic ranking → explanation."""
-    criteria = await _extract_criteria(llm, prompt)
-    clients = await iter_all_clients(source, max_clients=max_clients)
-    entries = [(client, await source.list_snapshots(client.id)) for client in clients]
-    scored = rank(entries, criteria, today, weights, limit)
-    explanation = await _explain(llm, criteria, scored)
-    return PrioritizeResult(criteria=criteria, items=scored, explanation=explanation)

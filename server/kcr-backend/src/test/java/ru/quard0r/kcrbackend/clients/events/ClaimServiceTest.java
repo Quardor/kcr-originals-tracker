@@ -6,7 +6,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import ru.quard0r.kcrbackend.clients.events.dto.ClaimCreateRequest;
+import ru.quard0r.kcrbackend.clients.events.dto.ClaimListResponse;
 import ru.quard0r.kcrbackend.clients.events.dto.ClaimResponse;
 import ru.quard0r.kcrbackend.clients.events.dto.ClaimUpdateRequest;
 import ru.quard0r.kcrbackend.clients.events.dto.SanctionCreateRequest;
@@ -65,6 +69,50 @@ class ClaimServiceTest {
     }
 
     @Test
+    void findClaimsFiltersByStatusAndMapsClientFields() {
+        Claim claim = claim();
+        PageRequest pageRequest = PageRequest.of(0, 200,
+                Sort.by(Sort.Order.desc("claimDate"), Sort.Order.desc("id")));
+        when(claimRepository.findByStatusIn(List.of(ClaimStatus.NEW), pageRequest))
+                .thenReturn(new PageImpl<>(List.of(claim), pageRequest, 1));
+        when(clientRepository.findAllById(List.of(1L))).thenReturn(List.of(client()));
+
+        ClaimListResponse response = claimService.findClaims("NEW", 200);
+
+        assertEquals(1, response.total());
+        assertEquals(1, response.items().size());
+        assertEquals(5L, response.items().get(0).claimId());
+        assertEquals(1L, response.items().get(0).clientId());
+        assertEquals("ABC12345", response.items().get(0).kcrCode());
+        assertEquals("Organization", response.items().get(0).clientName());
+        assertEquals("ПР-1", response.items().get(0).number());
+        assertEquals(ClaimStatus.NEW, response.items().get(0).status());
+    }
+
+    @Test
+    void findClaimsWithoutStatusLoadsAllClaims() {
+        Claim claim = claim();
+        PageRequest pageRequest = PageRequest.of(0, 50,
+                Sort.by(Sort.Order.desc("claimDate"), Sort.Order.desc("id")));
+        when(claimRepository.findAll(pageRequest))
+                .thenReturn(new PageImpl<>(List.of(claim), pageRequest, 1));
+        when(clientRepository.findAllById(List.of(1L))).thenReturn(List.of(client()));
+
+        ClaimListResponse response = claimService.findClaims(null, 50);
+
+        assertEquals(1, response.total());
+        assertEquals(1, response.items().size());
+    }
+
+    @Test
+    void findClaimsRejectsUnknownStatusWithBadRequest() {
+        DomainException exception = assertThrows(DomainException.class,
+                () -> claimService.findClaims("WRONG,NEW", 200));
+
+        assertEquals(ErrorCode.INVALID_REQUEST_PARAMETER, exception.getErrorCode());
+    }
+
+    @Test
     void createRegistersClaimWithDefaultStatusAndEvent() {
         Client client = client();
         when(clientRepository.findById(1L)).thenReturn(Optional.of(client));
@@ -85,23 +133,65 @@ class ClaimServiceTest {
         when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
 
         claimService.update(5L, new ClaimUpdateRequest(
-                null, LocalDate.of(2026, 11, 5), ClaimStatus.RECEIVED, null), admin);
+                null, LocalDate.of(2026, 11, 5), ClaimStatus.SENT, null), admin);
 
-        assertEquals(ClaimStatus.RECEIVED, claim.getStatus());
+        assertEquals(ClaimStatus.SENT, claim.getStatus());
         assertEquals(LocalDate.of(2026, 11, 5), claim.getReceivedByClientAt());
         verify(eventService).record(claim.getClient(), admin, ClientEventType.CLAIM,
-                "Претензия №ПР-1: статус NEW → RECEIVED, получена клиентом 2026-11-05");
+                "Претензия №ПР-1: статус NEW → SENT, получена клиентом 2026-11-05");
     }
 
     @Test
-    void updateWithoutChangesRecordsNoEvent() {
+    void updateCommentRecordsEvent()
+    {
         Claim claim = claim();
         when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
 
         claimService.update(5L, new ClaimUpdateRequest(null, null, null, "комментарий"), admin);
 
         assertEquals("комментарий", claim.getComment());
+        verify(eventService).record(claim.getClient(), admin, ClientEventType.CLAIM,
+                "Претензия №ПР-1: комментарий изменён");
+    }
+
+    @Test
+    void updateWithoutChangesRecordsNoEvent()
+    {
+        Claim claim = claim();
+        when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
+
+        claimService.update(5L, new ClaimUpdateRequest(null, null, null, null), admin);
+
         verify(eventService, never()).record(any(), any(), any(), any());
+    }
+
+    @Test
+    void updateRejectsStatusTransitionOutsideChain()
+    {
+        Claim claim = claim();
+        when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
+
+        DomainException exception = assertThrows(DomainException.class, () -> claimService.update(5L,
+                new ClaimUpdateRequest(null, null, ClaimStatus.RECEIVED, null), admin));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, exception.getErrorCode());
+        assertEquals(ClaimStatus.NEW, claim.getStatus());
+        verify(eventService, never()).record(any(), any(), any(), any());
+    }
+
+    @Test
+    void updateRejectsTerminalStatusTransition()
+    {
+        Claim claim = Claim.builder()
+                .id(5L).client(client()).number("ПР-1")
+                .claimDate(LocalDate.of(2026, 11, 1)).status(ClaimStatus.CANCELLED).build();
+        when(claimRepository.findById(5L)).thenReturn(Optional.of(claim));
+
+        DomainException exception = assertThrows(DomainException.class, () -> claimService.update(5L,
+                new ClaimUpdateRequest(null, null, ClaimStatus.NEW, null), admin));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, exception.getErrorCode());
+        assertEquals(ClaimStatus.CANCELLED, claim.getStatus());
     }
 
     @Test
@@ -143,6 +233,35 @@ class ClaimServiceTest {
         assertEquals(SanctionStatus.APPLIED, sanction.getStatus());
         verify(eventService).record(sanction.getClaim().getClient(), admin, ClientEventType.SANCTION,
                 "Санкция «приостановка» по претензии №ПР-1: статус PLANNED → APPLIED");
+    }
+
+    @Test
+    void updateSanctionRecordsRenameWithOldAndNewName()
+    {
+        Sanction sanction = Sanction.builder()
+                .id(9L).claim(claim()).name("приостановка").status(SanctionStatus.PLANNED).build();
+        when(sanctionRepository.findById(9L)).thenReturn(Optional.of(sanction));
+        when(sanctionRepository.findByClaimIdInOrderByIdAsc(List.of(5L))).thenReturn(List.of(sanction));
+
+        claimService.updateSanction(9L, new SanctionUpdateRequest("приостановка счёта", null), admin);
+
+        assertEquals("приостановка счёта", sanction.getName());
+        verify(eventService).record(sanction.getClaim().getClient(), admin, ClientEventType.SANCTION,
+                "Санкция «приостановка счёта» по претензии №ПР-1: название «приостановка» → «приостановка счёта»");
+    }
+
+    @Test
+    void updateSanctionRejectsStatusTransitionOutsideChain()
+    {
+        Sanction sanction = Sanction.builder()
+                .id(9L).claim(claim()).name("приостановка").status(SanctionStatus.APPLIED).build();
+        when(sanctionRepository.findById(9L)).thenReturn(Optional.of(sanction));
+
+        DomainException exception = assertThrows(DomainException.class, () -> claimService.updateSanction(
+                9L, new SanctionUpdateRequest(null, SanctionStatus.PLANNED), admin));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, exception.getErrorCode());
+        assertEquals(SanctionStatus.APPLIED, sanction.getStatus());
     }
 
     @Test

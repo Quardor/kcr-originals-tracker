@@ -12,7 +12,16 @@ from datetime import date
 
 from kcr_ml.application.ports import DataSourcePort, LlmPort, TextDelta, ToolCall
 from kcr_ml.domain import dynamics
-from kcr_ml.domain.model import ClaimView, ClientView, EventView, SnapshotView
+from kcr_ml.domain.labels import (
+    call_result_label,
+    claim_status_label,
+    client_event_type_label,
+    client_type_label,
+    dynamics_category_label,
+    sanction_status_label,
+    stage_label,
+)
+from kcr_ml.domain.model import ClaimView, ClientView, DynamicsCategory, EventView, SnapshotView
 from kcr_ml.domain.prompts import BRIEF_SYSTEM_PROMPT, build_brief_user_prompt
 from kcr_ml.exceptions import LlmInvalidResponseError, ResourceNotFoundError
 
@@ -51,20 +60,30 @@ def build_facts(
     events: list[EventView],
     claims: list[ClaimView],
 ) -> tuple[str, str | None, str | None, tuple[tuple[str, str], ...]]:
-    """Compose the deterministic facts block; returns (facts, category, description, periods)."""
-    created_on = client.created_at.date() if client.created_at else None
-    history = dynamics.classify_history(snapshots, created_on)
+    """Compose the deterministic facts block; returns (facts, category, description, periods).
+
+    Categories are the ones saved by kcr-backend on each snapshot (item 42c):
+    the current category is that of the last snapshot; per-period categories are
+    those of the last snapshot of each period. Snapshots without a saved
+    category mean "unknown" — they produce no category row.
+    """
     latest = dynamics.latest_snapshot(snapshots)
-    category = history[-1].category if history else None
+    category = latest.dynamics_category if latest else None
     description = CATEGORY_DESCRIPTIONS.get(category.value) if category else None
+    periods = sorted(
+        dynamics.last_snapshot_per_period(snapshots).items(), key=lambda kv: (kv[1].snapshot_date, kv[1].id)
+    )
+    history = [
+        (period, snapshot.dynamics_category) for period, snapshot in periods if snapshot.dynamics_category is not None
+    ]
 
     lines: list[str] = []
     lines.append(f"Клиент: {client.organization_name}")
     lines.append(f"Код KCR: {client.kcr_code}, ИНН: {client.inn}")
-    type_label = client.client_type.value if client.client_type else "не указан"
+    type_label = client_type_label(client.client_type) if client.client_type is not None else "не указан"
     lines.append(f"Тип клиента: {type_label}")
-    lines.append(f"Этап работы: {client.stage.value}")
-    assignee = client.assignee_username or "не назначен"
+    lines.append(f"Этап работы: {stage_label(client.stage)}")
+    assignee = client.assignee_display_name or "не назначен"
     lines.append(f"Ответственный: {assignee}")
     if client.next_contact_at is not None:
         lines.append(f"Следующий контакт: {client.next_contact_at.isoformat()}")
@@ -76,18 +95,21 @@ def build_facts(
             f"непередано {latest.not_transferred_documents} из {latest.total_documents or '—'}{percent_label}"
         )
     if category is not None:
-        lines.append(f"Динамика: {category.value} — {description}")
+        lines.append(f"Динамика: {dynamics_category_label(category)} — {description}")
     if history:
-        periods = "; ".join(f"{pc.period}={pc.category.value}" for pc in history)
-        lines.append(f"Категории по периодам: {periods}")
+        categories_line = "; ".join(
+            f"{period}={dynamics_category_label(saved_category)}" for period, saved_category in history
+        )
+        lines.append(f"Категории по периодам: {categories_line}")
     if not snapshots:
         lines.append("Срезы передачи документов: данных нет")
     if events:
         lines.append("Последние события (от новых к старым):")
         for event in events[:RECENT_EVENTS_LIMIT]:
-            parts = [f"{event.created_at.date().isoformat()} {event.type.value} ({event.author_username})"]
+            created = event.created_at.date().isoformat()
+            parts = [f"{created} {client_event_type_label(event.type)} ({event.author_username})"]
             if event.call_result is not None:
-                parts.append(f"результат: {event.call_result.value}")
+                parts.append(f"результат: {call_result_label(event.call_result)}")
             if event.agreement:
                 parts.append(f"договорённость: {event.agreement}")
             if event.client_deadline is not None:
@@ -102,21 +124,40 @@ def build_facts(
     if claims:
         lines.append("Претензии:")
         for claim in claims:
-            sanctions = ", ".join(f"{s.name} ({s.status.value})" for s in claim.sanctions) or "нет"
+            sanctions = ", ".join(f"{s.name} ({sanction_status_label(s.status)})" for s in claim.sanctions) or "нет"
             lines.append(
                 f"- №{claim.number} от {claim.claim_date.isoformat()}, "
-                f"статус {claim.status.value}; санкции: {sanctions}"
+                f"статус {claim_status_label(claim.status)}; санкции: {sanctions}"
             )
     return (
         "\n".join(lines),
         category.value if category else None,
         description,
-        tuple((pc.period, pc.category.value) for pc in history),
+        tuple((period, saved_category.value) for period, saved_category in history),
     )
 
 
-async def build_brief(source: DataSourcePort, llm: LlmPort, client_id: int) -> BriefData:
-    """Collect data, compose facts and ask the LLM to word the summary."""
+@dataclass(frozen=True, slots=True)
+class BriefBundle:
+    """Raw brief inputs plus the composed facts block (before LLM wording)."""
+
+    client: ClientView
+    snapshots: list[SnapshotView]
+    events: list[EventView]
+    claims: list[ClaimView]
+    facts: str
+    dynamics_category: DynamicsCategory | None
+    dynamics_description: str | None
+    period_categories: tuple[tuple[str, str], ...]
+
+
+async def collect_brief_bundle(source: DataSourcePort, client_id: int) -> BriefBundle:
+    """The four data-source reads of UC-2 plus the deterministic facts block.
+
+    The single facts assembly (``build_facts``) shared by the REST brief and the
+    chat tool ``build_client_brief`` — the tool returns ``facts`` verbatim and
+    must not invoke the LLM inside a tool call.
+    """
     client = await source.get_client(client_id)
     if client is None:
         raise ResourceNotFoundError(f"Client {client_id} not found")
@@ -124,8 +165,23 @@ async def build_brief(source: DataSourcePort, llm: LlmPort, client_id: int) -> B
     events_page = await source.list_events(client_id, page=0, size=RECENT_EVENTS_LIMIT)
     events = [event for event in events_page.content if isinstance(event, EventView)]
     claims = await source.list_claims(client_id)
-
     facts, category, description, period_categories = build_facts(client, snapshots, events, claims)
+    return BriefBundle(
+        client=client,
+        snapshots=snapshots,
+        events=events,
+        claims=claims,
+        facts=facts,
+        dynamics_category=category,
+        dynamics_description=description,
+        period_categories=period_categories,
+    )
+
+
+async def build_brief(source: DataSourcePort, llm: LlmPort, client_id: int) -> BriefData:
+    """Collect data, compose facts and ask the LLM to word the summary."""
+    bundle = await collect_brief_bundle(source, client_id)
+    facts = bundle.facts
 
     messages = [
         {"role": "system", "content": BRIEF_SYSTEM_PROMPT},
@@ -138,14 +194,14 @@ async def build_brief(source: DataSourcePort, llm: LlmPort, client_id: int) -> B
         elif isinstance(event, ToolCall):  # tools are not offered for briefs
             raise LlmInvalidResponseError("Unexpected tool call in brief completion")
     return BriefData(
-        client=client,
-        latest_snapshot=dynamics.latest_snapshot(snapshots),
-        dynamics_category=category,
-        dynamics_description=description,
-        period_categories=period_categories,
-        recent_events=events,
-        claims=claims,
-        next_action_date=client.next_contact_at,
+        client=bundle.client,
+        latest_snapshot=dynamics.latest_snapshot(bundle.snapshots),
+        dynamics_category=bundle.dynamics_category,
+        dynamics_description=bundle.dynamics_description,
+        period_categories=bundle.period_categories,
+        recent_events=bundle.events,
+        claims=bundle.claims,
+        next_action_date=bundle.client.next_contact_at,
         facts=facts,
         summary="".join(text_parts),
     )

@@ -1,0 +1,43 @@
+/* Страница «Подбор клиентов»: только то, чего нет в общих классах filters/stats/table-card */
+
+/* Дата составления списка — текст, а не число, поэтому меньше числовых значений сводки */
+.stat-date {
+  font-size: var(--fs-xl);
+  letter-spacing: -0.01em;
+}
+
+/* Кнопка очистки списка прижата к левому краю ячейки сводки */
+.stat-clear {
+  align-self: flex-start;
+}
+
+/* Переключатель способа отбора во вкладке «Составить список»: фильтры или описание */
+.compose-modes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: var(--space-4);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.compose-mode {
+  padding: 7px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.compose-mode:hover {
+  color: var(--color-ink);
+}
+
+.compose-mode.is-active {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-card);
+}

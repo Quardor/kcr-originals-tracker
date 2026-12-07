@@ -1,0 +1,30 @@
+.clients-row {
+  cursor: pointer;
+}
+
+.clients-row:hover .client-name {
+  text-decoration: underline;
+}
+
+.cell-arrow {
+  width: 48px;
+  text-align: right;
+  color: var(--color-brand);
+  font-size: var(--fs-lg);
+}
+
+.contact-overdue {
+  color: var(--color-danger);
+  font-weight: 500;
+}
+
+.contact-today {
+  color: var(--color-ok);
+  font-weight: 500;
+}
+
+@media (max-width: 900px) {
+  .clients-table {
+    min-width: 760px;
+  }
+}

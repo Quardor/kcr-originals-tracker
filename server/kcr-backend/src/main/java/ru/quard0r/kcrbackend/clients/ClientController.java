@@ -18,11 +18,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.format.annotation.DateTimeFormat;
 import ru.quard0r.kcrbackend.clients.dto.AssignmentUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientCreateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientResponse;
 import ru.quard0r.kcrbackend.clients.dto.ClientUpdateRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserResponse;
 import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
+import ru.quard0r.kcrbackend.clients.dto.TakenInWorkResponse;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.common.PageLimits;
@@ -32,6 +36,7 @@ import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 
@@ -44,6 +49,7 @@ public class ClientController {
             List.of("id", "kcrCode", "inn", "organizationName", "stage", "nextContactAt");
 
     private final ClientService clientService;
+    private final TakenInWorkService takenInWorkService;
 
     @GetMapping
     public ResponseEntity<PageResponse<ClientResponse>> findClients(
@@ -70,6 +76,19 @@ public class ClientController {
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(direction, sortBy));
         return ResponseEntity.ok(clientService.findClients(search, clientType, kcrActive, kcrBlocked,
                 flag, stage, assigneeId, unassigned, pageRequest));
+    }
+
+    @GetMapping("/taken-in-work")
+    public ResponseEntity<TakenInWorkResponse> findTakenInWork(
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "200")
+            @Min(value = 1, message = "limit must be >= 1")
+            @Max(value = 500, message = "limit must be <= 500") int limit)
+    {
+        return ResponseEntity.ok(takenInWorkService.findTakenInWork(from, to, limit));
     }
 
     @GetMapping("/{id}")
@@ -102,7 +121,6 @@ public class ClientController {
         return ResponseEntity.ok(clientService.update(id, request));
     }
 
-    /** Атомарно взять свободного клиента (§11.4); админ наследует возможность оператора. */
     @PostMapping("/{id}/take")
     @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
     public ResponseEntity<ClientResponse> takeClient(
@@ -112,7 +130,6 @@ public class ClientController {
         return ResponseEntity.ok(clientService.take(id, userDetails.user()));
     }
 
-    /** Переназначить/освободить ответственного (§11.4, админ). */
     @PatchMapping("/{id}/assignment")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ClientResponse> updateAssignment(
@@ -123,7 +140,15 @@ public class ClientController {
         return ResponseEntity.ok(clientService.updateAssignment(id, request, userDetails.user()));
     }
 
-    /** Сменить этап (§11.4): админ — любой, оператор — по правилам StagePolicy. */
+    @PostMapping("/release-by-user")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ReleaseByUserResponse> releaseByUser(
+            @Valid @RequestBody ReleaseByUserRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails)
+    {
+        return ResponseEntity.ok(clientService.releaseByUser(request, userDetails.user()));
+    }
+
     @PatchMapping("/{id}/stage")
     public ResponseEntity<ClientResponse> updateStage(
             @PathVariable Long id,

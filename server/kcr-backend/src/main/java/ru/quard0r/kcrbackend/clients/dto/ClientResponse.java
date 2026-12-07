@@ -29,7 +29,7 @@ public record ClientResponse (
         String contactEmail,
         WorkStage stage,
         Long assigneeId,
-        String assigneeUsername,
+        String assigneeDisplayName,
         LocalDate nextContactAt,
         Instant createdAt
 ){
@@ -53,7 +53,7 @@ public record ClientResponse (
                 .contactEmail(client.getContactEmail())
                 .stage(client.getStage())
                 .assigneeId(client.getAssignee() == null ? null : client.getAssignee().getId())
-                .assigneeUsername(client.getAssignee() == null ? null : client.getAssignee().getUsername())
+                .assigneeDisplayName(client.getAssignee() == null ? null : client.getAssignee().getDisplayName())
                 .nextContactAt(client.getNextContactAt())
                 .createdAt(client.getCreatedAt())
                 .build();

@@ -14,7 +14,7 @@ public record EventResponse (
         Long clientId,
         ClientEventType type,
         Long authorId,
-        String authorUsername,
+        String authorDisplayName,
         Instant createdAt,
         String comment,
         CallResult callResult,
@@ -29,7 +29,7 @@ public record EventResponse (
                 .clientId(event.getClient().getId())
                 .type(event.getType())
                 .authorId(event.getAuthor().getId())
-                .authorUsername(event.getAuthor().getUsername())
+                .authorDisplayName(event.getAuthor().getDisplayName())
                 .createdAt(event.getCreatedAt())
                 .comment(event.getComment())
                 .callResult(event.getCallResult())

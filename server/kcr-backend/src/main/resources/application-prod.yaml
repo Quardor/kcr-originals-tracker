@@ -6,3 +6,19 @@ spring:
 
 jwt:
   secret: ${JWT_SECRET}
+
+app:
+  ml:
+    base-url: ${ML_BASE_URL}
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    from: ${MAIL_FROM:}
+    defaults:
+      doxi-url: ${DOXI_URL:}
+      instruction-url: ${DOCS_INSTRUCTION_URL:}
+      courier-address: ${COURIER_ADDRESS:}
+      post-address: ${POST_ADDRESS:}

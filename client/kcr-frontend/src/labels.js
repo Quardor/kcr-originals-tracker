@@ -86,6 +86,29 @@ export function sanctionStatusLabel(value) {
   return SANCTION_STATUS_LABELS[value] ?? value ?? '—';
 }
 
+/* ---------- Загрузки импорта (ImportSession) ---------- */
+
+const IMPORT_SESSION_STATUS_LABELS = {
+  PREVIEWED: 'Предпросмотр',
+  APPLIED: 'Применена',
+  REJECTED: 'Отменена',
+};
+
+export function importSessionStatusLabel(status) {
+  return IMPORT_SESSION_STATUS_LABELS[status] ?? status ?? '—';
+}
+
+const IMPORT_TYPE_LABELS = {
+  CLIENTS: 'Клиенты',
+  SNAPSHOTS: 'Срезы',
+};
+
+/** Подпись типа загрузки; в карточке сессии срезы называются полностью — «Срезы передачи». */
+export function importTypeLabel(type, long = false) {
+  if (type === 'SNAPSHOTS' && long) return 'Срезы передачи';
+  return IMPORT_TYPE_LABELS[type] ?? type ?? '—';
+}
+
 /** Дата-время события истории в локальном представлении. */
 export function formatDateTime(iso) {
   if (!iso) return '—';
@@ -118,6 +141,10 @@ const AI_TOOL_LABELS = {
   get_client_events: 'история событий',
   get_client_claims: 'претензии',
   get_today_clients: 'список на сегодня',
+  build_client_brief: 'краткая история клиента',
+  find_taken_in_work: 'клиенты, взятые в работу',
+  find_open_claims: 'незакрытые претензии',
+  find_untransferred_documents: 'процент неотправленных документов',
 };
 
 export function aiToolLabel(tool) {

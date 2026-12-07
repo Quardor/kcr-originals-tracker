@@ -20,6 +20,9 @@ public class User {
     @Column(nullable = false)
     private String username;
 
+    @Column(name = "display_name", nullable = false, length = 100)
+    private String displayName;
+
     @Column
     private String email;
 

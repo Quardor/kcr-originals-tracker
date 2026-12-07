@@ -6,6 +6,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -46,7 +47,7 @@ class ClientEventServiceTest {
     private ClientEventService eventService;
 
     private final User operator = User.builder()
-            .id(7L).username("operator").password("password123").role(Role.OPERATOR).build();
+            .id(7L).username("operator").displayName("operator").password("password123").role(Role.OPERATOR).build();
 
     private Client ownClient() {
         Client client = Client.builder()
@@ -157,15 +158,63 @@ class ClientEventServiceTest {
     }
 
     @Test
-    void createCallStageChangeFollowsStagePolicy() {
+    void createRejectsEventOnForeignClient()
+    {
         User stranger = User.builder()
-                .id(8L).username("stranger").password("password123").role(Role.OPERATOR).build();
+                .id(8L).username("stranger").displayName("stranger").password("password123").role(Role.OPERATOR).build();
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(ownClient()));
+
+        assertThrows(AccessDeniedException.class, () -> eventService.create(1L,
+                new EventCreateRequest(ClientEventType.CALL, "звонок",
+                        CallResult.CONNECTED, null, null, null, null, WorkStage.FIRST_CALL),
+                stranger));
+        verify(eventRepository, never()).save(any());
+    }
+
+    @Test
+    void createRejectsEventForOperatorOnUnassignedClient()
+    {
+        Client unassigned = Client.builder()
+                .id(1L).kcrCode("ABC12345").inn("123456789012")
+                .organizationName("Organization").build();
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(unassigned));
+
+        assertThrows(AccessDeniedException.class, () -> eventService.create(1L,
+                new EventCreateRequest(ClientEventType.COMMENT, "комментарий",
+                        null, null, null, null, null, null),
+                operator));
+        verify(eventRepository, never()).save(any());
+    }
+
+    @Test
+    void createAllowsEventForAdminOnAnyClient()
+    {
+        User admin = User.builder()
+                .id(1L).username("admin").displayName("admin").password("password123").role(Role.ADMIN).build();
+        Client unassigned = Client.builder()
+                .id(1L).kcrCode("ABC12345").inn("123456789012")
+                .organizationName("Organization").build();
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(unassigned));
+        when(eventRepository.save(any(ClientEvent.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        EventResponse response = eventService.create(1L, new EventCreateRequest(
+                ClientEventType.COMMENT, "комментарий администратора",
+                null, null, null, null, null, null), admin);
+
+        assertEquals(ClientEventType.COMMENT, response.type());
+        assertEquals("admin", response.authorDisplayName());
+    }
+
+    @Test
+    void createCallStageChangeOnOwnClientFollowsStagePolicy()
+    {
         when(clientRepository.findById(1L)).thenReturn(Optional.of(ownClient()));
 
         DomainException exception = assertThrows(DomainException.class, () -> eventService.create(1L,
                 new EventCreateRequest(ClientEventType.CALL, "звонок",
-                        CallResult.CONNECTED, null, null, null, null, WorkStage.FIRST_CALL),
-                stranger));
+                        CallResult.CONNECTED, null, null, null, null, WorkStage.IN_POOL),
+                operator));
         assertEquals(ErrorCode.STAGE_CHANGE_FORBIDDEN, exception.getErrorCode());
         verify(eventRepository, never()).save(any());
     }
@@ -181,7 +230,7 @@ class ClientEventServiceTest {
                 null, null, null, null, null, null), operator);
 
         assertEquals(ClientEventType.LETTER_SENT, response.type());
-        assertEquals("operator", response.authorUsername());
+        assertEquals("operator", response.authorDisplayName());
     }
 
     private Pageable pageable() {

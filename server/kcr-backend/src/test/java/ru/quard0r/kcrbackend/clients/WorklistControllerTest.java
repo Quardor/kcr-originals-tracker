@@ -3,13 +3,18 @@ package ru.quard0r.kcrbackend.clients;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import ru.quard0r.kcrbackend.clients.dto.CallListClientResponse;
 import ru.quard0r.kcrbackend.clients.dto.CallListSummaryResponse;
 import ru.quard0r.kcrbackend.clients.dto.WorklistFilterRequest;
+import ru.quard0r.kcrbackend.common.error.GlobalExceptionHandler;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
@@ -17,9 +22,13 @@ import ru.quard0r.kcrbackend.users.model.User;
 import java.time.Instant;
 import java.util.List;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
 class WorklistControllerTest
@@ -35,19 +44,24 @@ class WorklistControllerTest
 
     private User admin;
     private CustomUserDetails userDetails;
+    private MockMvc mockMvc;
 
     @BeforeEach
     void setUp()
     {
         admin = User.builder().id(1L).username("admin").role(Role.ADMIN).build();
         userDetails = new CustomUserDetails(admin);
+        mockMvc = MockMvcBuilders.standaloneSetup(worklistController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
     }
 
     @Test
     void previewCallList_delegatesToService()
     {
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, true, null, null
+                null, null, true, 1, 5.0, null, true, null, null,
+                null, null, null, null, null, null, null
         );
         CallListClientResponse response = CallListClientResponse.builder()
                 .clientId(10L)
@@ -68,12 +82,13 @@ class WorklistControllerTest
     void generateCallList_delegatesToServiceWithAdminUser()
     {
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, true, null, null
+                null, null, true, 1, 5.0, null, true, null, null,
+                null, null, null, null, null, null, null
         );
         CallListSummaryResponse summary = CallListSummaryResponse.builder()
                 .totalClients(1)
                 .updatedAt(Instant.now())
-                .updatedByUsername("admin")
+                .updatedByDisplayName("admin")
                 .clients(List.of())
                 .build();
 
@@ -83,7 +98,7 @@ class WorklistControllerTest
 
         assertEquals(200, result.getStatusCode().value());
         assertEquals(1, result.getBody().totalClients());
-        assertEquals("admin", result.getBody().updatedByUsername());
+        assertEquals("admin", result.getBody().updatedByDisplayName());
     }
 
     @Test
@@ -108,5 +123,49 @@ class WorklistControllerTest
         ResponseEntity<Void> result = worklistController.clearCallList(userDetails);
         verify(worklistService).clearCallList(admin);
         assertEquals(204, result.getStatusCode().value());
+    }
+
+    @Test
+    void previewCallList_rejectsNegativeMinDebtWith400() throws Exception
+    {
+        mockMvc.perform(post("/api/v1/worklist/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"minDebt\":-1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
+    }
+
+    @Test
+    void previewCallList_rejectsUntransferredPercentAbove100With400() throws Exception
+    {
+        mockMvc.perform(post("/api/v1/worklist/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"minDebt\":1,\"minUntransferredPercent\":150.0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
+    }
+
+    @Test
+    void previewCallList_acceptsRequestWithoutMinDebt() throws Exception
+    {
+        when(worklistService.previewCallList(ArgumentMatchers.any())).thenReturn(List.of());
+
+        mockMvc.perform(post("/api/v1/worklist/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"search\":\"AAA\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+
+        verify(worklistService).previewCallList(ArgumentMatchers.any());
+    }
+
+    @Test
+    void generateCallList_rejectsMaxUntransferredPercentAbove100With400() throws Exception
+    {
+        mockMvc.perform(post("/api/v1/worklist/generate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"minDebt\":0,\"maxUntransferredPercent\":-5.0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
     }
 }

@@ -16,9 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-// JwtService отвечает только за выдачу; проверка токена — NimbusJwtDecoder
-// (SecurityConfig), пути валидного/истёкшего/подделанного токена покрыты
-// конвертером и интеграционными сценариями.
 class JwtServiceTest {
 
     private static final String SECRET = "test-secret-key-with-at-least-32-bytes!!";
@@ -37,6 +34,7 @@ class JwtServiceTest {
         return User.builder()
                 .id(id)
                 .username(username)
+                .displayName(username)
                 .password("hash")
                 .email("user@mail.com")
                 .role(Role.OPERATOR)
@@ -56,6 +54,7 @@ class JwtServiceTest {
         Claims claims = parse(token);
         assertEquals("42", claims.getSubject());
         assertEquals("user", claims.get("preferred_username", String.class));
+        assertEquals("user", claims.get("display_name", String.class));
         assertEquals("user@mail.com", claims.get("email", String.class));
         assertEquals("OPERATOR", claims.get("roles", String.class));
         assertNotNull(claims.getId());

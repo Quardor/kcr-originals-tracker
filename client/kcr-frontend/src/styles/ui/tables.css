@@ -1,0 +1,146 @@
+.table-wrap {
+  overflow-x: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+/* Таблица внутри карточки не получает вторую рамку */
+.card .table-wrap {
+  border-radius: var(--radius);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.table thead th {
+  background: var(--color-surface-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.table tbody tr:hover {
+  background: var(--color-bg);
+}
+
+.th-sortable {
+  cursor: pointer;
+}
+
+.th-sortable:hover {
+  color: var(--color-ink);
+}
+
+.sort-arrow {
+  color: var(--color-brand);
+}
+
+.table-empty {
+  text-align: center;
+  color: var(--color-ink-muted);
+  padding: var(--space-6) 0;
+}
+
+.cell-link {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.cell-link:hover {
+  text-decoration: underline;
+}
+
+.cell-wide {
+  max-width: 380px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-wide .cell-stack > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-issues td:last-child {
+  width: 100%;
+}
+
+/* Двухстрочная ячейка: основное значение + пояснение */
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cell-stack-sub {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+}
+
+.cell-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+}
+
+.client-name {
+  color: var(--color-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.client-name:hover {
+  text-decoration: underline;
+}
+
+/* Доля непереданных: полоска + число */
+.percent-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 160px;
+}
+
+.col-percent {
+  min-width: 180px;
+}
+
+.progress {
+  flex: 1;
+  height: 6px;
+  min-width: 80px;
+  background: var(--color-surface-tint);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--color-brand);
+  border-radius: 999px;
+}
+
+.progress-warn {
+  background: var(--color-warn);
+}

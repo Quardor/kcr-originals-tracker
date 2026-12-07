@@ -1,0 +1,59 @@
+/* Дизайн-токены: единственное место, где заданы цвета, шрифты, радиусы и отступы.
+   Значения сняты с макета «КЦР — Контроль оригиналов». */
+:root {
+  /* Палитра */
+  --color-bg: #fafbf8;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1f4f1;
+  --color-surface-tint: #e6eee9;
+  --color-border: #d6dfdb;
+  --color-border-strong: #cbd5d0;
+
+  --color-ink: #172420;
+  --color-ink-muted: #52625c;
+  --color-ink-soft: #39594f;
+
+  --color-brand-darkest: #102b24; /* шапка */
+  --color-brand-dark: #124638; /* акцентные блоки */
+  --color-brand: #116143; /* кнопки, ссылки */
+  --color-brand-hover: #0d4e36;
+  --color-lime: #c3f36d; /* акцент на тёмном */
+
+  --color-warn: #805214;
+  --color-warn-bg: #fbf1de;
+  --color-danger: #a23528;
+  --color-danger-bg: #fbeceb;
+  --color-ok: #116143;
+  --color-ok-bg: #e4f2ea;
+  --color-info: #23508f;
+  --color-info-bg: #e8eff9;
+
+  /* Типографика */
+  --font-sans: 'Roboto', system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 28px;
+  --fs-3xl: 44px;
+
+  /* Геометрия */
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --page-max: 1328px;
+  --header-h: 64px;
+  --shadow-card: 0 1px 0 rgba(23, 36, 32, 0.04);
+  --focus-ring: 0 0 0 3px rgba(17, 97, 67, 0.28);
+}

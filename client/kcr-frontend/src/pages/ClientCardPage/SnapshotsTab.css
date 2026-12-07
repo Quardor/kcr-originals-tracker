@@ -1,0 +1,78 @@
+.snapshots-sub {
+  font-size: var(--fs-sm);
+  margin-top: 2px;
+}
+
+.snapshots-filter {
+  width: 240px;
+  max-width: 100%;
+}
+
+.trend {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr;
+  gap: var(--space-5);
+  align-items: center;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius);
+  padding: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-4);
+}
+
+.trend-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trend-label,
+.trend-note {
+  font-size: var(--fs-sm);
+  color: var(--color-ink-muted);
+}
+
+.trend-numbers {
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.trend-bars {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trend-bars li {
+  display: grid;
+  grid-template-columns: 48px 1fr 40px;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-sm);
+}
+
+.trend-bars .progress {
+  background: var(--color-border);
+}
+
+.trend-date {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--color-ink-muted);
+}
+
+.trend-bars strong {
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .trend {
+    grid-template-columns: 1fr;
+  }
+
+  .snapshots-filter {
+    width: 100%;
+  }
+}

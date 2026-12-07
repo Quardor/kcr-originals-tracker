@@ -21,7 +21,7 @@ class ClientCardOut(ApiModel):
     inn: str
     client_type: str | None = None
     stage: str
-    assignee_username: str | None = None
+    assignee_display_name: str | None = None
     next_contact_at: date | None = None
     created_at: datetime | None = None
     contact_person: str | None = None
@@ -89,34 +89,27 @@ class BriefOut(ApiModel):
 
 class PrioritizeRequest(ApiModel):
     prompt: str = Field(min_length=1, max_length=2000)
-    limit: int = Field(default=20, ge=1, le=100)
 
 
 class CriteriaOut(ApiModel):
+    """Formal selection criteria; the field set mirrors the backend's WorklistFilterRequest.
+
+    None (absent on the wire) means the condition is not applied.
+    """
+
     client_types: list[str] | None = None
     exclude_client_types: list[str] | None = None
-    min_untransferred_percent: float | None = None
-    max_untransferred_percent: float | None = None
+    min_untransferred_percent: float | None = Field(default=None, ge=0, le=100)
+    max_untransferred_percent: float | None = Field(default=None, ge=0, le=100)
     dynamics_categories: list[str] | None = None
     in_work: bool | None = None
     assigned: bool | None = None
     next_contact_overdue: bool | None = None
     has_debt: bool | None = None
-    sort_direction: str = "desc"
-
-
-class PrioritizedItemOut(ApiModel):
-    kcr_code: str
-    organization_name: str
-    score: int
-    untransferred_percent: float | None = None
-    reasons: list[str] = Field(default_factory=list)
 
 
 class PrioritizeOut(ApiModel):
     criteria: CriteriaOut
-    items: list[PrioritizedItemOut] = Field(default_factory=list)
-    explanation: str
 
 
 # --------------------------------------------------------------------------------------
@@ -130,23 +123,34 @@ class SummaryTotalsOut(ApiModel):
     not_transferred_documents: int
 
 
+# `scanned` + `truncated` (item 41) are flat fields on every analytics response
+# below: `scanned` is the total number of clients, `truncated` is always False —
+# the whole directory is loaded via GET /api/v1/clients/overview (2026-12-06).
+
+
 class AnalyticsSummaryOut(ApiModel):
     generated_at: datetime
     totals: SummaryTotalsOut
     by_dynamics_category: dict[str, int]
     by_stage: dict[str, int]
+    scanned: int
+    truncated: bool
 
 
 class AnalyticsDynamicsOut(ApiModel):
     # Series keys are the canonical lower-cased DynamicsCategory names per §7.
     series: list[dict[str, JsonValue]]
     generated_at: datetime
+    scanned: int
+    truncated: bool
 
 
 class TopDebtItemOut(ApiModel):
     kcr_code: str
     organization_name: str
-    assignee_username: str | None = None
+    # the human-readable name of the assignee (assigneeDisplayName of the
+    # client overview payload); null stays null, the frontend renders '—'
+    assignee_display_name: str | None = None
     reporting_period: str
     snapshot_date: date
     not_transferred_documents: int
@@ -157,10 +161,14 @@ class TopDebtItemOut(ApiModel):
 class AnalyticsTopDebtOut(ApiModel):
     items: list[TopDebtItemOut] = Field(default_factory=list)
     generated_at: datetime
+    scanned: int
+    truncated: bool
 
 
 class OperatorLoadOut(ApiModel):
-    username: str
+    # the operator's human-readable name (display_name; usernames are gone
+    # since the admin feature renamed users to display names)
+    display_name: str | None = None
     in_work: int
     due_today: int
 
@@ -176,6 +184,8 @@ class AnalyticsOperatorsOut(ApiModel):
     operators: list[OperatorLoadOut] = Field(default_factory=list)
     totals: OperatorsTotalsOut
     generated_at: datetime
+    scanned: int
+    truncated: bool
 
 
 # --------------------------------------------------------------------------------------

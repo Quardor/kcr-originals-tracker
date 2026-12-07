@@ -1,6 +1,5 @@
 package ru.quard0r.kcrbackend.clients;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -10,6 +9,8 @@ import ru.quard0r.kcrbackend.clients.dto.AssignmentUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientCreateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientResponse;
 import ru.quard0r.kcrbackend.clients.dto.ClientUpdateRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserResponse;
 import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
 import ru.quard0r.kcrbackend.clients.events.ClientEventService;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
@@ -33,20 +34,29 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-/**
- * Карточки клиентов и операторский цикл над ними (§11.4): фильтрация списка,
- * атомарное взятие свободного клиента, переназначение ответственного, смена этапа
- * и список «сегодня нужно». Каждая мутация оставляет системное событие в истории
- * клиента (ClientEventService, §11.2).
- */
 @Service
-@RequiredArgsConstructor
 public class ClientService {
+
+    public static final String TAKE_COMMENT_PREFIX = "Взят в работу: ";
 
     private final ClientRepository clientRepository;
     private final DocumentTransferSnapshotRepository snapshotRepository;
     private final UserRepository userRepository;
     private final ClientEventService eventService;
+    private final BusinessDateService businessDateService;
+
+    public ClientService(ClientRepository clientRepository,
+                         DocumentTransferSnapshotRepository snapshotRepository,
+                         UserRepository userRepository,
+                         ClientEventService eventService,
+                         BusinessDateService businessDateService)
+    {
+        this.clientRepository = clientRepository;
+        this.snapshotRepository = snapshotRepository;
+        this.userRepository = userRepository;
+        this.eventService = eventService;
+        this.businessDateService = businessDateService;
+    }
 
     @Transactional(readOnly = true)
     public PageResponse<ClientResponse> findClients(String search, ClientType clientType, Boolean kcrActive,
@@ -66,13 +76,12 @@ public class ClientService {
         return PageResponse.from(page);
     }
 
-    /** «Сегодня нужно» (§11.4): срок следующего контакта уже наступил; оператору —
-     *  свои клиенты, админу — все. */
     @Transactional(readOnly = true)
     public PageResponse<ClientResponse> findDueToday(User actor, Pageable pageable) {
+        LocalDate businessToday = businessDateService.today();
         List<Specification<Client>> specifications = new ArrayList<>();
         specifications.add((root, query, cb) ->
-                cb.lessThanOrEqualTo(root.get("nextContactAt"), LocalDate.now()));
+                cb.lessThanOrEqualTo(root.get("nextContactAt"), businessToday));
         if (actor.getRole() == Role.OPERATOR) {
             specifications.add((root, query, cb) ->
                     cb.equal(root.get("assignee").get("id"), actor.getId()));
@@ -180,28 +189,31 @@ public class ClientService {
         return ClientResponse.from(clientRepository.save(client));
     }
 
-    /**
-     * Атомарное взятие свободного клиента (§11.2): условный UPDATE исключает
-     * одновременное занятие двумя операторами; повторное взятие (в том числе
-     * текущим ответственным) — конфликт.
-     */
     @Transactional
     public ClientResponse take(Long clientId, User operator) {
-        int updated = clientRepository.assignAssigneeIfFree(clientId, operator.getId());
+        int updated = clientRepository.takeIfFreeInPool(clientId, operator.getId(), WorkStage.FIRST_CALL);
         if (updated == 0) {
-            if (!clientRepository.existsById(clientId)) {
-                throw new DomainException(ErrorCode.CLIENT_NOT_FOUND);
-            }
-            throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+            throw takeRejection(clientId);
         }
         Client client = getExistingClient(clientId);
         eventService.record(client, operator, ClientEventType.ASSIGNEE_CHANGED,
-                "Взят в работу: %s".formatted(operator.getUsername()));
+                TAKE_COMMENT_PREFIX + operator.getDisplayName());
+        eventService.record(client, operator, ClientEventType.STAGE_CHANGED,
+                "Этап: %s → %s".formatted(WorkStage.IN_POOL, WorkStage.FIRST_CALL));
         return ClientResponse.from(client);
     }
 
-    /** Переназначение/освобождение ответственного (§11.4, админ): assigneeId = null
-     *  освобождает клиента. */
+    private DomainException takeRejection(Long clientId)
+    {
+        Client client = clientRepository.findById(clientId)
+                .orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
+        if (client.getAssignee() != null)
+        {
+            return new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+        }
+        return new DomainException(ErrorCode.CLIENT_NOT_IN_POOL);
+    }
+
     @Transactional
     public ClientResponse updateAssignment(Long clientId, AssignmentUpdateRequest request, User admin) {
         Client client = getExistingClient(clientId);
@@ -216,16 +228,31 @@ public class ClientService {
             return ClientResponse.from(client);
         }
         String previous = client.getAssignee() == null ? "—"
-                : client.getAssignee().getUsername();
-        String next = target == null ? "освобождён" : target.getUsername();
+                : client.getAssignee().getDisplayName();
+        String next = target == null ? "освобождён" : target.getDisplayName();
         client.setAssignee(target);
         eventService.record(client, admin, ClientEventType.ASSIGNEE_CHANGED,
                 "Ответственный: %s → %s".formatted(previous, next));
         return ClientResponse.from(clientRepository.save(client));
     }
 
-    /** Смена этапа (§11.4): правила — StagePolicy; повторная установка того же
-     *  этапа идемпотентна и событие не создаёт. */
+    @Transactional
+    public ReleaseByUserResponse releaseByUser(ReleaseByUserRequest request, User admin) {
+        User releasedUser = userRepository.findById(request.userId())
+                .orElseThrow(() -> new DomainException(ErrorCode.USER_NOT_FOUND));
+        List<Long> releasedIds = clientRepository.releaseAllFromUserReturningIds(request.userId());
+        if (!releasedIds.isEmpty()) {
+            for (Client client : clientRepository.findAllById(releasedIds)) {
+                eventService.record(client, admin, ClientEventType.ASSIGNEE_CHANGED,
+                        "Ответственный: %s → освобождён".formatted(releasedUser.getDisplayName()));
+            }
+        }
+        return ReleaseByUserResponse.builder()
+                .userId(request.userId())
+                .releasedCount(releasedIds.size())
+                .build();
+    }
+
     @Transactional
     public ClientResponse updateStage(Long clientId, StageUpdateRequest request, User actor) {
         Client client = getExistingClient(clientId);
@@ -253,11 +280,20 @@ public class ClientService {
             if (!isNotBlank(search)) {
                 return cb.conjunction();
             }
-            String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+            String pattern = likePattern(search);
             return cb.or(
-                    cb.like(cb.lower(root.get("kcrCode")), pattern),
-                    cb.like(cb.lower(root.get("inn")), pattern));
+                    cb.like(cb.lower(root.get("kcrCode")), pattern, '\\'),
+                    cb.like(cb.lower(root.get("inn")), pattern, '\\'));
         };
+    }
+
+    private String likePattern(String search)
+    {
+        String escaped = search.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     private Specification<Client> matchEquals(String field, Object value) {

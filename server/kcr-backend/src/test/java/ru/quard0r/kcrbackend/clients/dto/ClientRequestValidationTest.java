@@ -4,6 +4,9 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
+import ru.quard0r.kcrbackend.clients.events.CallResult;
+import ru.quard0r.kcrbackend.clients.events.ClientEventType;
+import ru.quard0r.kcrbackend.clients.events.dto.EventCreateRequest;
 import ru.quard0r.kcrbackend.common.validation.Inn;
 import ru.quard0r.kcrbackend.common.validation.KcrCode;
 import ru.quard0r.kcrbackend.common.validation.Kpp;
@@ -11,13 +14,9 @@ import ru.quard0r.kcrbackend.common.validation.Kpp;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Общие правила домена (п. 29 §10 ARCHITECTURE.md): @Inn / @Kpp / @KcrCode —
- * один источник и для DTO ручного создания, и для парсера Excel-импорта;
- * нормализация кода KCR к каноническому виду — до валидации.
- */
 class ClientRequestValidationTest {
 
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
@@ -46,8 +45,6 @@ class ClientRequestValidationTest {
     void kcrCodeAcceptsCanonicalFormOnly() {
         assertTrue(violations(new Sample(null, null, "ABC12345")).isEmpty());
 
-        // Нормализация — обязанность записи (компакт-конструкторы DTO / парсер),
-        // констрейнт проверяет канонический вид.
         assertEquals(1, violations(new Sample(null, null, "abc12345")).size());
         assertEquals(1, violations(new Sample(null, null, "ABCD12345")).size());
         assertEquals(1, violations(new Sample(null, null, "AB1234")).size());
@@ -55,7 +52,6 @@ class ClientRequestValidationTest {
 
     @Test
     void constraintsTreatNullAsValid() {
-        // Опциональность и обязательность задаются отдельно (@NotBlank, PATCH-семантика).
         assertTrue(violations(new Sample(null, null, null)).isEmpty());
     }
 
@@ -71,7 +67,6 @@ class ClientRequestValidationTest {
 
     @Test
     void createRequestRejectsImportIncompatibleInn() {
-        // 11-значный ИНН отвергается и вручную, и импортом — правила одни (п. 29 §10).
         ClientCreateRequest request = new ClientCreateRequest(
                 "ABC12345", "12345678901", null, "Organization",
                 null, null, null, null, null, null, null, null, null, null, null);
@@ -91,6 +86,48 @@ class ClientRequestValidationTest {
                         null, null, null, null, null, null));
         assertEquals(1, violations.size());
         assertEquals("inn", violations.iterator().next().getPropertyPath().toString());
+    }
+
+    @Test
+    void eventCreateRequestAcceptsAbsoluteHttpAndHttpsRecordUrl()
+    {
+        EventCreateRequest https = new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "https://calls.local/rec/123", null);
+        assertTrue(validator.validate(https).isEmpty());
+
+        EventCreateRequest http = new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "http://calls.local/rec/123", null);
+        assertTrue(validator.validate(http).isEmpty());
+    }
+
+    @Test
+    void eventCreateRequestRejectsRecordUrlWithUnsupportedScheme()
+    {
+        Set<ConstraintViolation<EventCreateRequest>> javascript = validator.validate(new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "javascript:alert(1)", null));
+        assertEquals(1, javascript.size());
+        assertEquals("recordUrl", javascript.iterator().next().getPropertyPath().toString());
+
+        Set<ConstraintViolation<EventCreateRequest>> dataUrl = validator.validate(new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null,
+                "data:text/html,<script>", null));
+        assertEquals(1, dataUrl.size());
+        assertEquals("recordUrl", dataUrl.iterator().next().getPropertyPath().toString());
+    }
+
+    @Test
+    void eventCreateRequestTreatsNullAndBlankRecordUrlAsValid()
+    {
+        assertTrue(validator.validate(new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null, null, null)).isEmpty());
+
+        EventCreateRequest blank = new EventCreateRequest(
+                ClientEventType.CALL, null, CallResult.CONNECTED, null, null, null, "   ", null);
+        assertTrue(validator.validate(blank).isEmpty());
+        assertNull(blank.recordUrl());
     }
 
     private Set<ConstraintViolation<Sample>> violations(Sample sample) {

@@ -2,12 +2,17 @@ package ru.quard0r.kcrbackend.imports;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellReference;
 import ru.quard0r.kcrbackend.common.validation.KcrCodeValidator;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,6 +38,11 @@ final class ExcelCells {
     private static final int CODE_COLUMN_SAMPLE_ROWS = 200;
     private static final int CODE_COLUMN_MIN_SAMPLE = 5;
     private static final double CODE_COLUMN_MATCH_RATE = 0.9;
+
+    private static final List<DateTimeFormatter> DATE_FORMATTERS = List.of(
+            DateTimeFormatter.ofPattern("d.M.uuuu").withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ISO_LOCAL_DATE);
 
     private ExcelCells() {
     }
@@ -98,16 +108,38 @@ final class ExcelCells {
         return value != null && KCR_CODE_PATTERN.matcher(value).matches();
     }
 
+    static LocalDate localDate(Cell cell) {
+        if (cell == null) {
+            return null;
+        }
+        if (cachedType(cell) == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+            return cell.getLocalDateTimeCellValue().toLocalDate();
+        }
+        String text = text(cell);
+        if (text == null) {
+            return null;
+        }
+        for (DateTimeFormatter formatter : DATE_FORMATTERS) {
+            LocalDate date = parseDate(text, formatter);
+            if (date != null) {
+                return date;
+            }
+        }
+        return null;
+    }
+
+    private static LocalDate parseDate(String text, DateTimeFormatter formatter) {
+        try {
+            return LocalDate.parse(text, formatter);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
     static String columnLetter(int columnIndex) {
         return CellReference.convertNumToColString(columnIndex);
     }
 
-    /**
-     * Returns the 0-based index of the header row: the first row within the scan window
-     * where at least one cell matches a known header alias, or — when nothing matched —
-     * the first row with at least three filled cells. Both real export kinds keep the
-     * header in row 2 with row 1 left empty.
-     */
     static int findHeaderRow(Sheet sheet, Set<String> allAliases) {
         int lastRow = Math.min(sheet.getLastRowNum(), HEADER_SCAN_ROWS - 1);
         int fallback = -1;
@@ -138,10 +170,6 @@ final class ExcelCells {
         return fallback;
     }
 
-    /**
-     * A row is blank when none of its cells carries a value; a lone "#N/A" paste artifact
-     * makes the row non-blank so that it surfaces as a row issue instead of being skipped.
-     */
     static boolean isBlankRow(Row row) {
         if (row == null) {
             return true;
@@ -179,12 +207,6 @@ final class ExcelCells {
         return false;
     }
 
-    /**
-     * Locates the column holding KCR codes. Header aliases are trusted when the column
-     * they point at actually contains code-shaped values; the client export breaks that
-     * assumption ("Код КЦР" heads an empty column while the codes sit in the headerless
-     * column A), so a column of code-shaped values wins over an empty aliased one.
-     */
     static int locateCodeColumn(Sheet sheet, int headerRowIndex) {
         List<Integer> aliasedColumns = aliasedColumns(sheet, headerRowIndex, KCR_CODE_ALIASES);
         Map<Integer, Integer> codeMatches = new HashMap<>();
@@ -208,8 +230,10 @@ final class ExcelCells {
         }
         int best = -1;
         for (int column : aliasedColumns) {
-            if (codeMatches.getOrDefault(column, 0) > 0
-                    && (best == -1 || codeMatches.get(column) > codeMatches.get(best))) {
+            if (filled.getOrDefault(column, 0) == 0) {
+                continue;
+            }
+            if (best == -1 || codeMatches.getOrDefault(column, 0) > codeMatches.getOrDefault(best, 0)) {
                 best = column;
             }
         }

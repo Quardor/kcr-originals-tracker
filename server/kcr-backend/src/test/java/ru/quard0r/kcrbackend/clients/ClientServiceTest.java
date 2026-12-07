@@ -1,10 +1,16 @@
 package ru.quard0r.kcrbackend.clients;
 
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
-import org.mockito.InjectMocks;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -16,6 +22,8 @@ import ru.quard0r.kcrbackend.clients.dto.AssignmentUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientCreateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientUpdateRequest;
 import ru.quard0r.kcrbackend.clients.dto.ClientResponse;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserRequest;
+import ru.quard0r.kcrbackend.clients.dto.ReleaseByUserResponse;
 import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
 import ru.quard0r.kcrbackend.clients.events.ClientEventService;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
@@ -32,7 +40,10 @@ import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -59,8 +71,39 @@ class ClientServiceTest {
     @Mock
     private ClientEventService eventService;
 
-    @InjectMocks
+    @Mock
+    private Root<Client> root;
+
+    @Mock
+    private CriteriaQuery<?> criteriaQuery;
+
+    @Mock
+    private CriteriaBuilder criteriaBuilder;
+
+    @Mock
+    private Expression<String> lowerExpression;
+
+    @Mock
+    private Predicate predicate;
+
+    @Captor
+    private ArgumentCaptor<Specification<Client>> specificationCaptor;
+
+    @Captor
+    private ArgumentCaptor<String> likePatternCaptor;
+
+    @Captor
+    private ArgumentCaptor<LocalDate> businessDateCaptor;
+
     private ClientService clientService;
+
+    @BeforeEach
+    void createClientService()
+    {
+        clientService = new ClientService(clientRepository, snapshotRepository,
+                userRepository, eventService,
+                new BusinessDateService(Clock.fixed(Instant.EPOCH, ZoneId.of("UTC")), "Europe/Moscow"));
+    }
 
     private Client client() {
         return Client.builder()
@@ -75,6 +118,7 @@ class ClientServiceTest {
         return User.builder()
                 .id(id)
                 .username(username)
+                .displayName(username)
                 .password("password123")
                 .role(role)
                 .build();
@@ -113,6 +157,38 @@ class ClientServiceTest {
         assertEquals(1, response.totalElements());
         assertEquals(1, response.totalPages());
         assertEquals("ABC12345", response.content().get(0).kcrCode());
+    }
+
+    @Test
+    void findClientsEscapesLikeWildcardsInSearch()
+    {
+        Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
+        when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class))).thenReturn(clients);
+        when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
+        when(criteriaBuilder.like(ArgumentMatchers.<Expression<String>>any(), likePatternCaptor.capture(),
+                ArgumentMatchers.eq('\\'))).thenReturn(predicate);
+
+        clientService.findClients("a_50%", null, null, null, null, null, null, null, PageRequest.of(0, 20));
+
+        specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
+
+        assertEquals(List.of("%a\\_50\\%%", "%a\\_50\\%%"), likePatternCaptor.getAllValues());
+    }
+
+    @Test
+    void findClientsSearchWithoutWildcardsKeepsPlainLikePattern()
+    {
+        Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
+        when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class))).thenReturn(clients);
+        when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
+        when(criteriaBuilder.like(ArgumentMatchers.<Expression<String>>any(), likePatternCaptor.capture(),
+                ArgumentMatchers.eq('\\'))).thenReturn(predicate);
+
+        clientService.findClients("ABC12345", null, null, null, null, null, null, null, PageRequest.of(0, 20));
+
+        specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
+
+        assertEquals(List.of("%abc12345%", "%abc12345%"), likePatternCaptor.getAllValues());
     }
 
     @Test
@@ -242,26 +318,33 @@ class ClientServiceTest {
     }
 
     @Test
-    void takeAssignsFreeClientAndRecordsEvent() {
+    void takeAssignsFreeInPoolClientSetsFirstCallStageAndRecordsEvents()
+    {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client assigned = client();
         assigned.setAssignee(operator);
-        when(clientRepository.assignAssigneeIfFree(1L, 7L)).thenReturn(1);
+        assigned.setStage(WorkStage.FIRST_CALL);
+        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(1);
         when(clientRepository.findById(1L)).thenReturn(Optional.of(assigned));
 
         ClientResponse response = clientService.take(1L, operator);
 
         assertEquals(7L, response.assigneeId());
-        assertEquals("operator", response.assigneeUsername());
+        assertEquals("operator", response.assigneeDisplayName());
+        assertEquals(WorkStage.FIRST_CALL, response.stage());
         verify(eventService).record(assigned, operator, ClientEventType.ASSIGNEE_CHANGED,
                 "Взят в работу: operator");
+        verify(eventService).record(assigned, operator, ClientEventType.STAGE_CHANGED,
+                "Этап: IN_POOL → FIRST_CALL");
     }
 
     @Test
     void takeThrowsForClientTakenByAnotherOperator() {
-        when(clientRepository.assignAssigneeIfFree(1L, 7L)).thenReturn(0);
-        when(clientRepository.existsById(1L)).thenReturn(true);
         User operator = user(7L, "operator", Role.OPERATOR);
+        Client taken = client();
+        taken.setAssignee(user(8L, "other", Role.OPERATOR));
+        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(taken));
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(1L, operator));
@@ -270,13 +353,60 @@ class ClientServiceTest {
     }
 
     @Test
+    void takeThrowsForClientOutsidePool()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client()));
+
+        DomainException exception = assertThrows(DomainException.class,
+                () -> clientService.take(1L, operator));
+        assertEquals(ErrorCode.CLIENT_NOT_IN_POOL, exception.getErrorCode());
+        verify(eventService, never()).record(any(), any(), any(), any());
+    }
+
+    @Test
     void takeThrowsForUnknownClient() {
-        when(clientRepository.assignAssigneeIfFree(42L, 7L)).thenReturn(0);
-        when(clientRepository.existsById(42L)).thenReturn(false);
+        when(clientRepository.takeIfFreeInPool(42L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
+        when(clientRepository.findById(42L)).thenReturn(Optional.empty());
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(42L, user(7L, "operator", Role.OPERATOR)));
         assertEquals(ErrorCode.CLIENT_NOT_FOUND, exception.getErrorCode());
+    }
+
+    @Test
+    void findDueTodayUsesBusinessZoneDateAroundMoscowMidnight()
+    {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-11-09T21:30:00Z"), ZoneId.of("UTC"));
+        ClientService service = new ClientService(clientRepository, snapshotRepository,
+                userRepository, eventService, new BusinessDateService(fixedClock, "Europe/Moscow"));
+        Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
+        when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class))).thenReturn(clients);
+        when(criteriaBuilder.lessThanOrEqualTo(ArgumentMatchers.<Expression<LocalDate>>any(),
+                businessDateCaptor.capture())).thenReturn(predicate);
+
+        service.findDueToday(user(1L, "admin", Role.ADMIN), PageRequest.of(0, 20));
+        specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
+
+        assertEquals(LocalDate.of(2026, 11, 10), businessDateCaptor.getValue());
+    }
+
+    @Test
+    void findDueTodayUsesBusinessZoneDateBeforeMoscowMidnight()
+    {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-11-09T20:30:00Z"), ZoneId.of("UTC"));
+        ClientService service = new ClientService(clientRepository, snapshotRepository,
+                userRepository, eventService, new BusinessDateService(fixedClock, "Europe/Moscow"));
+        Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
+        when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class))).thenReturn(clients);
+        when(criteriaBuilder.lessThanOrEqualTo(ArgumentMatchers.<Expression<LocalDate>>any(),
+                businessDateCaptor.capture())).thenReturn(predicate);
+
+        service.findDueToday(user(1L, "admin", Role.ADMIN), PageRequest.of(0, 20));
+        specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
+
+        assertEquals(LocalDate.of(2026, 11, 9), businessDateCaptor.getValue());
     }
 
     @Test
@@ -377,5 +507,50 @@ class ClientServiceTest {
         assertEquals(WorkStage.FIRST_CALL, response.stage());
         verify(eventService, never()).record(any(), any(), any(), any());
         verify(clientRepository, never()).save(any());
+    }
+
+    @Test
+    void releaseByUserReleasesAllClientsInBulkAndRecordsEventPerClient() {
+        User admin = user(1L, "admin", Role.ADMIN);
+        Client first = client();
+        Client second = client();
+        second.setId(2L);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "operator", Role.OPERATOR)));
+        when(clientRepository.releaseAllFromUserReturningIds(7L)).thenReturn(List.of(1L, 2L));
+        when(clientRepository.findAllById(List.of(1L, 2L))).thenReturn(List.of(first, second));
+
+        ReleaseByUserResponse response = clientService.releaseByUser(new ReleaseByUserRequest(7L), admin);
+
+        assertEquals(7L, response.userId());
+        assertEquals(2, response.releasedCount());
+        verify(eventService, times(2)).record(any(), any(), any(), any());
+        verify(eventService).record(first, admin, ClientEventType.ASSIGNEE_CHANGED,
+                "Ответственный: operator → освобождён");
+        verify(eventService).record(second, admin, ClientEventType.ASSIGNEE_CHANGED,
+                "Ответственный: operator → освобождён");
+    }
+
+    @Test
+    void releaseByUserReturnsZeroReleasedForUserWithoutClients() {
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "operator", Role.OPERATOR)));
+        when(clientRepository.releaseAllFromUserReturningIds(7L)).thenReturn(List.of());
+
+        ReleaseByUserResponse response = clientService.releaseByUser(
+                new ReleaseByUserRequest(7L), user(1L, "admin", Role.ADMIN));
+
+        assertEquals(0, response.releasedCount());
+        verify(clientRepository, never()).findAllById(any());
+        verify(eventService, never()).record(any(), any(), any(), any());
+    }
+
+    @Test
+    void releaseByUserThrowsForUnknownUser() {
+        when(userRepository.findById(99L)).thenReturn(Optional.empty());
+
+        DomainException exception = assertThrows(DomainException.class,
+                () -> clientService.releaseByUser(new ReleaseByUserRequest(99L),
+                        user(1L, "admin", Role.ADMIN)));
+        assertEquals(ErrorCode.USER_NOT_FOUND, exception.getErrorCode());
+        verify(clientRepository, never()).releaseAllFromUserReturningIds(any());
     }
 }

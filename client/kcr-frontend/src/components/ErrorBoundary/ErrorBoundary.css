@@ -1,0 +1,16 @@
+.error-boundary {
+  max-width: 520px;
+  margin: 15vh auto 0;
+  padding: var(--space-5);
+  text-align: left;
+}
+
+.error-boundary h1 {
+  font-size: var(--fs-2xl);
+  margin-bottom: var(--space-3);
+}
+
+.error-boundary p {
+  color: var(--color-ink-muted);
+  margin-bottom: var(--space-5);
+}

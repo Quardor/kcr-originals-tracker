@@ -1,0 +1,6 @@
+/* Панель «По описанию»: только то, чего нет в общих классах card/field/hint */
+
+/* Кнопка «Подобрать» не прижата к textarea — тот же интервал, что у .filters-actions */
+.prioritize-submit {
+  margin-top: var(--space-3);
+}

@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -26,12 +27,6 @@ import ru.quard0r.kcrbackend.users.model.User;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/**
- * Запись единой истории клиента с датой, временем и автором (§11.3): звонок с
- * результатом и договорённостью, письмо, комментарий либо системная запись о
- * мутации. Поля call_result/agreement/client_deadline/next_contact_at/record_url
- * заполняются только для CALL (валидация — сервисный слой).
- */
 @Entity
 @EntityListeners(AuditingEntityListener.class)
 @Table(name = "client_events", indexes = @Index(
@@ -41,7 +36,8 @@ import java.time.LocalDate;
 public class ClientEvent {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "client_events_seq")
+    @SequenceGenerator(name = "client_events_seq", sequenceName = "client_events_seq", allocationSize = 50)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)

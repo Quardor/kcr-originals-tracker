@@ -1,0 +1,15 @@
+.import-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius);
+}
+
+.import-controls input[type='file'] {
+  width: auto;
+  max-width: 100%;
+}

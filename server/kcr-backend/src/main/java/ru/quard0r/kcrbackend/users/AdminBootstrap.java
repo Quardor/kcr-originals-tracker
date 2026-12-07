@@ -99,6 +99,7 @@ public class AdminBootstrap implements ApplicationRunner {
         }
         userRepository.save(User.builder()
                 .username(username)
+                .displayName(username)
                 .password(passwordEncoder.encode(rawPassword))
                 .role(Role.ADMIN)
                 .build());
