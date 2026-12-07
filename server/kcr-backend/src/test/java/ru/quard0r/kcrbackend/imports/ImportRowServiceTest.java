@@ -16,6 +16,7 @@ import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.imports.model.ImportSession;
 import ru.quard0r.kcrbackend.imports.model.ImportSessionStatus;
 import ru.quard0r.kcrbackend.imports.model.ImportType;
+import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
 import ru.quard0r.kcrbackend.imports.repository.ImportRowRepository;
 import ru.quard0r.kcrbackend.imports.repository.ImportSessionFileRepository;
 

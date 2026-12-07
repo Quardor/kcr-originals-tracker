@@ -1,4 +1,4 @@
-package ru.quard0r.kcrbackend.imports;
+package ru.quard0r.kcrbackend.imports.parser;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -8,6 +8,7 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import ru.quard0r.kcrbackend.common.validation.InnValidator;
 import ru.quard0r.kcrbackend.common.validation.KppValidator;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
+import ru.quard0r.kcrbackend.imports.parser.ExcelCells;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
 
 import java.io.IOException;

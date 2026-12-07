@@ -14,6 +14,8 @@ import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
+import ru.quard0r.kcrbackend.imports.parser.ParseResult;
+import ru.quard0r.kcrbackend.imports.parser.SnapshotExcelParser;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;

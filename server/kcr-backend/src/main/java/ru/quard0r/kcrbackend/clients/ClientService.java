@@ -191,27 +191,25 @@ public class ClientService {
 
     @Transactional
     public ClientResponse take(Long clientId, User operator) {
-        int updated = clientRepository.takeIfFreeInPool(clientId, operator.getId(), WorkStage.FIRST_CALL);
-        if (updated == 0) {
-            throw takeRejection(clientId);
-        }
         Client client = getExistingClient(clientId);
-        eventService.record(client, operator, ClientEventType.ASSIGNEE_CHANGED,
-                TAKE_COMMENT_PREFIX + operator.getDisplayName());
-        eventService.record(client, operator, ClientEventType.STAGE_CHANGED,
-                "Этап: %s → %s".formatted(WorkStage.IN_POOL, WorkStage.FIRST_CALL));
-        return ClientResponse.from(client);
-    }
-
-    private DomainException takeRejection(Long clientId)
-    {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
-        if (client.getAssignee() != null)
-        {
-            return new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+        if (client.getAssignee() != null) {
+            throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
         }
-        return new DomainException(ErrorCode.CLIENT_NOT_IN_POOL);
+        WorkStage previous = client.getStage();
+        WorkStage target = previous == WorkStage.NOT_IN_WORK || previous == WorkStage.IN_POOL
+                ? WorkStage.FIRST_CALL
+                : previous;
+        if (clientRepository.takeIfFree(clientId, operator.getId(), target) == 0) {
+            throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+        }
+        Client taken = getExistingClient(clientId);
+        eventService.record(taken, operator, ClientEventType.ASSIGNEE_CHANGED,
+                TAKE_COMMENT_PREFIX + operator.getDisplayName());
+        if (target != previous) {
+            eventService.record(taken, operator, ClientEventType.STAGE_CHANGED,
+                    "Этап: %s → %s".formatted(previous, target));
+        }
+        return ClientResponse.from(taken);
     }
 
     @Transactional

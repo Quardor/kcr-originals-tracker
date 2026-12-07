@@ -14,6 +14,8 @@ import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
+import ru.quard0r.kcrbackend.imports.parser.ClientExcelParser;
+import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.io.IOException;

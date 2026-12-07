@@ -5,6 +5,9 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
+import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
+import ru.quard0r.kcrbackend.imports.parser.ParseResult;
+import ru.quard0r.kcrbackend.imports.parser.SnapshotExcelParser;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
