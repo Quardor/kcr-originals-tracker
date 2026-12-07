@@ -359,6 +359,44 @@ class EmailServiceTest
     }
 
     @Test
+    void createDraft_rejectsNonAsciiRecipient()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client client = client(operator);
+        when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
+        when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.of(callMissedTemplate()));
+
+        List<String> nonAsciiRecipients = List.of("иван@пример.ру", "test@пример.ру", "иван@mail.ru");
+        for (String recipient : nonAsciiRecipients)
+        {
+            DomainException exception = assertThrows(DomainException.class,
+                    () -> emailService.createDraft(client.getId(), callMissedRequest(recipient), operator));
+
+            assertEquals(ErrorCode.EMAIL_RECIPIENT_INVALID, exception.getErrorCode());
+        }
+        verify(mlServiceClient, never()).exchange(any());
+        verify(emailDraftRepository, never()).save(any(EmailDraft.class));
+    }
+
+    @Test
+    void createDraft_acceptsAsciiRecipient()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client client = client(operator);
+        EmailTemplate template = callMissedTemplate();
+        stubFillFlow(client, operator, template);
+
+        List<String> asciiRecipients = List.of(
+                "user@example.com", "user.name+tag@mail-server.example.com", "USER@EXAMPLE.COM");
+        for (String recipient : asciiRecipients)
+        {
+            EmailDraftResponse response = emailService.createDraft(client.getId(), callMissedRequest(recipient), operator);
+
+            assertEquals(recipient, response.recipientEmail());
+        }
+    }
+
+    @Test
     void createDraft_requiresManualExtra_andNamesTheField()
     {
         User operator = user(7L, "operator", Role.OPERATOR);
