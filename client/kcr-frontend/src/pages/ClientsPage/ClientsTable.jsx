@@ -51,9 +51,10 @@ export default function ClientsTable({ clients, sortBy, sortDir, onSort }) {
                 <td>
                   <div className="cell-stack">
                     <Link
-                      className="client-name"
+                      className="client-name cell-ellipsis"
                       to={`/clients/${client.id}`}
                       onClick={(e) => e.stopPropagation()}
+                      title={client.organizationName ?? client.kcrCode}
                     >
                       {client.organizationName ?? client.kcrCode}
                     </Link>

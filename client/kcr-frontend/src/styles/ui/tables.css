@@ -76,6 +76,14 @@
   white-space: nowrap;
 }
 
+.cell-ellipsis {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  white-space: normal;
+}
+
 .cell-wide .cell-stack > * {
   overflow: hidden;
   text-overflow: ellipsis;

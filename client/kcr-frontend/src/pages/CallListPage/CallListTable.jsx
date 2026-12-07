@@ -124,7 +124,11 @@ export default function CallListTable({
                 <tr key={client.clientId}>
                   <td className="cell-wide">
                     <div className="cell-stack">
-                      <Link className="client-name" to={`/clients/${client.clientId}`}>
+                      <Link
+                        className="client-name cell-ellipsis"
+                        to={`/clients/${client.clientId}`}
+                        title={client.organizationName ?? client.kcrCode}
+                      >
                         {client.organizationName ?? client.kcrCode}
                       </Link>
                       <span className="cell-code">{client.kcrCode} · {client.inn}</span>
