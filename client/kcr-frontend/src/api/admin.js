@@ -20,6 +20,11 @@ export function releaseClientsByUser(userId) {
   return apiFetch('/clients/release-by-user', { method: 'POST', body: { userId } });
 }
 
+/** Освободить одного клиента (админ): PATCH /clients/{id}/assignment, тело { assigneeId: null } → ClientResponse. */
+export function releaseClient(clientId) {
+  return apiFetch(`/clients/${clientId}/assignment`, { method: 'PATCH', body: { assigneeId: null } });
+}
+
 /**
  * Сколько клиентов пользователя сейчас в работе: страница размера 1,
  * нужен только totalElements из ответа реестра.
