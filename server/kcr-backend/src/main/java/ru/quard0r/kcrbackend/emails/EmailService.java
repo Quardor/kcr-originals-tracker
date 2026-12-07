@@ -54,7 +54,7 @@ public class EmailService
     private static final String LETTER_FILL_PATH = "/letters/fill";
     private static final String FALLBACK_CONTACT_NAME = "коллега";
     private static final int DEADLINE_OFFSET_DAYS = 14;
-    private static final Pattern RECIPIENT_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final Pattern RECIPIENT_PATTERN = Pattern.compile("^[\\x21-\\x7E]+@[\\x21-\\x7E]+\\.[\\x21-\\x7E]+$");
     private static final DateTimeFormatter DEADLINE_FORMATTER =
             DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru"));
 

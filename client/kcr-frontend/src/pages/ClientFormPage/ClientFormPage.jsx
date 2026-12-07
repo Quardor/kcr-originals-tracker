@@ -16,7 +16,9 @@ const CLIENT_TYPES = [
 const KCR_CODE_PATTERN = /^[A-Z]{3}\d{5}$/;
 const INN_PATTERN = /^(\d{10}|\d{12})$/;
 const KPP_PATTERN = /^\d{9}$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Email — печатные ASCII (local@domain.tld): кириллица и пробелы не допускаются,
+// бэкенд (@Email) принимает только ASCII.
+const EMAIL_PATTERN = /^[\x21-\x7E]+@[\x21-\x7E]+\.[\x21-\x7E]+$/;
 
 // Булевы поля клиента nullable: '' → нет данных (null), иначе true/false.
 const boolFromForm = (value) => (value === '' ? null : value === 'true');
@@ -136,7 +138,7 @@ export default function ClientFormPage() {
       errors.kpp = 'КПП — 9 цифр';
     }
     if (form.contactEmail.trim() && !EMAIL_PATTERN.test(form.contactEmail.trim())) {
-      errors.contactEmail = 'Некорректный email';
+      errors.contactEmail = 'Email — только латинские буквы, цифры и знаки без пробелов (например user@example.com)';
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
