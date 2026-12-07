@@ -159,7 +159,11 @@ export default function AiAnalyticsPage() {
                 {data.topDebt.items.map((item) => (
                   <tr key={item.kcrCode}>
                     <td><span className="badge badge-code">{item.kcrCode}</span></td>
-                    <td>{item.organizationName}</td>
+                    <td>
+                      <span className="cell-ellipsis" title={item.organizationName}>
+                        {item.organizationName}
+                      </span>
+                    </td>
                     <td>{item.assigneeDisplayName ?? '—'}</td>
                     <td>{item.reportingPeriod}</td>
                     <td>{item.notTransferredDocuments} из {item.totalDocuments ?? '—'}</td>

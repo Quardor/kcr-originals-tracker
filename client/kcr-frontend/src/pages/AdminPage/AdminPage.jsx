@@ -380,6 +380,7 @@ export default function AdminPage() {
                                     className="client-name"
                                     to={`/clients/${client.id}`}
                                     onClick={(event) => event.stopPropagation()}
+                                    title={clientTitle(client)}
                                   >
                                     {clientTitle(client)}
                                   </Link>
