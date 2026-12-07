@@ -68,7 +68,7 @@ ai        → security, common
 auth      → users, security, common
 security  → users, common
 clients   → snapshots, users, common      (clients.events → clients — тот же домен)
-snapshots → clients.model                 (только Client: FK и createdAt для правила «новичок»)
+snapshots → clients.model                 (Client: FK, workStartDate/createdAt — правило «новичка»)
 imports   → clients (+ clients.events, включая репозитории — ради батчевой записи),
             snapshots, users.model, common
 config    → security, ai                  (регистрация WebSocket-хендлера чата)
@@ -119,18 +119,18 @@ Boolean `hadUntransferredDocuments` в `WorklistFilterRequest` («у клиен�
 
 ## 4. Доменная модель
 
-Таблицы полей и ограничений — §4 ARCHITECTURE-FULL.md; все таблицы созданы миграциями `V1`–`V16`.
+Таблицы полей и ограничений — §4 ARCHITECTURE-FULL.md; все таблицы созданы миграциями `V1`–`V17`.
 Связи — `@ManyToOne LAZY`: к `User` — `RefreshToken`, `Client.assignee`, `ClientEvent.author`,
 `CallListItem.createdBy`, авторы `ImportSession` (`createdBy`/`appliedBy`/`rejectedBy`); к `Client` —
 `DocumentTransferSnapshot`, `ClientEvent`, `Claim`, `CallListItem` (уникален: клиент в списке не
-более одного раза); к `Claim` — `Sanction`; к `ImportSession` — `ImportRow`, `ImportSessionFile`
-(1:1), `ImportSession.duplicateSession` (на неё же).
+более одного раза), связь «клиент–тип» (`client_client_types`, `V17`); к `Claim` — `Sanction`; к
+`ImportSession` — `ImportRow`, `ImportSessionFile` (1:1), `ImportSession.duplicateSession` (на неё же).
 
 | Сущность (таблица) | Главные инварианты |
 |---|---|
 | `User` (`users`) | `username`/`email` — в нижнем регистре, уникальны регистронезависимо (unique-индексы по `lower(...)`); `displayName` — публичное имя (varchar(100), `V16`; JWT-claim `display_name`), вход — по username; самостоятельной регистрации нет — учётные записи заводит администратор (`POST /users`, роль по умолчанию `OPERATOR`, 2026-12-06) |
 | `RefreshToken` (`refresh_tokens`) | в БД только SHA-256-хеш сырого UUID; `rotatedDate = null` — активный токен, значение — ротирован |
-| `Client` (`clients`) | код KCR — естественный уникальный ключ (канонический вид `^[A-Z]{3}\d{5}$`, верхний регистр); обязательны код KCR, ИНН, название организации; `null` = данных нет (для булевых `null` ≠ `false`); `stage` — этап работы, отдельно от состояния документов; `assignee = null` — не взят в работу; `createdAt` — база правила «новичок», по факту момент загрузки строки в БД (п. 40 §10 ARCHITECTURE-FULL.md) |
+| `Client` (`clients`) | код KCR — естественный уникальный ключ (канонический вид `^[A-Z]{3}\d{5}$`, верхний регистр); обязательны код KCR, ИНН, название организации; `null` = данных нет (для булевых `null` ≠ `false`); `stage` — этап работы, отдельно от состояния документов; `assignee = null` — не взят в работу; типы клиента — множество в `client_client_types` (`V17`, любая комбинация VIP / TECH_PARTNER / WORKS_VIA_MP / NEWCOMER; одиночная колонка `client_type` удалена, значения перенесены), `NEWCOMER` добавляется и автоматически — дата начала работы менее 6 месяцев назад (авто-новичок в БД не хранится, вычисляется; отображается один раз); `workStartDate` (`V17`) — «Дата начала работы»: заполняется Excel-импортом, правит только админ (оператору — просмотр, попытка изменить — 403), стереть через API нельзя (отсутствие поля = не менять); в DTO — `clientTypes` (набор), `workStartDate`, вычисляемый `isNewcomer`; фильтр реестра по типам — по эффективному набору (ручные ∪ авто-новичок); `createdAt` — фолбэк базы правила «новичок» (основная база — `workStartDate`), по факту момент загрузки строки в БД (п. 40 и 68 §10 ARCHITECTURE-FULL.md) |
 | `DocumentTransferSnapshot` (`document_transfer_snapshots`) | только добавляются, никогда не перезаписываются; уникальности (клиент, период, дата) нет; доля непереданных в БД не хранится, считается при выдаче; `dynamicsCategory` и `previousNotTransferred` заполняются при импорте — история затронутого клиента сортируется по дате и пересчитывается целиком; списки пересчитывают категорию по текущей истории |
 | `CallListItem` (`call_list_items`) | единый список на обзвон: один для всех операторов, изменяет и пересоставляет только администратор |
 | `ClientEvent` (`client_events`) | единая история: любая мутация оставляет запись с автором и временем, выдача от новых к старым; поля звонка разрешены только `CALL`, результат звонка для `CALL` обязателен |
@@ -157,8 +157,9 @@ Enum'ы в БД — `@Enumerated(EnumType.STRING)` (varchar + CHECK-список
   `REAPPEARED`, `PERSISTENT`, `NEWCOMER_RISK`. Считает `snapshots/DynamicsService`
   при импорте (категория сохраняется в строку среза) и на лету в списках; «предыдущий» —
   последний срез того же отчётного периода (точное правило — §4 ARCHITECTURE-FULL.md, 2026-12-03);
-  «новичок» — менее 6 месяцев между `clients.created_at` и датой среза, срез с датой раньше
-  `created_at` «новичком» не считается.
+  «новичок» — менее 6 месяцев между датой среза и `clients.work_start_date` («Дата начала
+  работы»; её нет — `clients.created_at`, появление в сервисе); ровно 6 месяцев — уже не
+  новичок, срез с датой раньше базы «новичком» не считается.
 - `ClientEventType`: `CALL`, `LETTER_SENT`, `COMMENT` — вручную через `POST /clients/{id}/events`
   (системный тип вручную отклоняется — `EVENT_TYPE_NOT_ALLOWED`); `STAGE_CHANGED`,
   `ASSIGNEE_CHANGED`, `IMPORT`, `CLAIM`, `SANCTION` — только сервисным слоем
@@ -309,9 +310,11 @@ CALL_SUMMARY; ссылки/адреса бэкенд не отправляет �
   `app.ml.base-url`, `app.ml.internal-token`; бизнес-зона расчётов «сегодня» —
   `app.business-zone` (env `BUSINESS_ZONE`, по умолчанию `Europe/Moscow`, 2026-12-03);
   «сегодня» считает `clients/BusinessDateService.today()` — единственное место расчёта.
-- Схема БД — Flyway: миграции `V1`–`V16` в `src/main/resources/db/migration` применяются при
+- Схема БД — Flyway: миграции `V1`–`V17` в `src/main/resources/db/migration` применяются при
   старте до инициализации JPA (перечень — §7 ARCHITECTURE-FULL.md). Применённые файлы не
-  редактируются — любое изменение схемы в новую `V<n>__*.sql`.
+  редактируются — любое изменение схемы в новую `V<n>__*.sql`. `V17` (2026-12-08) — типы клиента
+  (`client_client_types` вместо одиночной `clients.client_type`, значения перенесены) и
+  `clients.work_start_date` «Дата начала работы».
 - Задача Gradle `test` без переменной окружения подставляет заглушку `ML_INTERNAL_TOKEN` —
   `./gradlew build` не требует локального секрета.
 - SMTP писем (2026-12-06): `app.mail.enabled` (env `MAIL_ENABLED`, по умолчанию `false`) — при
