@@ -267,3 +267,56 @@ def test_chat_find_untransferred_documents_flow(
     data = frames[1]
     assert data["title"].startswith("Были неотправленные документы")
     assert {row[0] for row in data["rows"]} == {"kcr_0001", "kcr_0002", "kcr_0006", "kcr_0010"}
+
+
+# --------------------------------------------------------------------------------------
+# Conversation-scoped sessions (2026-12-08): reconnects continue the dialogue
+# --------------------------------------------------------------------------------------
+
+
+def test_chat_conversation_id_continues_history_across_reconnects(
+    app: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    llm = llm_factory(ScriptedLlm([text_script("Ответ один."), text_script("Ответ два.")]))
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "вопрос 1", "conversation_id": "conv-1"}))
+        _receive_until(ws, "assistant_done")
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "вопрос 2", "conversation_id": "conv-1"}))
+        _receive_until(ws, "assistant_done")
+    # the second connection saw the first connection's user/assistant exchange
+    second = llm.calls[1]["messages"]
+    assert [message["role"] for message in second] == ["system", "user", "assistant", "user"]
+    assert second[1]["content"] == "вопрос 1"
+    assert second[2]["content"] == "Ответ один."
+    assert second[-1]["content"] == "вопрос 2"
+    assert len(app.state.chat_sessions) == 1  # one registry session for both connections
+
+
+def test_chat_without_conversation_id_keeps_per_connection_history(
+    app: Any, client: TestClient, llm_factory: Any, admin_headers: dict[str, str]
+) -> None:
+    llm = llm_factory(ScriptedLlm([text_script("Ответ один."), text_script("Ответ два.")]))
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "вопрос 1"}))
+        _receive_until(ws, "assistant_done")
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "вопрос 2"}))
+        _receive_until(ws, "assistant_done")
+    # unchanged behaviour: a fresh connection starts with a clean history
+    second = llm.calls[1]["messages"]
+    assert [message["role"] for message in second] == ["system", "user"]
+    assert len(app.state.chat_sessions) == 0  # the registry never grows
+
+
+def test_chat_rejects_invalid_conversation_id_with_error_frame(
+    app: Any, client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    with client.websocket_connect("/api/v1/ai/chat", headers=admin_headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "вопрос", "conversation_id": "bad id!"}))
+        frame = json.loads(ws.receive_text())
+        assert frame["type"] == "error"
+        assert frame["code"] == "VALIDATION_FAILED"
+        with contextlib.suppress(Exception):
+            ws.receive_text()  # the server closes the connection afterwards
+    assert len(app.state.chat_sessions) == 0  # nothing was registered for the invalid id

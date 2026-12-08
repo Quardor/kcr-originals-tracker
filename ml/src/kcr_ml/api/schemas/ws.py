@@ -15,6 +15,9 @@ class WsUserMessage(ApiModel):
 
     type: Literal["user_message"]
     content: str = Field(min_length=1, max_length=4000)
+    # Stable dialogue id: reconnects with the same value continue one conversation
+    # (registry-keyed session). Absent or invalid → per-connection session, as before.
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class WsAssistantDelta(ApiModel):
