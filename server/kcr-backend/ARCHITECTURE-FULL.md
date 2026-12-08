@@ -33,7 +33,8 @@
 админ-панель пользователей (`/admin`), страницы ИИ-помощника. Потребляет `/api/v1/**` только этого бэкенда — AI-запросы включительно.
 
 `ml/` (kcr-ml) — сервис ИИ-помощника на Python/FastAPI: чат по данным, сводка перед звонком,
-приоритизация, аналитика и экспорт в xlsx. Строго read-only: читает данные этого бэкенда через
+приоритизация (аналитика и экспорт в xlsx с 2026-12-08 выведены из kcr-ml — это нативные
+эндпоинты бэкенда, домен `analytics/`, §3). Строго read-only: читает данные этого бэкенда через
 его REST API от имени пользователя. Наружу не опубликован и отвечает только бэкенду: проверяет
 внутренний сервисный токен (`app.ml.internal-token` = `AUTH_INTERNAL_TOKEN` kcr-ml), токены
 сам не проверяет и не выдаёт, ключ подписи JWT не хранит. Документация —
@@ -81,7 +82,8 @@ ru.quard0r.kcrbackend
 ├── KcrBackendApplication   — точка входа (@SpringBootApplication)
 ├── ai/                     — домен «ИИ-помощник» (2026-11-28): AiProxyController —
 │                             /api/v1/ai/** (§11.4): whitelist REST-маршрутов kcr-ml
-│                             (аналитика, brief, prioritize, export/xlsx) и POST /chat/ticket;
+│                             (brief, prioritize) и POST /chat/ticket — аналитика и
+│                             export/xlsx удалены из прокси 2026-12-08 (домен analytics/);
 │                             неизвестный маршрут — 404 RESOURCE_NOT_FOUND (открытого прокси
 │                             нет); AiProxyService — заголовки утверждения личности и маппинг
 │                             ошибок; MlServiceClient — RestClient и java.net.http.WebSocket
@@ -91,6 +93,25 @@ ru.quard0r.kcrbackend
 │                             до upgrade, недоступен — отказ handshake 503; ChatTicketService —
 │                             одноразовые ticket'ы чата; ChatTicketBearerTokenResolver —
 │                             ticket → привязанный access-токен при handshake (§5)
+├── analytics/              — домен «аналитика и xlsx-экспорт» (2026-12-08, нативная замена
+│                             ml-аналитики и export/xlsx): AnalyticsController —
+│                             GET /api/v1/analytics/{summary,dynamics,top-debt,operators}
+│                             (обе роли), AnalyticsExportController —
+│                             POST /api/v1/analytics/export/xlsx (только ADMIN, тело
+│                             {kind: table|analytics_summary|analytics_dynamics|
+│                             analytics_top_debt|analytics_operators, title?, table?},
+│                             ответ — xlsx-байты, §11.4); AnalyticsService — агрегации
+│                             считает Java: категория клиента — категория последнего среза
+│                             (DynamicsService), группировка динамики по строке
+│                             reportingPeriod, percent-фолбэк как в SnapshotResponse,
+│                             «сегодня» — clients/BusinessDateService.today();
+│                             AnalyticsExportService + XlsxWriter — книга Apache POI:
+│                             листы «Категории динамики», «Этапы работы», «Итоги»,
+│                             «Динамика по периодам», «Топ по доле непереданных»,
+│                             «Нагрузка операторов», passthrough таблицы, нейтрализация
+│                             формульной инъекции; model/ — ExportKind; dto/ — ответы
+│                             отчётов, ExportRequest, TablePayload/SheetSpec; контракт
+│                             camelCase, generatedAt/scanned/truncated не отдаются
 ├── auth/                   — домен «аутентификация» (2026-11-08): AuthController —
 │                             /api/v1/auth/** (login/refresh/logout — register удалён
 │                             2026-12-06, п. 45 §10, §5); AuthService;
@@ -107,8 +128,6 @@ ru.quard0r.kcrbackend
 │                             take/assignment/stage, пагинация валидируется constraint-
 │                             аннотациями через PageLimits, п. 28 §10), WorklistController —
 │                             /api/v1/worklist/** (today, preview, generate, call-list),
-│                             ClientAnalyticsController — /api/v1/clients/overview (обзор
-│                             всего справочника одним ответом для ml-аналитики, §11.4),
 │                             ClientService, WorklistService, BusinessDateService —
 │                             «сегодня» по бизнес-зоне `today()` (§7); StagePolicy —
 │                             правила смены этапа по ролям (§11.2);
@@ -116,8 +135,7 @@ ru.quard0r.kcrbackend
 │                             «клиент–тип» (client_client_types, V17);
 │                             repository/ — ClientRepository, CallListItemRepository;
 │                             dto/ — клиентские request/response, WorklistFilterRequest,
-│                             CallListClientResponse, CallListSummaryResponse,
-│                             ClientsOverviewResponse;
+│                             CallListClientResponse, CallListSummaryResponse;
 │                             events/ — под-домен «история и претензионная работа». Сущности,
 │                             enum'ы и репозитории лежат прямо в пакете, без model/ и
 │                             repository/: ClientEvent, Claim, Sanction, enum'ы ClientEventType/
@@ -193,6 +211,8 @@ ru.quard0r.kcrbackend
 
 ```
 ai        → security, common
+analytics → clients, snapshots, users, common   (2026-12-08: категории и percent — snapshots,
+            справочник и «сегодня» — clients, операторы — users)
 auth      → users, security, common
 security  → users, common
 clients   → snapshots, users, common      (clients.events → clients — тот же домен)
@@ -249,7 +269,8 @@ Boolean-поле `hadUntransferredDocuments` в `WorklistFilterRequest` (`POST /
 `ClientAnalyticsService` в корне пакета, `ClientsOverviewResponse` в `clients/dto/`. С
 2026-12-07 — единственный источник справочника для аналитики и экспорта kcr-ml: кап 500 клиентов
 снят (п. 41 §10 закрыт), ml-сторона постраничного скана удалена. Контракт и область видимости —
-§11.4.
+§11.4. (эндпоинт удалён 2026-12-08: аналитика перенесена на нативные эндпоинты бэкенда — домен
+`analytics/` выше, потребители исчезли).
 
 ## 4. Доменная модель
 
@@ -834,8 +855,12 @@ Bootstrap первого администратора (п. 27 §10, закрыт
 пользователя, после проверки добавляет внутренний сервисный токен (`app.ml.internal-token`,
 ≥ 32 байт, иначе приложение не стартует) и заголовки утверждения личности (`X-Kcr-User-Id`,
 `X-Kcr-User-Role`), токен пользователя пробрасывает как есть — kcr-ml отправляет его обратно
-с GET-запросами данных, права на данные снова считает бэкенд. `prioritize` и `export/xlsx` —
-`hasRole('ADMIN')` на бэкенде: оператору отвечается 403, до kcr-ml запрос не доходит.
+с GET-запросами данных, права на данные снова считает бэкенд. Из прокси остались только чат,
+brief и prioritize; аналитические GET-маршруты и `export/xlsx` удалены 2026-12-08 — аналитика
+стала нативными эндпоинтами бэкенда `GET /api/v1/analytics/{summary,dynamics,top-debt,operators}`
+(обе роли), xlsx-экспорт — бэкендовым ADMIN-эндпоинтом `POST /api/v1/analytics/export/xlsx`
+(§3, §11.4). `prioritize` — `hasRole('ADMIN')` на бэкенде: оператору отвечается 403,
+до kcr-ml запрос не доходит.
 WebSocket чата (`/api/v1/ai/chat`): браузер не может поставить заголовок на WebSocket, поэтому
 фронт сначала получает одноразовый ticket — `POST /api/v1/ai/chat/ticket` (обычный
 аутентифицированный запрос) → 256 бит `SecureRandom`, живёт 30 секунд, привязан к access-токену,
@@ -1973,6 +1998,8 @@ docker compose down              # остановить; down -v — вмест�
   вместе с капом не нужны; область видимости `/clients/overview` выровнена с
   `GET /api/v1/clients` — оба эндпоинта отдают весь справочник любому аутентифицированному
   пользователю, без фильтрации по роли на обеих сторонах. Пункт 41 §10 закрыт.
+  2026-12-08: `/clients/overview` удалён — аналитика и экспорт переведены на нативные
+  эндпоинты бэкенда (запись ниже).
 
 - подсветка проблемного поля гаснет с корректным значением (2026-12-07): в форме правки строки
   класс `field-problem` и подсказка «Значение из файла: «…»» показываются, только пока текущее
@@ -2017,6 +2044,24 @@ docker compose down              # остановить; down -v — вмест�
   по-прежнему от `created_at` (появление в сервисе). `ClientResponse` отдаёт `clientTypes`
   (набор), `workStartDate` и вычисляемый `isNewcomer`; фильтр реестра по типам действует по
   эффективному набору клиента (ручные типы ∪ авто-новичок). Ограничения — п. 68 §10.
+
+- аналитика и xlsx-экспорт переведены с kcr-ml на нативную реализацию бэкенда (2026-12-08):
+  новый домен `analytics/` (§3, §11.4) — `GET /api/v1/analytics/{summary,dynamics,top-debt,operators}`
+  (обе роли) и `POST /api/v1/analytics/export/xlsx` (только ADMIN; тело `{kind, title?, table?}`,
+  ответ — xlsx-байты); агрегации считает Java (`AnalyticsService`): категория клиента — категория
+  последнего среза (`DynamicsService`), группировка динамики по строке `reportingPeriod`,
+  percent-фолбэк как в `SnapshotResponse`, «сегодня» — `BusinessDateService.today()`; xlsx пишет
+  Apache POI (`XlsxWriter`, листы «Категории динамики», «Этапы работы», «Итоги», «Динамика по
+  периодам», «Топ по доле непереданных», «Нагрузка операторов», passthrough таблиц; нейтрализация
+  формульной инъекции). Из ai/-прокси удалены 5 маршрутов (4 analytics GET + `POST /export/xlsx`) —
+  ml остался только для чата/brief/prioritize/писем; `GET /api/v1/clients/overview` удалён вместе
+  с `ClientAnalyticsController`/`ClientAnalyticsService` — потерял всех потребителей. Фикс бага:
+  ml отдавал ключи серий «Динамики по периодам» строчными (`no_debt…`), а фронт читал ВЕРХНИМ
+  (`NO_DEBT…`) — все ячейки были 0; теперь ключи серий — имена enum `DynamicsCategory`
+  (UPPERCASE), фронт не менялся. Контракт camelCase, `generatedAt`/`scanned`/`truncated` больше
+  не отдаются (фронт их не читал), в `operators` добавлен `operatorId`; в ml удалены
+  `analytics_service`/`export_service`/excel-подсистема (pandas/openpyxl) и
+  `load_clients_overview` с кэшем, ~136→~105 тестов.
 
 Выявленные проблемы и требуемые изменения собраны в §10 (архитектурные ревью 2026-10-24,
 2026-10-29 и 2026-11-28); ранее перечислявшиеся здесь «известные особенности» включены туда.
@@ -2087,7 +2132,8 @@ docker compose down              # остановить; down -v — вмест�
     `iter_all_clients`) удалён, поля `scanned`/`truncated` вместе с капом не нужны;
     `GET /api/v1/stats/summary` ml больше не требует — агрегаты по категориям динамики он
     считает из полного справочника сам (для бэкенда и фронтенда `GET /stats/summary` остаётся
-    остатком шага 4 §11.8).
+    остатком шага 4 §11.8). (2026-12-08: `/clients/overview` удалён, аналитика и экспорт —
+    нативные эндпоинты бэкенда `/api/v1/analytics` — §9, §11.4.)
 
 44. **Права оператора в операторском цикле.**
     Проверено живьём: (а) ~~`POST /clients/{id}/events` не проверяет владельца — оператор фиксирует
@@ -2474,7 +2520,9 @@ docker compose down              # остановить; down -v — вмест�
 2026-10-25 … 2026-11-03; пункты 38 и 39 — 2026-11-28 (39 снят: его посылка оказалась неверной);
 пункты 42, 43, 55, 57 — 2026-12-03; пункт 45 — 2026-12-06 (регистрация закрыта, аккаунты
 заводит администратор); пункт 41 — 2026-12-07 (кап 500 клиентов снят: аналитика и экспорт
-читают весь справочник из `GET /clients/overview`, п. 41 оставлен на месте с пометкой закрытия).
+читают весь справочник из `GET /clients/overview`, п. 41 оставлен на месте с пометкой закрытия;
+2026-12-08 — аналитика стала нативными эндпоинтами бэкенда `/api/v1/analytics`, `/clients/overview`
+удалён — §9).
 Записи — в хронологии §9.
 
 ---
@@ -2529,7 +2577,7 @@ docker compose down              # остановить; down -v — вмест�
 | Претензии и санкции (админ) | ✅ |
 | Поиск по коду KCR или ИНН | ✅ |
 | Разграничение ролей ADMIN/OPERATOR | ⚠️ в целом да; границы прав оператора — п. 44 (открытая регистрация закрыта 2026-12-06 — п. 45 закрыт, аккаунты заводит администратор) |
-| ИИ-помощник (read-only, вопросы, сводка, приоритетные выборки, контрольные сценарии) | ⚠️ функционально готов; приоритизация с 2026-12-06 только извлекает критерии фильтра списка на обзвон — клиентов не сканирует (§9); аналитика и экспорт с 2026-12-07 читают весь справочник из `GET /clients/overview` — кап 500 снят, признак усечения не нужен (п. 41 §10 закрыт); сценарии живой моделью не прогнаны |
+| ИИ-помощник (read-only, вопросы, сводка, приоритетные выборки, контрольные сценарии) | ⚠️ функционально готов; приоритизация с 2026-12-06 только извлекает критерии фильтра списка на обзвон — клиентов не сканирует (§9); аналитика и экспорт с 2026-12-08 — нативные эндпоинты бэкенда `/api/v1/analytics/*` и `POST /api/v1/analytics/export/xlsx` (домен `analytics/`, вне kcr-ml); сценарии живой моделью не прогнаны |
 
 Не входит (архитектурно оставить место):
 
@@ -2717,7 +2765,7 @@ sequence с шагом 50 (ради батчинга при импорте), д�
 | `PATCH /api/v1/sanctions/{id}` | админ | `status`, `name` (null = не менять) |
 | `GET /api/v1/clients/taken-in-work` | обе | клиенты, взятые в работу в диапазоне дат (2026-12-06, для инструмента чата ml `find_taken_in_work`): необязательные `from`/`to` (ISO-даты) и `limit` (по умолчанию 200, максимум 500); факт «взят в работу» отдельным полем не хранится и восстанавливается по событиям — `client_events` типа `ASSIGNEE_CHANGED` от действия «Взять в работу» (у событий нет структурного payload со старым значением — факт «взяли в работу» определяется текстовым префиксом «Взят в работу: » (LIKE), константа `TAKE_COMMENT_PREFIX` в `ClientService`, общая для писца и читателя; переназначение и освобождение пишут другие тексты); ответ — `clientId`, `kcrCode`, `clientName`, `inn`, `takenAt`, `takenBy` (displayName автора), текущие `stage`/`assigneeName`/`inWork`, `currentUntransferredPercent` (последний срез, та же логика и округление, что у карточки клиента; null при total ≤ 0) и `openClaimsCount` («незакрытые» = `NEW`/`SENT`/`RECEIVED`) |
 | `GET /api/v1/claims` | обе | кросс-клиентский список претензий (2026-12-06, для инструмента чата ml `find_open_claims`): каждая претензия с `kcrCode`/`clientName` клиента; необязательный `status` — comma-выборка из `NEW`, `SENT`, `RECEIVED`, `SATISFIED`, `CANCELLED` (без параметра — все статусы; «незакрытые» = `NEW`/`SENT`/`RECEIVED`) и `limit` (по умолчанию 200, максимум 500) |
-| `GET /api/v1/clients/overview` | обе | весь справочник одним ответом (2026-12-06, для ml-аналитики вместо постраничного fan-out `GET /clients` ≤100/страница + `GET /snapshots` ≤500 id/запрос; с 2026-12-07 — единственный источник справочника для аналитики и экспорта kcr-ml, кап 500 снят — п. 41 §10 закрыт): без параметров, пагинации и капов; область видимости — как у `GET /clients`: весь справочник любому аутентифицированному пользователю, без фильтрации по роли на обоих эндпоинтах; ответ `ClientsOverviewResponse{clients, snapshots}` — `clients` — элементы `ClientResponse` те же, что в `GET /clients`, `snapshots` — плоский список `SnapshotResponse` ( clientId уже в составе среза) всех срезов этих клиентов, упорядочено по `clientId`, дате среза, id; в `ClientAnalyticsService` два запроса: все клиенты (fetch join ответственного) и срезы по `client_id IN (…)` партиями по 1000 id; read-only, без миграций |
+| ~~`GET /api/v1/clients/overview`~~ | — | удалён 2026-12-08: аналитика и экспорт kcr-ml переведены на нативные эндпоинты `/api/v1/analytics/**` (таблица ниже), после чего обзорный эндпоинт потерял всех потребителей (`ClientAnalyticsController`/`ClientAnalyticsService` удалены); отвечает 404. История — §9 (записи 2026-12-06/07) |
 
 Рабочие списки:
 
@@ -2757,27 +2805,41 @@ sequence с шагом 50 (ради батчинга при импорте), д�
 Запланированные, но не реализованные: `GET /api/v1/worklist/available` (свободные клиенты пула —
 пока оператор берёт из `GET /worklist/call-list`) и `GET /api/v1/stats/summary` (счётчики по
 категориям динамики — сейчас kcr-ml считает их сам из `GET /clients/overview`; п. 41 §10
-закрыт 2026-12-07). Долговые колонки и фильтры ТЗ
+закрыт 2026-12-07; 2026-12-08: реализовано иначе — счётчики отдаёт нативный бэкендовый
+`GET /api/v1/analytics/summary`, аналитика выведена из kcr-ml, `/stats/summary` как таковой
+не заведён). Долговые колонки и фильтры ТЗ
 в `GET /clients` (состояние передачи, количество/доля непереданных, наличие претензии, период,
 новое/повторное появление) — остаток шага 4 §11.8.
 
 ИИ-помощник (с 2026-11-28 обслуживается самим бэкендом — домен `ai/` (§3), который после
 аутентификации и проверки прав проксирует запрос в kcr-ml / релеит WebSocket; полный контракт
-kcr-ml — его ARCHITECTURE.md §7). Whitelist REST-маршрутов — 8: `POST /api/v1/ai/chat/ticket`,
-`GET /api/v1/ai/clients/{id}/brief`, `POST /api/v1/ai/prioritize`,
-`GET /api/v1/ai/analytics/summary`, `GET /api/v1/ai/analytics/dynamics`,
-`GET /api/v1/ai/analytics/top-debt`, `GET /api/v1/ai/analytics/operators`,
-`POST /api/v1/ai/export/xlsx` — плюс relay `WS /api/v1/ai/chat?ticket=…`. Права: чат, brief,
-аналитика — обе роли; prioritize и export — только ADMIN (`hasRole('ADMIN')`: оператору бэкенд
-отвечает 403, запрос в kcr-ml не уходит). Ответ kcr-ml пробрасывается как есть (включая
-бинарный xlsx), его ошибки — тоже; недоступность kcr-ml или отклонённый внутренний токен —
-503 `AI_SERVICE_UNAVAILABLE`; неизвестный маршрут `/api/v1/ai/**` — 404 `RESOURCE_NOT_FOUND`.
-Изменяющих эндпоинтов у ИИ нет архитектурно. Kcr-ml читает этот бэкенд восемью эндпоинтами —
-только GET: `/clients/overview` (весь справочник и срезы одним ответом — основная загрузка
-аналитики и экспорта с 2026-12-07, кап 500 снят, п. 41 §10 закрыт; вытеснила постраничный
-fan-out `/clients` + `/snapshots`), `/clients` (постранично — поиск клиента в чате),
+kcr-ml — его ARCHITECTURE.md §7). Whitelist REST-маршрутов — 3: `POST /api/v1/ai/chat/ticket`,
+`GET /api/v1/ai/clients/{id}/brief`, `POST /api/v1/ai/prioritize` — плюс relay
+`WS /api/v1/ai/chat?ticket=…` (аналитика и export/xlsx удалены из whitelist 2026-12-08 —
+переведены на нативные эндпоинты бэкенда, таблица ниже). Права: чат, brief — обе роли;
+prioritize — только ADMIN (`hasRole('ADMIN')`: оператору бэкенд отвечает 403, запрос в kcr-ml
+не уходит). Ответ kcr-ml пробрасывается как есть, его ошибки — тоже; недоступность kcr-ml или
+отклонённый внутренний токен — 503 `AI_SERVICE_UNAVAILABLE`; неизвестный маршрут
+`/api/v1/ai/**` — 404 `RESOURCE_NOT_FOUND`. Изменяющих эндпоинтов у ИИ нет архитектурно.
+Kcr-ml читает этот бэкенд только GET: `/clients` (постранично — поиск клиента в чате),
 `/clients/{id}`, `/snapshots`, `/clients/{id}/snapshots`, `/clients/{id}/events`,
-`/clients/{id}/claims`, `/worklist/today`.
+`/clients/{id}/claims`, `/worklist/today`, с 2026-12-06 также `/clients/taken-in-work` и
+кросс-клиентский `/claims` (§9); `/clients/overview` удалён 2026-12-08 вместе с переводом
+аналитики и экспорта на нативные эндпоинты.
+
+Аналитика и xlsx-экспорт (2026-12-08, домен `analytics/` — нативная замена удалённых
+ml-маршрутов `GET /ai/analytics/*` и `POST /ai/export/xlsx`; агрегации считает Java —
+`AnalyticsService`: категория клиента = категория последнего среза (`DynamicsService`),
+percent-фолбэк как в `SnapshotResponse`, «сегодня» — `BusinessDateService.today()`;
+контракт camelCase, `generatedAt`/`scanned`/`truncated` больше не отдаются — фронт их не читал):
+
+| Метод и путь | Доступ | Назначение |
+|---|---|---|
+| `GET /api/v1/analytics/summary` | обе | сводка по категориям динамики — нативная замена планировавшегося `GET /stats/summary` |
+| `GET /api/v1/analytics/dynamics` | обе | «Динамика по периодам»: группировка по строке `reportingPeriod`, ключи серий — имена enum `DynamicsCategory` (UPPERCASE) |
+| `GET /api/v1/analytics/top-debt` | обе | топ по доле непереданных |
+| `GET /api/v1/analytics/operators` | обе | нагрузка операторов; в ответе добавлен `operatorId` |
+| `POST /api/v1/analytics/export/xlsx` | админ | тело `{kind: table|analytics_summary|analytics_dynamics|analytics_top_debt|analytics_operators, title?, table?}`, ответ — xlsx-байты; книгу пишет Apache POI (`XlsxWriter`): листы «Категории динамики», «Этапы работы», «Итоги», «Динамика по периодам», «Топ по доле непереданных», «Нагрузка операторов», passthrough таблицы, нейтрализация формульной инъекции |
 
 С 2026-12-06 kcr-ml читает бэкенд ещё тремя read-only методами — `GET /api/v1/clients/taken-in-work`,
 кросс-клиентский `GET /api/v1/claims` и фильтр `hadUntransferredDocuments` в
@@ -2903,16 +2965,19 @@ AdminBootstrap), `snapshots/`, сборка `imports/` целиком и кон�
    `GET /worklist/call-list`, 2026-11-19). Остаток шага: `GET /worklist/available` (свободные
    клиенты пула), `GET /stats/summary` (счётчики по категориям динамики; п. 41 §10 закрыт
    2026-12-07 — kcr-ml агрегирует их сам из `GET /clients/overview`, эндпоинт нужен только
-   бэкенду/фронтенду), долговые колонки и фильтры ТЗ в `GET /clients`; фильтры и аудит самого
-   списка — п. 52 §10.
+   бэкенду/фронтенду; 2026-12-08: реализовано иначе — счётчики отдаёт нативный
+   `GET /api/v1/analytics/summary`, `/stats/summary` как таковой не заведён), долговые колонки
+   и фильтры ТЗ в `GET /clients`; фильтры и аудит самого списка — п. 52 §10.
 5. **Претензии и санкции** — ✅ готово (`V10` + API, 2026-11-08, вместе с п. 1).
 6. **ИИ-помощник** — ✅ готово вне этого бэкенда (сервис `ml/`, PR #9, 2026-11-08): чат, сводка,
-   приоритизация, аналитика, экспорт; read-only гарантирован архитектурой kcr-ml. Правила динамики
+   приоритизация; read-only гарантирован архитектурой kcr-ml. Правила динамики
    согласованы 2026-12-03 — kcr-ml берёт категорию из `SnapshotResponse` (§4); с 2026-12-06
    приоритизация клиентов не сканирует — только извлекает критерии `WorklistFilterRequest` (§9);
-   с 2026-12-07 аналитика и экспорт читают весь справочник и срезы одним
-   `GET /clients/overview` — ограничение в 500 клиентов снято, признак усечения не нужен
-   (п. 41 §10 закрыт).
+   с 2026-12-07 аналитика и экспорт читали весь справочник и срезы одним `GET /clients/overview`
+   — ограничение в 500 клиентов снято, признак усечения не нужен (п. 41 §10 закрыт);
+   2026-12-08 аналитика и экспорт — уже нативные эндпоинты бэкенда `GET /api/v1/analytics/*`
+   и `POST /api/v1/analytics/export/xlsx` (домен `analytics/`, §3/§11.4), из kcr-ml удалены,
+   `/clients/overview` удалён вместе с ними.
 
 Тесты — по ходу каждого пункта (юнит сервисов, интеграционные сценарии; `@DataJpaTest` и
 Testcontainers — п. 18 §10). Каждый пункт — отдельная ветка/PR в `develop` (конвенция
