@@ -144,8 +144,16 @@ def get_today(settings: Annotated[Settings, Depends(get_settings)]) -> date:
 
 
 def get_ws_token(websocket: WebSocket) -> str:
-    """Access token from the Authorization header set by kcr-backend."""
-    return websocket.headers.get("authorization", "")
+    """Access token from the Authorization header set by kcr-backend.
+
+    A malformed header yields an empty token instead of raising: the connection is
+    rejected later by ``opened_by_backend`` (4401 before accept), so the dependency
+    stays soft — a bare token, never a duplicated «Bearer Bearer …» prefix.
+    """
+    try:
+        return get_token(websocket.headers.get("authorization"))
+    except AppError:
+        return ""
 
 
 def opened_by_backend(websocket: WebSocket, settings: Settings) -> bool:
