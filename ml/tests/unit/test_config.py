@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from kcr_ml.config import Settings
 
 BASE_KWARGS: dict[str, Any] = {
@@ -53,3 +55,17 @@ def test_settings_letter_values_can_be_set_by_field_name() -> None:
     """Existing constructor callers keep working; instruction_url keeps its DOCS_INSTRUCTION_URL alias."""
     settings = Settings(**{**BASE_KWARGS, "instruction_url": "https://docs.example.com/by-name"})
     assert settings.instruction_url == "https://docs.example.com/by-name"
+
+
+def test_settings_reject_non_positive_chat_session_limits() -> None:
+    """ai_chat_session_ttl_minutes and ai_chat_max_sessions must be >= 1 (fail-fast, §9)."""
+    for field in ("ai_chat_session_ttl_minutes", "ai_chat_max_sessions"):
+        with pytest.raises(ValueError, match="must be >= 1"):
+            Settings(**BASE_KWARGS, **{field: 0})
+
+
+def test_settings_accept_minimal_chat_session_limits() -> None:
+    """The smallest valid registry sizing is accepted: every session gets a slot and a TTL."""
+    settings = Settings(**BASE_KWARGS, ai_chat_session_ttl_minutes=1, ai_chat_max_sessions=1)
+    assert settings.ai_chat_session_ttl_minutes == 1
+    assert settings.ai_chat_max_sessions == 1
