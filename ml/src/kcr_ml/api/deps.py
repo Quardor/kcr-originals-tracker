@@ -2,10 +2,12 @@
 
 kcr-ml sits behind kcr-backend and answers to it alone (§8): every protected
 endpoint requires the internal service token, and the acting user is the one
-kcr-backend asserts in the identity headers. The user's access token is
-forwarded to kcr-backend verbatim, so data permissions are decided by the
-backend and not duplicated here. The only public endpoint (health) does not
-use these deps.
+kcr-backend asserts in the identity headers. HTTP routes forward the user's
+access token to kcr-backend verbatim (fresh per request); the chat WebSocket —
+whose connection outlives the JWT frozen at handshake — authenticates its tool
+calls by impersonation instead (service token + user id, §8). Data permissions
+are decided by the backend either way, not duplicated here. The only public
+endpoint (health) does not use these deps.
 """
 
 from __future__ import annotations
@@ -55,14 +57,22 @@ def internal_token_accepted(internal_token: str | None, settings: Settings) -> b
 
 
 def principal_from_headers(headers: Mapping[str, str], settings: Settings) -> Principal:
-    """The acting user as asserted by kcr-backend; a foreign caller gets an error."""
+    """The acting user as asserted by kcr-backend; a foreign caller gets an error.
+
+    ``authorization`` is optional here: HTTP requests always forward the user's
+    bearer token (its presence is enforced by ``get_principal``), while the
+    WebSocket handshake may omit it — the ws data source authenticates by
+    impersonation, not by the JWT frozen at connect time. A present but
+    malformed header is still rejected.
+    """
     if not internal_token_accepted(headers.get(INTERNAL_TOKEN_HEADER), settings):
         raise InternalTokenRejectedError("Missing or invalid internal service token")
     user_id = headers.get(USER_ID_HEADER)
     role = headers.get(USER_ROLE_HEADER)
     if user_id is None or not user_id.isdigit() or role not in ROLES:
         raise InternalTokenRejectedError("Missing or invalid user identity headers")
-    return Principal(user_id=int(user_id), role=role, token=get_token(headers.get("authorization")))
+    authorization = headers.get("authorization")
+    return Principal(user_id=int(user_id), role=role, token=get_token(authorization) if authorization else "")
 
 
 def require_internal_token(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> None:
@@ -72,8 +82,11 @@ def require_internal_token(request: Request, settings: Annotated[Settings, Depen
 
 
 def get_principal(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> Principal:
-    """Identity asserted by the authenticated kcr-backend request."""
-    return principal_from_headers(request.headers, settings)
+    """Identity asserted by the authenticated kcr-backend request; HTTP keeps the bearer."""
+    principal = principal_from_headers(request.headers, settings)
+    if not principal.token:
+        raise AuthenticationRequiredError("Missing bearer access token")
+    return principal
 
 
 def require_admin(principal: Annotated[Principal, Depends(get_principal)]) -> Principal:
@@ -143,19 +156,6 @@ def get_today(settings: Annotated[Settings, Depends(get_settings)]) -> date:
 # --------------------------------------------------------------------------------------
 
 
-def get_ws_token(websocket: WebSocket) -> str:
-    """Access token from the Authorization header set by kcr-backend.
-
-    A malformed header yields an empty token instead of raising: the connection is
-    rejected later by ``opened_by_backend`` (4401 before accept), so the dependency
-    stays soft — a bare token, never a duplicated «Bearer Bearer …» prefix.
-    """
-    try:
-        return get_token(websocket.headers.get("authorization"))
-    except AppError:
-        return ""
-
-
 def opened_by_backend(websocket: WebSocket, settings: Settings) -> bool:
     """True when the connection carries the service token and the asserted identity."""
     try:
@@ -166,13 +166,30 @@ def opened_by_backend(websocket: WebSocket, settings: Settings) -> bool:
 
 
 async def get_ws_data_source(
-    token: Annotated[str, Depends(get_ws_token)],
+    websocket: WebSocket,
     settings: Annotated[Settings, Depends(get_settings)],
     http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> AsyncIterator[BackendApiDataSource]:
-    """Per-connection read-only data source (token forwarded verbatim)."""
+    """Per-connection read-only data source acting on behalf of the handshake user.
+
+    The chat outlives the JWT frozen when kcr-backend opened the connection
+    (15 min TTL), so tool calls do not forward it: the source authenticates by
+    impersonation — the service token plus the user id asserted in the
+    handshake; the backend takes the role from its DB per request. The
+    dependency stays soft on a foreign caller: ``opened_by_backend`` rejects
+    the connection with 4401 before ``accept``, so the source built without a
+    user id is never used.
+    """
+    try:
+        user_id: int | None = principal_from_headers(websocket.headers, settings).user_id
+    except AppError:
+        user_id = None
     source = BackendApiDataSource(
-        settings.kcr_backend_base_url, token, http_client, concurrency=settings.backend_concurrency
+        settings.kcr_backend_base_url,
+        client=http_client,
+        internal_token=settings.auth_internal_token,
+        user_id=user_id,
+        concurrency=settings.backend_concurrency,
     )
     try:
         yield source

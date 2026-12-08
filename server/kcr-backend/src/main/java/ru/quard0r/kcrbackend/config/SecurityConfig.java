@@ -20,11 +20,13 @@ import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import ru.quard0r.kcrbackend.common.error.RestAccessDeniedHandler;
+import ru.quard0r.kcrbackend.security.InternalTokenImpersonationFilter;
 import ru.quard0r.kcrbackend.security.JwtAuthenticationConverter;
 import ru.quard0r.kcrbackend.security.RestAuthenticationEntryPoint;
 
@@ -45,7 +47,8 @@ public class SecurityConfig {
                                            RestAuthenticationEntryPoint authenticationEntryPoint,
                                            RestAccessDeniedHandler accessDeniedHandler,
                                            CorsConfigurationSource corsConfigurationSource,
-                                           BearerTokenResolver bearerTokenResolver) throws Exception {
+                                           BearerTokenResolver bearerTokenResolver,
+                                           InternalTokenImpersonationFilter impersonationFilter) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -61,6 +64,7 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(impersonationFilter, BearerTokenAuthenticationFilter.class)
                 .oauth2ResourceServer(oauth -> oauth
                         .bearerTokenResolver(bearerTokenResolver)
                         .authenticationEntryPoint(authenticationEntryPoint)

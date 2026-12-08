@@ -204,6 +204,16 @@ CALL_SUMMARY; ссылки/адреса бэкенд не отправляет �
   `security/JwtAuthenticationConverter` (subject → id, пользователь — через Caffeine-кэш с TTL
   30 с) → `UserAuthenticationToken` с principal `CustomUserDetails`. Любая неудача (испорченный,
   истёкший токен, неизвестный пользователь) — 401, не 500.
+- **Имперсонация для вызовов ml (2026-12-08).** Запрос с заголовками `X-Internal-Token`
+  (`app.ml.internal-token`, сверка constant-time через `MessageDigest.isEqual`) и
+  `X-Kcr-User-Id` аутентифицируется как пользователь с этим id из БД — роль тоже берётся из БД,
+  заголовок роли не доверяем. `security/InternalTokenImpersonationFilter` стоит в цепочке перед
+  `BearerTokenAuthenticationFilter` и кладёт в `SecurityContext` тот же `UserAuthenticationToken`
+  с principal `CustomUserDetails`, что и JWT-конвертер; неверный токен, нечисловой или
+  неизвестный id — 401 (`RestAuthenticationEntryPoint`). Без обоих заголовков фильтр прозрачен —
+  JWT-цепочка работает как раньше (одиночный заголовок из пары тоже не имперсонирует). Нужно,
+  чтобы tool-вызовы ml к бэкенду не падали по 401 в долгих диалогах: раньше они шли под JWT
+  пользователя, замороженным на открытии WS, который живёт 15 минут.
 - **`login`** — любая `AuthenticationException` → единый 401 «Invalid credentials», в том числе
   при блокировке аккаунта.
 - **`refresh`** — `RefreshTokenService.rotate(rawToken)` в одной транзакции под `SELECT … FOR

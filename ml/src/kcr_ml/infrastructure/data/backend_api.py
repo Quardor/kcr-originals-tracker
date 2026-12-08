@@ -4,10 +4,14 @@ The read-only invariant of ТЗ is enforced structurally: there is no method her
 that could mutate anything. Every call is a GET; the single exception is the
 read-only query ``POST /api/v1/worklist/preview`` — a pure filter computation on
 the backend side (the same call the main UI makes for the list preview), it
-changes nothing. Requests carry the user's access token verbatim, so kcr-backend
-applies its own permission rules (operator sees own, admin sees all). The
-transport is the one process-wide ``httpx.AsyncClient`` created in the
-application lifespan; the user's token is attached per request, so one client
+changes nothing. Two authentication modes, fixed at construction: HTTP requests
+carry the user's access token verbatim (``Authorization: Bearer``), so kcr-backend
+applies its own permission rules (operator sees own, admin sees all); the WebSocket
+chat — whose connection outlives the JWT frozen at handshake (15 min TTL) —
+authenticates by impersonation (``X-Internal-Token`` + ``X-Kcr-User-Id``, the
+backend takes the role from its DB per request) and sends no Authorization at all.
+The transport is the one process-wide ``httpx.AsyncClient`` created in the
+application lifespan; the credentials are attached per request, so one client
 serves every caller.
 """
 
@@ -62,17 +66,36 @@ def create_backend_http_client(base_url: str) -> httpx.AsyncClient:
 
 
 class BackendApiDataSource:
-    """Implements DataSourcePort on top of the backend REST API."""
+    """Implements DataSourcePort on top of the backend REST API.
+
+    Authentication mode is chosen at construction and never mixed: by default
+    every request carries ``Authorization: Bearer <token>``; with impersonation
+    credentials (``internal_token``) it carries ``X-Internal-Token`` (+
+    ``X-Kcr-User-Id`` when the user id is asserted) and no Authorization at all.
+    ``user_id=None`` happens only for a connection whose handshake asserted no
+    identity — such a source is never used: the chat endpoint rejects it with
+    4401 before ``accept``.
+    """
 
     def __init__(
         self,
         base_url: str,
-        token: str,
+        token: str | None = None,
         client: httpx.AsyncClient | None = None,
         *,
+        internal_token: str | None = None,
+        user_id: int | None = None,
         concurrency: int = 1,
     ) -> None:
-        self._token = token
+        if internal_token is not None:
+            headers: dict[str, str] = {"X-Internal-Token": internal_token}
+            if user_id is not None:
+                headers["X-Kcr-User-Id"] = str(user_id)
+        elif token:
+            headers = {"Authorization": f"Bearer {token}"}
+        else:
+            raise ValueError("BackendApiDataSource needs an access token or impersonation credentials")
+        self._headers = headers
         self._owns_client = client is None
         self._client = client if client is not None else create_backend_http_client(base_url)
         self._concurrency = max(1, concurrency)
@@ -88,9 +111,7 @@ class BackendApiDataSource:
 
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> httpx.Response:
         try:
-            response = await self._client.get(
-                path, params=self._clean(params), headers={"Authorization": f"Bearer {self._token}"}
-            )
+            response = await self._client.get(path, params=self._clean(params), headers=self._headers)
         except httpx.HTTPError as error:
             raise BackendUnavailableError(f"kcr-backend request failed: {error.__class__.__name__}") from error
         return self._ensure_ok(response, path)
@@ -98,7 +119,7 @@ class BackendApiDataSource:
     async def _post(self, path: str, payload: dict[str, Any]) -> httpx.Response:
         """POST used for read-only queries only (worklist preview) — no mutation path exists."""
         try:
-            response = await self._client.post(path, json=payload, headers={"Authorization": f"Bearer {self._token}"})
+            response = await self._client.post(path, json=payload, headers=self._headers)
         except httpx.HTTPError as error:
             raise BackendUnavailableError(f"kcr-backend request failed: {error.__class__.__name__}") from error
         return self._ensure_ok(response, path)

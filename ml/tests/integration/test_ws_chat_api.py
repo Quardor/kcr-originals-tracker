@@ -132,6 +132,23 @@ def test_chat_real_wiring_refuses_foreign_callers(wired_client: TestClient) -> N
     assert exc_info.value.code == 4401
 
 
+def test_chat_real_wiring_accepts_handshake_without_authorization(wired_app: Any, wired_client: TestClient) -> None:
+    """The ws wiring no longer needs the Authorization header: identity headers suffice.
+
+    ``get_ws_data_source`` authenticates tool calls by impersonation (service token +
+    user id), so a handshake without the user JWT — present or absent — is accepted;
+    previously a missing bearer token was refused with 4401 here.
+    """
+    headers = {k: v for k, v in backend_headers(role="ADMIN", user_id=1).items() if k != "Authorization"}
+    llm = ScriptedLlm([text_script("Принято.")])
+    wired_app.dependency_overrides[deps.get_llm] = lambda: llm
+    wired_app.dependency_overrides[deps.get_ws_llm] = lambda: llm
+    with wired_client.websocket_connect("/api/v1/ai/chat", headers=headers) as ws:
+        ws.send_text(json.dumps({"type": "user_message", "content": "вопрос"}))
+        frames = _receive_until(ws, "assistant_done")
+    assert frames[-1]["type"] == "assistant_done"
+
+
 # --------------------------------------------------------------------------------------
 # Flows for the tools added 2026-12-06 (one per operator question type)
 # --------------------------------------------------------------------------------------
