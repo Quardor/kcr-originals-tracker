@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react';
-import { countClientsInWork, createUser, releaseClientsByUser } from '../../api/admin';
+import { Fragment, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  countClientsInWork,
+  createUser,
+  releaseClient,
+  releaseClientsByUser,
+} from '../../api/admin';
+import { fetchClients } from '../../api/clients';
 import { fetchUsers } from '../../api/claims';
 import { errorMessage } from '../../api/errors';
 import { roleLabel } from '../../utils/format';
@@ -12,6 +19,9 @@ const ROLE_OPTIONS = [
 ];
 
 const EMPTY_FORM = { username: '', displayName: '', password: '', email: '', role: 'OPERATOR' };
+
+// Ограничение выгрузки клиентов раскрытого пользователя: размер страницы бэкенда.
+const CLIENTS_PAGE_SIZE = 100;
 
 /** Проверка полей создания пользователя по контракту API; null — ошибок нет. */
 function validateForm(form) {
@@ -31,6 +41,11 @@ function RoleBadge({ role }) {
   );
 }
 
+/** Название клиента в списках и подтверждениях: организация или код KCR. */
+function clientTitle(client) {
+  return client.organizationName ?? client.kcrCode;
+}
+
 export default function AdminPage() {
   const [users, setUsers] = useState(null);
   const [counts, setCounts] = useState({});
@@ -46,13 +61,22 @@ export default function AdminPage() {
   const [releaseSuccess, setReleaseSuccess] = useState(null);
   const [releaseError, setReleaseError] = useState(null);
 
-  const refreshUsers = async () => {
-    const list = await fetchUsers();
-    setUsers(list);
+  // Раскрытые пользователи (множество id) и состояние списков их клиентов.
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const [userClients, setUserClients] = useState({});
+  const [releasingClientId, setReleasingClientId] = useState(null);
+
+  const loadCounts = async (list) => {
     const nextCounts = await Promise.all(
       list.map(async (u) => [u.id, await countClientsInWork(u.id)])
     );
     setCounts(Object.fromEntries(nextCounts));
+  };
+
+  const refreshUsers = async () => {
+    const list = await fetchUsers();
+    setUsers(list);
+    await loadCounts(list);
   };
 
   useEffect(() => {
@@ -102,6 +126,42 @@ export default function AdminPage() {
     }
   };
 
+  /** Ленивая загрузка клиентов пользователя для раскрытой строки. */
+  const loadUserClients = async (userId) => {
+    setUserClients((current) => ({ ...current, [userId]: { status: 'loading' } }));
+    try {
+      const page = await fetchClients({ assigneeId: userId, page: 0, size: CLIENTS_PAGE_SIZE });
+      setUserClients((current) => ({
+        ...current,
+        [userId]: {
+          status: 'ready',
+          clients: page?.content ?? [],
+          totalElements: page?.totalElements ?? (page?.content?.length ?? 0),
+        },
+      }));
+    } catch (err) {
+      setUserClients((current) => ({
+        ...current,
+        [userId]: { status: 'error', message: errorMessage(err) },
+      }));
+    }
+  };
+
+  const toggleExpanded = (user) => {
+    const willExpand = !expandedIds.has(user.id);
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (willExpand) next.add(user.id);
+      else next.delete(user.id);
+      return next;
+    });
+    // Первый клик — ленивая загрузка; после ошибки повторная загрузка при новом раскрытии.
+    if (willExpand) {
+      const entry = userClients[user.id];
+      if (!entry || entry.status === 'error') loadUserClients(user.id);
+    }
+  };
+
   const handleRelease = async (user) => {
     setReleaseError(null);
     setReleaseSuccess(null);
@@ -114,10 +174,45 @@ export default function AdminPage() {
       const result = await releaseClientsByUser(user.id);
       setReleaseSuccess(`Освобождено клиентов: ${result.releasedCount}`);
       await refreshUsers();
+      // Раскрытые списки больше не актуальны — перезагружаем их.
+      for (const id of expandedIds) loadUserClients(id);
     } catch (err) {
       setReleaseError(errorMessage(err));
     } finally {
       setReleasingId(null);
+    }
+  };
+
+  /** Освобождение одного клиента из раскрытого списка (админ). */
+  const handleReleaseClient = async (user, client) => {
+    setReleaseError(null);
+    setReleaseSuccess(null);
+    const title = clientTitle(client);
+    if (!window.confirm(`Освободить клиента «${title}» у пользователя «${user.displayName}»?`)) {
+      return;
+    }
+    setReleasingClientId(client.id);
+    try {
+      await releaseClient(client.id);
+      setUserClients((current) => {
+        const entry = current[user.id];
+        if (!entry || entry.status !== 'ready') return current;
+        return {
+          ...current,
+          [user.id]: {
+            ...entry,
+            clients: entry.clients.filter((item) => item.id !== client.id),
+            totalElements: Math.max(0, (entry.totalElements ?? 0) - 1),
+          },
+        };
+      });
+      setReleaseSuccess(`Клиент «${title}» освобождён`);
+      // Обновляем счётчики: у этого пользователя и у всех остальных раскрытых тоже.
+      await loadCounts(users);
+    } catch (err) {
+      setReleaseError(errorMessage(err));
+    } finally {
+      setReleasingClientId(null);
     }
   };
 
@@ -142,52 +237,6 @@ export default function AdminPage() {
   return (
     <div className="page">
       <PageHeader title="Администрирование" subtitle="Пользователи и их клиенты" />
-
-      <section className="card">
-        <h2>Пользователи</h2>
-        {releaseSuccess && (
-          <div className="success-box" role="status">{releaseSuccess}</div>
-        )}
-        {releaseError && <ErrorBox message={releaseError} />}
-        <div className="table-wrap">
-          <table className="table admin-users-table">
-            <thead>
-              <tr>
-                <th>Логин</th>
-                <th>Отображаемое имя</th>
-                <th>Роль</th>
-                <th>В работе</th>
-                <th aria-label="Действие" />
-              </tr>
-            </thead>
-            <tbody>
-              {users.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="table-empty">Пользователей нет</td>
-                </tr>
-              )}
-              {users.map((user) => (
-                <tr key={user.id}>
-                  <td>{user.username}</td>
-                  <td>{user.displayName}</td>
-                  <td><RoleBadge role={user.role} /></td>
-                  <td>{counts[user.id] ?? '…'}</td>
-                  <td className="admin-users-action">
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      disabled={releasingId === user.id}
-                      onClick={() => handleRelease(user)}
-                    >
-                      {releasingId === user.id ? 'Освобождаем…' : `Освободить (${counts[user.id] ?? 0})`}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
 
       <section className="card">
         <h2>Новый пользователь</h2>
@@ -246,6 +295,125 @@ export default function AdminPage() {
             </button>
           </div>
         </form>
+      </section>
+
+      <section className="card">
+        <h2>Пользователи</h2>
+        {releaseSuccess && (
+          <div className="success-box" role="status">{releaseSuccess}</div>
+        )}
+        {releaseError && <ErrorBox message={releaseError} />}
+        <div className="table-wrap">
+          <table className="table admin-users-table">
+            <thead>
+              <tr>
+                <th aria-label="Раскрыть" />
+                <th>Логин</th>
+                <th>Отображаемое имя</th>
+                <th>Роль</th>
+                <th>В работе</th>
+                <th aria-label="Действие" />
+              </tr>
+            </thead>
+            <tbody>
+              {users.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="table-empty">Пользователей нет</td>
+                </tr>
+              )}
+              {users.map((user) => {
+                const isExpanded = expandedIds.has(user.id);
+                const entry = userClients[user.id];
+                return (
+                  <Fragment key={user.id}>
+                    <tr
+                      className={isExpanded ? 'admin-user-row admin-user-row-open' : 'admin-user-row'}
+                      onClick={() => toggleExpanded(user)}
+                    >
+                      <td className="admin-caret-cell">
+                        <button
+                          type="button"
+                          className="admin-caret"
+                          aria-expanded={isExpanded}
+                          aria-label={isExpanded
+                            ? `Скрыть клиентов пользователя ${user.displayName}`
+                            : `Показать клиентов пользователя ${user.displayName}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleExpanded(user);
+                          }}
+                        >
+                          {isExpanded ? '▾' : '▸'}
+                        </button>
+                      </td>
+                      <td>{user.username}</td>
+                      <td>{user.displayName}</td>
+                      <td><RoleBadge role={user.role} /></td>
+                      <td>{counts[user.id] ?? '…'}</td>
+                      <td className="admin-users-action">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          disabled={releasingId === user.id}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleRelease(user);
+                          }}
+                        >
+                          {releasingId === user.id ? 'Освобождаем…' : `Освободить (${counts[user.id] ?? 0})`}
+                        </button>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="admin-expanded-row">
+                        <td colSpan={6}>
+                          <div className="admin-clients-list">
+                            {(!entry || entry.status === 'loading') && <Spinner label="Загружаем клиентов…" />}
+                            {entry?.status === 'error' && <ErrorBox message={entry.message} />}
+                            {entry?.status === 'ready' && entry.clients.length === 0 && (
+                              <div className="table-empty admin-clients-empty">Нет клиентов в работе</div>
+                            )}
+                            {entry?.status === 'ready' && entry.clients.map((client) => (
+                              <div key={client.id} className="admin-client-row">
+                                <div className="cell-stack">
+                                  <Link
+                                    className="client-name"
+                                    to={`/clients/${client.id}`}
+                                    onClick={(event) => event.stopPropagation()}
+                                    title={clientTitle(client)}
+                                  >
+                                    {clientTitle(client)}
+                                  </Link>
+                                  <span className="cell-code">{client.kcrCode} · {client.inn}</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  disabled={releasingClientId === client.id}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handleReleaseClient(user, client);
+                                  }}
+                                >
+                                  {releasingClientId === client.id ? 'Освобождаем…' : 'Освободить'}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                          {entry?.status === 'ready' && entry.totalElements > CLIENTS_PAGE_SIZE && (
+                            <div className="muted admin-clients-note">
+                              Показаны первые {CLIENTS_PAGE_SIZE} из {entry.totalElements}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

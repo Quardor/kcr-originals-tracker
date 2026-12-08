@@ -30,34 +30,6 @@ public class AiProxyController {
 
     private final AiProxyService aiProxyService;
 
-    @GetMapping("/analytics/summary")
-    public ResponseEntity<byte[]> analyticsSummary(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                                   HttpServletRequest request)
-    {
-        return forwardGet("/analytics/summary", userDetails, request);
-    }
-
-    @GetMapping("/analytics/dynamics")
-    public ResponseEntity<byte[]> analyticsDynamics(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                                    HttpServletRequest request)
-    {
-        return forwardGet("/analytics/dynamics", userDetails, request);
-    }
-
-    @GetMapping("/analytics/top-debt")
-    public ResponseEntity<byte[]> analyticsTopDebt(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                                   HttpServletRequest request)
-    {
-        return forwardGet("/analytics/top-debt", userDetails, request);
-    }
-
-    @GetMapping("/analytics/operators")
-    public ResponseEntity<byte[]> analyticsOperators(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                                     HttpServletRequest request)
-    {
-        return forwardGet("/analytics/operators", userDetails, request);
-    }
-
     @GetMapping("/clients/{clientId}/brief")
     public ResponseEntity<byte[]> clientBrief(@AuthenticationPrincipal CustomUserDetails userDetails,
                                               HttpServletRequest request,
@@ -73,15 +45,6 @@ public class AiProxyController {
                                             @RequestBody(required = false) byte[] body)
     {
         return forwardPost("/prioritize", userDetails, request, body);
-    }
-
-    @PostMapping("/export/xlsx")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<byte[]> exportXlsx(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                            HttpServletRequest request,
-                                            @RequestBody(required = false) byte[] body)
-    {
-        return forwardPost("/export/xlsx", userDetails, request, body);
     }
 
     @PostMapping("/chat/ticket")

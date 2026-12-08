@@ -30,6 +30,7 @@ import ru.quard0r.kcrbackend.users.repository.UserRepository;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -59,12 +60,12 @@ public class ClientService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<ClientResponse> findClients(String search, ClientType clientType, Boolean kcrActive,
+    public PageResponse<ClientResponse> findClients(String search, List<ClientType> clientTypes, Boolean kcrActive,
                                                     Boolean kcrBlocked, String flag, WorkStage stage,
                                                     Long assigneeId, Boolean unassigned, Pageable pageable) {
         Specification<Client> specification = Specification.allOf(
                 matchSearch(search),
-                matchEquals("clientType", clientType),
+                ClientTypeFilters.anyOf(clientTypes, businessDateService.today()),
                 matchEquals("kcrActive", kcrActive),
                 matchEquals("kcrBlocked", kcrBlocked),
                 matchFlag(flag),
@@ -72,7 +73,7 @@ public class ClientService {
                 matchAssignee(assigneeId, unassigned));
 
         Page<ClientResponse> page = clientRepository.findAll(specification, pageable)
-                .map(ClientResponse::from);
+                .map(client -> ClientResponse.from(client, businessDateService.today()));
         return PageResponse.from(page);
     }
 
@@ -88,13 +89,13 @@ public class ClientService {
         }
 
         Page<ClientResponse> page = clientRepository.findAll(Specification.allOf(specifications), pageable)
-                .map(ClientResponse::from);
+                .map(client -> ClientResponse.from(client, businessDateService.today()));
         return PageResponse.from(page);
     }
 
     @Transactional(readOnly = true)
     public ClientResponse getClient(Long id) {
-        return ClientResponse.from(getExistingClient(id));
+        return ClientResponse.from(getExistingClient(id), businessDateService.today());
     }
 
     @Transactional(readOnly = true)
@@ -112,7 +113,8 @@ public class ClientService {
     }
 
     @Transactional
-    public ClientResponse create(ClientCreateRequest request) {
+    public ClientResponse create(ClientCreateRequest request, User actor) {
+        assertWorkStartDateChangeAllowed(actor, null, request.workStartDate());
         if (clientRepository.existsByKcrCode(request.kcrCode())) {
             throw new DomainException(ErrorCode.CLIENT_ALREADY_EXISTS);
         }
@@ -122,7 +124,7 @@ public class ClientService {
                 .kpp(request.kpp())
                 .organizationName(request.organizationName())
                 .internalId(request.internalId())
-                .clientType(request.clientType())
+                .types(request.clientTypes() == null ? new HashSet<>() : new HashSet<>(request.clientTypes()))
                 .kcrActive(request.kcrActive())
                 .kcrBlocked(request.kcrBlocked())
                 .tariff(request.tariff())
@@ -132,12 +134,13 @@ public class ClientService {
                 .contactPerson(request.contactPerson())
                 .contactPhone(request.contactPhone())
                 .contactEmail(request.contactEmail())
+                .workStartDate(request.workStartDate())
                 .build();
-        return ClientResponse.from(clientRepository.save(client));
+        return ClientResponse.from(clientRepository.save(client), businessDateService.today());
     }
 
     @Transactional
-    public ClientResponse update(Long id, ClientUpdateRequest request) {
+    public ClientResponse update(Long id, ClientUpdateRequest request, User actor) {
         Client client = getExistingClient(id);
 
         if (request.inn() != null) {
@@ -155,8 +158,9 @@ public class ClientService {
         if (request.internalId() != null) {
             client.setInternalId(request.internalId());
         }
-        if (request.clientType() != null) {
-            client.setClientType(request.clientType());
+        if (request.clientTypes() != null && !request.clientTypes().isEmpty()) {
+            client.getTypes().clear();
+            client.getTypes().addAll(request.clientTypes());
         }
         if (request.kcrActive() != null) {
             client.setKcrActive(request.kcrActive());
@@ -185,33 +189,35 @@ public class ClientService {
         if (request.contactEmail() != null) {
             client.setContactEmail(request.contactEmail());
         }
+        if (request.workStartDate() != null) {
+            assertWorkStartDateChangeAllowed(actor, client, request.workStartDate());
+            client.setWorkStartDate(request.workStartDate());
+        }
 
-        return ClientResponse.from(clientRepository.save(client));
+        return ClientResponse.from(clientRepository.save(client), businessDateService.today());
     }
 
     @Transactional
     public ClientResponse take(Long clientId, User operator) {
-        int updated = clientRepository.takeIfFreeInPool(clientId, operator.getId(), WorkStage.FIRST_CALL);
-        if (updated == 0) {
-            throw takeRejection(clientId);
-        }
         Client client = getExistingClient(clientId);
-        eventService.record(client, operator, ClientEventType.ASSIGNEE_CHANGED,
-                TAKE_COMMENT_PREFIX + operator.getDisplayName());
-        eventService.record(client, operator, ClientEventType.STAGE_CHANGED,
-                "Этап: %s → %s".formatted(WorkStage.IN_POOL, WorkStage.FIRST_CALL));
-        return ClientResponse.from(client);
-    }
-
-    private DomainException takeRejection(Long clientId)
-    {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
-        if (client.getAssignee() != null)
-        {
-            return new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+        if (client.getAssignee() != null) {
+            throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
         }
-        return new DomainException(ErrorCode.CLIENT_NOT_IN_POOL);
+        WorkStage previous = client.getStage();
+        WorkStage target = previous == WorkStage.NOT_IN_WORK || previous == WorkStage.IN_POOL
+                ? WorkStage.FIRST_CALL
+                : previous;
+        if (clientRepository.takeIfFree(clientId, operator.getId(), target) == 0) {
+            throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
+        }
+        Client taken = getExistingClient(clientId);
+        eventService.record(taken, operator, ClientEventType.ASSIGNEE_CHANGED,
+                TAKE_COMMENT_PREFIX + operator.getDisplayName());
+        if (target != previous) {
+            eventService.record(taken, operator, ClientEventType.STAGE_CHANGED,
+                    "Этап: %s → %s".formatted(previous, target));
+        }
+        return ClientResponse.from(taken, businessDateService.today());
     }
 
     @Transactional
@@ -225,7 +231,7 @@ public class ClientService {
         Long currentId = client.getAssignee() == null ? null : client.getAssignee().getId();
         Long targetId = target == null ? null : target.getId();
         if (Objects.equals(currentId, targetId)) {
-            return ClientResponse.from(client);
+            return ClientResponse.from(client, businessDateService.today());
         }
         String previous = client.getAssignee() == null ? "—"
                 : client.getAssignee().getDisplayName();
@@ -233,7 +239,7 @@ public class ClientService {
         client.setAssignee(target);
         eventService.record(client, admin, ClientEventType.ASSIGNEE_CHANGED,
                 "Ответственный: %s → %s".formatted(previous, next));
-        return ClientResponse.from(clientRepository.save(client));
+        return ClientResponse.from(clientRepository.save(client), businessDateService.today());
     }
 
     @Transactional
@@ -257,7 +263,7 @@ public class ClientService {
     public ClientResponse updateStage(Long clientId, StageUpdateRequest request, User actor) {
         Client client = getExistingClient(clientId);
         if (client.getStage() == request.stage()) {
-            return ClientResponse.from(client);
+            return ClientResponse.from(client, businessDateService.today());
         }
         StagePolicy.assertChangeAllowed(actor, client, request.stage());
         WorkStage previous = client.getStage();
@@ -267,7 +273,16 @@ public class ClientService {
             comment = comment + ". " + request.comment().strip();
         }
         eventService.record(client, actor, ClientEventType.STAGE_CHANGED, comment);
-        return ClientResponse.from(clientRepository.save(client));
+        return ClientResponse.from(clientRepository.save(client), businessDateService.today());
+    }
+
+    private void assertWorkStartDateChangeAllowed(User actor, Client client, LocalDate requestedWorkStartDate) {
+        if (Objects.equals(requestedWorkStartDate, client == null ? null : client.getWorkStartDate())) {
+            return;
+        }
+        if (actor.getRole() == Role.OPERATOR) {
+            throw new DomainException(ErrorCode.WORK_START_DATE_CHANGE_FORBIDDEN);
+        }
     }
 
     private Client getExistingClient(Long id) {

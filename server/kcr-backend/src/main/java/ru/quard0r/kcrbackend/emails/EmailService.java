@@ -27,6 +27,8 @@ import ru.quard0r.kcrbackend.emails.model.EmailDraftStatus;
 import ru.quard0r.kcrbackend.emails.model.EmailTemplate;
 import ru.quard0r.kcrbackend.emails.repository.EmailDraftRepository;
 import ru.quard0r.kcrbackend.emails.repository.EmailTemplateRepository;
+import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
+import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.time.Clock;
@@ -52,34 +54,26 @@ public class EmailService
     private static final String LETTER_FILL_PATH = "/letters/fill";
     private static final String FALLBACK_CONTACT_NAME = "коллега";
     private static final int DEADLINE_OFFSET_DAYS = 14;
-    private static final Pattern RECIPIENT_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final Pattern RECIPIENT_PATTERN = Pattern.compile("^[\\x21-\\x7E]+@[\\x21-\\x7E]+\\.[\\x21-\\x7E]+$");
     private static final DateTimeFormatter DEADLINE_FORMATTER =
             DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru"));
 
-    private static final EmailExtraResponse PERIOD = new EmailExtraResponse("period", "Отчётный период", true);
     private static final EmailExtraResponse DEADLINE = new EmailExtraResponse("deadline", "Срок передачи документов", true);
-    private static final EmailExtraResponse DOXI_URL = new EmailExtraResponse("doxiUrl", "Ссылка на сервис Докси", true);
-    private static final EmailExtraResponse INSTRUCTION_URL =
-            new EmailExtraResponse("instructionUrl", "Ссылка на инструкцию", true);
-    private static final EmailExtraResponse COURIER_ADDRESS =
-            new EmailExtraResponse("courierAddress", "Адрес для экспедиторской службы", true);
-    private static final EmailExtraResponse POST_ADDRESS =
-            new EmailExtraResponse("postAddress", "Адрес Почты России", true);
 
     private static final Map<String, List<EmailExtraResponse>> EXTRA_FIELDS_BY_TEMPLATE = Map.of(
-            CALL_MISSED, List.of(PERIOD, DOXI_URL, INSTRUCTION_URL, COURIER_ADDRESS, POST_ADDRESS),
-            CALL_SUMMARY, List.of(PERIOD, DEADLINE, DOXI_URL, INSTRUCTION_URL, COURIER_ADDRESS, POST_ADDRESS),
-            MEETING_AGENDA, List.of(PERIOD));
+            CALL_MISSED, List.of(),
+            CALL_SUMMARY, List.of(DEADLINE),
+            MEETING_AGENDA, List.of());
 
     private final EmailTemplateRepository emailTemplateRepository;
     private final EmailDraftRepository emailDraftRepository;
     private final ClientRepository clientRepository;
+    private final DocumentTransferSnapshotRepository documentTransferSnapshotRepository;
     private final MlServiceClient mlServiceClient;
     private final LetterIntegrityValidator letterIntegrityValidator;
     private final MailSendingService mailSendingService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
-    private final MailDefaults mailDefaults;
 
     @Transactional(readOnly = true)
     public EmailTemplatesResponse listTemplates()
@@ -88,7 +82,7 @@ public class EmailService
                 .sorted(Comparator.comparing(EmailTemplate::getId))
                 .map(template -> EmailTemplateResponse.from(template, extraFields(template.getCode())))
                 .toList();
-        return new EmailTemplatesResponse(templates, mailDefaults);
+        return new EmailTemplatesResponse(templates);
     }
 
     @Transactional
@@ -181,8 +175,9 @@ public class EmailService
         Map<String, String> facts = new LinkedHashMap<>();
         facts.put("organizationName", client.getOrganizationName());
         facts.put("kcrCode", client.getKcrCode());
-        facts.put("contactFullName", fallbackIfBlank(client.getContactPerson(), FALLBACK_CONTACT_NAME));
+        facts.put("contactFullName", contactFullName(client));
         facts.put("operatorName", fallbackIfBlank(actor.getDisplayName(), actor.getUsername()));
+        facts.put("period", reportingPeriod(client));
         for (EmailExtraResponse field : extraFields(templateCode))
         {
             String value = extras == null ? null : extras.get(field.key());
@@ -199,6 +194,27 @@ public class EmailService
                     composeDate().plusDays(DEADLINE_OFFSET_DAYS)));
         }
         return facts;
+    }
+
+    private static String contactFullName(Client client)
+    {
+        String fromManager = ManagerName.firstAndPatronymic(client.getManager());
+        if (fromManager != null)
+        {
+            return fromManager;
+        }
+        String fromContactPerson = ManagerName.firstAndPatronymic(client.getContactPerson());
+        return fromContactPerson != null ? fromContactPerson : FALLBACK_CONTACT_NAME;
+    }
+
+    private String reportingPeriod(Client client)
+    {
+        return documentTransferSnapshotRepository
+                .findTopByClientIdOrderBySnapshotDateDescIdDesc(client.getId())
+                .map(DocumentTransferSnapshot::getReportingPeriod)
+                .map(String::trim)
+                .orElseThrow(() -> new DomainException(ErrorCode.EMAIL_EXTRA_REQUIRED,
+                        "Отчётный период не найден: у клиента нет ни одного среза"));
     }
 
     private static LocalDate composeDate()

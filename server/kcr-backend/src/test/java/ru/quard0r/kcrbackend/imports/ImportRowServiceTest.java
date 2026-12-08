@@ -16,6 +16,7 @@ import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.imports.model.ImportSession;
 import ru.quard0r.kcrbackend.imports.model.ImportSessionStatus;
 import ru.quard0r.kcrbackend.imports.model.ImportType;
+import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
 import ru.quard0r.kcrbackend.imports.repository.ImportRowRepository;
 import ru.quard0r.kcrbackend.imports.repository.ImportSessionFileRepository;
 
@@ -24,6 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,7 +59,7 @@ class ImportRowServiceTest
                 .kpp("123456789")
                 .organizationName("Организация")
                 .internalId("INT-1")
-                .clientType(ClientType.VIP)
+                .clientTypes(Set.of(ClientType.VIP, ClientType.TECH_PARTNER))
                 .kcrActive(Boolean.TRUE)
                 .kcrBlocked(Boolean.FALSE)
                 .tariff("Стандарт")

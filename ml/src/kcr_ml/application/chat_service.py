@@ -24,7 +24,6 @@ from kcr_ml.application.ports import (
     LlmMessage,
     LlmPort,
     StreamDone,
-    TabularData,
     TextDelta,
     ToolCall,
     ToolSpec,
@@ -34,6 +33,7 @@ from kcr_ml.domain.labels import (
     claim_status_label,
     client_event_type_label,
     client_type_label,
+    client_types_label,
     sanction_status_label,
     stage_label,
 )
@@ -46,6 +46,7 @@ from kcr_ml.domain.model import (
     EventView,
     Page,
     SnapshotView,
+    TabularData,
     TakenInWorkClientView,
     WorkStage,
 )
@@ -80,6 +81,9 @@ class DoneEvent:
 
 ChatEvent = DeltaEvent | ToolStatusEvent | DataEvent | DoneEvent
 
+# Marker appended to tool payloads that were cut for the stored history
+TOOL_CONTENT_CUT_MARKER = "…[обрезано]"
+
 # --------------------------------------------------------------------------------------
 # Tools — thin wrappers over DataSourcePort
 # --------------------------------------------------------------------------------------
@@ -95,7 +99,7 @@ class ToolResult:
 
 class SearchClientsArgs(BaseModel):
     search: str | None = None
-    client_type: str | None = None
+    client_types: list[str] | None = None
     stage: str | None = None
     unassigned: bool | None = None
     page: int = Field(default=0, ge=0, le=1000)
@@ -137,7 +141,7 @@ def _clients_table(clients: list[ClientView]) -> TabularData:
         (
             client.kcr_code,
             client.organization_name,
-            client_type_label(client.client_type) if client.client_type else None,
+            client_types_label(client.client_types) or None,
             stage_label(client.stage),
             client.assignee_display_name,
             client.next_contact_at.isoformat() if client.next_contact_at else None,
@@ -149,7 +153,7 @@ def _clients_table(clients: list[ClientView]) -> TabularData:
         columns=(
             Column("kcr_code", "Код KCR"),
             Column("organization_name", "Организация"),
-            Column("client_type", "Тип"),
+            Column("client_types", "Типы"),
             Column("stage", "Этап"),
             Column("assignee", "Ответственный"),
             Column("next_contact_at", "След. контакт"),
@@ -166,7 +170,7 @@ def _clients_content(clients: list[ClientView], total: int) -> str:
                 "id": client.id,
                 "kcr_code": client.kcr_code,
                 "organization_name": client.organization_name,
-                "client_type": client_type_label(client.client_type) if client.client_type else None,
+                "client_types": [client_type_label(item) for item in client.client_types],
                 "stage": stage_label(client.stage),
                 "assignee": client.assignee_display_name,
                 "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
@@ -180,7 +184,7 @@ def _clients_content(clients: list[ClientView], total: int) -> str:
 async def _tool_search_clients(source: DataSourcePort, args: SearchClientsArgs) -> ToolResult:
     query = ClientQuery(
         search=args.search,
-        client_type=ClientType(args.client_type) if args.client_type else None,
+        client_types=tuple(ClientType(value) for value in args.client_types or ()),
         stage=WorkStage(args.stage) if args.stage else None,
         unassigned=args.unassigned,
         page=args.page,
@@ -200,7 +204,7 @@ async def _tool_get_client(source: DataSourcePort, args: ClientIdArgs) -> ToolRe
         "kcr_code": client.kcr_code,
         "organization_name": client.organization_name,
         "inn": client.inn,
-        "client_type": client_type_label(client.client_type) if client.client_type else None,
+        "client_types": [client_type_label(item) for item in client.client_types],
         "stage": stage_label(client.stage),
         "assignee": client.assignee_display_name,
         "next_contact_at": client.next_contact_at.isoformat() if client.next_contact_at else None,
@@ -429,13 +433,19 @@ CHAT_TOOLS: tuple[ChatTool, ...] = (
         spec=ToolSpec(
             name="search_clients",
             description=(
-                "Поиск клиентов по фильтрам: подстрока в коде KCR или ИНН, тип клиента, этап, без ответственного."
+                "Поиск клиентов по фильтрам: подстрока в коде KCR или ИНН, типы клиента "
+                "(любой из перечисленных; NEWCOMER ловит и автоматических новичков), этап, "
+                "без ответственного."
             ),
             parameters={
                 "type": "object",
                 "properties": {
                     "search": {"type": "string", "description": "подстрока в коде KCR или ИНН"},
-                    "client_type": {"type": "string", "enum": [t.value for t in ClientType]},
+                    "client_types": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": [t.value for t in ClientType]},
+                        "description": "типы клиента: подойдут клиенты с любым из них",
+                    },
                     "stage": {"type": "string", "enum": [s.value for s in WorkStage]},
                     "unassigned": {"type": "boolean"},
                     "page": {"type": "integer", "minimum": 0},
@@ -590,7 +600,7 @@ _TOOLS_BY_NAME = {tool.spec.name: tool for tool in CHAT_TOOLS}
 
 
 class ChatSession:
-    """One WebSocket connection: bounded history + tool-calling loop."""
+    """Bounded history + tool-calling loop; serves one connection or one registry conversation."""
 
     def __init__(
         self,
@@ -601,6 +611,7 @@ class ChatSession:
         history_limit: int,
         max_tool_iterations: int,
         max_table_rows: int,
+        tool_history_chars: int = 3000,
     ) -> None:
         self._source = source
         self._llm = llm
@@ -608,16 +619,24 @@ class ChatSession:
         self._history_limit = history_limit
         self._max_tool_iterations = max_tool_iterations
         self._max_table_rows = max_table_rows
-        self._history: list[LlmMessage] = []
+        self._tool_history_chars = tool_history_chars
+        # History is stored in whole turns; the LLM gets the flattened messages.
+        self._turns: list[list[LlmMessage]] = []
+
+    def attach(self, source: DataSourcePort) -> None:
+        """Rebind the per-connection data source (registry sessions outlive connections)."""
+        self._source = source
 
     async def handle(self, user_text: str) -> AsyncIterator[ChatEvent]:
         """Process one user message; stream deltas, tool statuses, data and done."""
         system = {"role": "system", "content": f"{CHAT_SYSTEM_PROMPT}\n\nСегодня: {self._today.isoformat()}."}
+        history = [message for turn in self._turns for message in turn]
         working: list[LlmMessage] = [
             system,
-            *self._history,
+            *history,
             {"role": "user", "content": user_text},
         ]
+        turn_start = len(working) - 1  # the user message opens the turn
         tools = tuple(tool.spec for tool in CHAT_TOOLS)
 
         for _iteration in range(self._max_tool_iterations + 1):
@@ -634,7 +653,7 @@ class ChatSession:
                     total_tokens = event.total_tokens
 
             if not tool_calls:
-                self._remember(user_text, "".join(turn_text))
+                self._remember(working[turn_start:], "".join(turn_text))
                 yield DoneEvent(uuid.uuid4().hex[:12], total_tokens)
                 return
 
@@ -651,10 +670,32 @@ class ChatSession:
                 if result.data is not None:
                     yield DataEvent(result.data.limited(self._max_table_rows))
 
-    def _remember(self, user_text: str, assistant_text: str) -> None:
-        self._history.append({"role": "user", "content": user_text})
-        self._history.append({"role": "assistant", "content": assistant_text})
-        self._history = self._history[-self._history_limit :]
+    def _remember(self, turn: list[LlmMessage], assistant_text: str) -> None:
+        """Store the whole turn: user + intermediate assistant(tool_calls) + tool + final assistant."""
+        stored = [self._for_history(message) for message in turn]
+        stored.append({"role": "assistant", "content": assistant_text})
+        self._turns.append(stored)
+        self._trim_history()
+
+    def _for_history(self, message: LlmMessage) -> LlmMessage:
+        """Bound tool payloads: their full size matters only within the current turn."""
+        if message.get("role") == "tool":
+            content = str(message.get("content", ""))
+            if len(content) > self._tool_history_chars:
+                return {**message, "content": content[: self._tool_history_chars] + TOOL_CONTENT_CUT_MARKER}
+        return message
+
+    def _trim_history(self) -> None:
+        """Drop whole oldest turns while the flattened history exceeds the limit.
+
+        Turns are self-contained (user → assistant(tool_calls) → tool… → final
+        assistant), so the head of the kept history never starts with an orphan
+        tool message or an assistant whose tool calls lack their answers — the
+        OpenAI-compatible API would reject such a sequence. A single turn bigger
+        than the limit is kept whole rather than split.
+        """
+        while len(self._turns) > 1 and sum(len(turn) for turn in self._turns) > self._history_limit:
+            self._turns.pop(0)
 
     async def _execute(self, call: ToolCall) -> ToolResult:
         """Run one tool call; invalid arguments become a recoverable error payload."""

@@ -29,13 +29,4 @@ public class MailConfig {
         }
         return mailSender;
     }
-
-    @Bean
-    public MailDefaults mailDefaults(@Value("${app.mail.defaults.doxi-url:}") String doxiUrl,
-                                     @Value("${app.mail.defaults.instruction-url:}") String instructionUrl,
-                                     @Value("${app.mail.defaults.courier-address:}") String courierAddress,
-                                     @Value("${app.mail.defaults.post-address:}") String postAddress)
-    {
-        return new MailDefaults(doxiUrl, instructionUrl, courierAddress, postAddress);
-    }
 }

@@ -12,7 +12,7 @@ import { DYNAMICS_CATEGORY_LABELS, dynamicsCategoryLabel, stageLabel } from '../
 import './AiAnalyticsPage.css';
 
 /**
- * UC-4: аналитика для дашбордов — агрегаты считает kcr-ml из данных бэкенда.
+ * UC-4: аналитика для дашбордов — агрегаты считает бэкенд (/api/v1/analytics).
  * Все числа приходят готовыми сериями; экспорт — теми же видами отчётов (UC-5).
  */
 
@@ -159,7 +159,11 @@ export default function AiAnalyticsPage() {
                 {data.topDebt.items.map((item) => (
                   <tr key={item.kcrCode}>
                     <td><span className="badge badge-code">{item.kcrCode}</span></td>
-                    <td>{item.organizationName}</td>
+                    <td>
+                      <span className="cell-ellipsis" title={item.organizationName}>
+                        {item.organizationName}
+                      </span>
+                    </td>
                     <td>{item.assigneeDisplayName ?? '—'}</td>
                     <td>{item.reportingPeriod}</td>
                     <td>{item.notTransferredDocuments} из {item.totalDocuments ?? '—'}</td>

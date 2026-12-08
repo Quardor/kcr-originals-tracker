@@ -14,10 +14,13 @@ import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
+import ru.quard0r.kcrbackend.imports.parser.ClientExcelParser;
+import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 import ru.quard0r.kcrbackend.users.model.User;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -122,7 +125,7 @@ public class ClientUpsertService {
                 .kpp(command.kpp())
                 .organizationName(command.organizationName())
                 .internalId(command.internalId())
-                .clientType(command.clientType())
+                .types(new HashSet<>(command.clientTypes()))
                 .kcrActive(command.kcrActive())
                 .kcrBlocked(command.kcrBlocked())
                 .tariff(command.tariff())
@@ -132,6 +135,7 @@ public class ClientUpsertService {
                 .contactPerson(command.contactPerson())
                 .contactPhone(command.contactPhone())
                 .contactEmail(command.contactEmail())
+                .workStartDate(command.workStartDate())
                 .build();
     }
 
@@ -148,8 +152,9 @@ public class ClientUpsertService {
         if (command.internalId() != null) {
             client.setInternalId(command.internalId());
         }
-        if (command.clientType() != null) {
-            client.setClientType(command.clientType());
+        if (!command.clientTypes().isEmpty()) {
+            client.getTypes().clear();
+            client.getTypes().addAll(command.clientTypes());
         }
         if (command.kcrActive() != null) {
             client.setKcrActive(command.kcrActive());
@@ -177,6 +182,9 @@ public class ClientUpsertService {
         }
         if (command.contactEmail() != null) {
             client.setContactEmail(command.contactEmail());
+        }
+        if (command.workStartDate() != null) {
+            client.setWorkStartDate(command.workStartDate());
         }
     }
 

@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 public record ImportClientRowRequest(
         @NotBlank @KcrCode String kcrCode,
@@ -17,7 +18,7 @@ public record ImportClientRowRequest(
         @Kpp String kpp,
         String organizationName,
         String internalId,
-        ClientType clientType,
+        Set<ClientType> clientTypes,
         Boolean kcrActive,
         Boolean kcrBlocked,
         String tariff,

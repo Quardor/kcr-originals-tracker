@@ -16,9 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from datetime import date
-from time import monotonic
 from typing import Any
 
 import httpx
@@ -30,7 +28,6 @@ from kcr_ml.domain.model import (
     ClaimView,
     ClientEventType,
     ClientQuery,
-    ClientsOverview,
     ClientType,
     ClientView,
     DebtFilterClientView,
@@ -57,37 +54,6 @@ _REQUEST_TIMEOUT = httpx.Timeout(15.0)
 
 # Client ids per bulk snapshots request — the backend accepts 1..500, we stay below.
 BULK_SNAPSHOTS_CHUNK = 200
-
-# Clients overview (whole directory + snapshots in one call) is cached per user
-# token, so the four concurrent analytics requests of one dashboard load share
-# a single backend call instead of four identical ones.
-OVERVIEW_CACHE_TTL_SECONDS = 30.0
-_OVERVIEW_CACHE_MAX_ENTRIES = 128
-
-
-@dataclass(slots=True)
-class _OverviewCacheEntry:
-    expires_at: float
-    overview: ClientsOverview
-
-
-_overview_cache: dict[str, _OverviewCacheEntry] = {}
-_overview_locks: dict[str, asyncio.Lock] = {}
-
-
-def reset_clients_overview_cache() -> None:
-    """Drop every cached overview — a test and maintenance seam."""
-    _overview_cache.clear()
-    _overview_locks.clear()
-
-
-def _prune_overview_cache(now: float) -> None:
-    """Opportunistic cleanup: once the cache grows, drop its expired entries."""
-    if len(_overview_cache) < _OVERVIEW_CACHE_MAX_ENTRIES:
-        return
-    for token, entry in list(_overview_cache.items()):
-        if now >= entry.expires_at:
-            del _overview_cache[token]
 
 
 def create_backend_http_client(base_url: str) -> httpx.AsyncClient:
@@ -176,6 +142,15 @@ class BackendApiDataSource:
 
     @staticmethod
     def _parse_client(raw: dict[str, Any]) -> ClientView:
+        # Displayed types = manual clientTypes ∪ auto newcomer (isNewcomer) — the
+        # same union the main UI shows; unknown values are a contract break.
+        types: list[ClientType] = []
+        for value in raw.get("clientTypes") or ():
+            client_type = ClientType(value)
+            if client_type not in types:
+                types.append(client_type)
+        if raw.get("isNewcomer") and ClientType.NEWCOMER not in types:
+            types.append(ClientType.NEWCOMER)
         return ClientView(
             id=int(raw["id"]),
             kcr_code=str(raw["kcrCode"]),
@@ -183,7 +158,7 @@ class BackendApiDataSource:
             organization_name=str(raw["organizationName"]),
             kpp=raw.get("kpp"),
             internal_id=raw.get("internalId"),
-            client_type=ClientType(raw["clientType"]) if raw.get("clientType") else None,
+            client_types=tuple(types),
             kcr_active=raw.get("kcrActive"),
             kcr_blocked=raw.get("kcrBlocked"),
             tariff=raw.get("tariff"),
@@ -223,22 +198,6 @@ class BackendApiDataSource:
             client_id = int(entry["clientId"])
             result[client_id] = [BackendApiDataSource._parse_snapshot(item) for item in entry.get("snapshots") or ()]
         return result
-
-    @staticmethod
-    def _parse_clients_overview(raw: dict[str, Any]) -> ClientsOverview:
-        """{clients, snapshots} of GET /api/v1/clients/overview → grouped read-model."""
-        clients = tuple(
-            BackendApiDataSource._parse(item, BackendApiDataSource._parse_client, "overview client")
-            for item in raw["clients"]
-        )
-        snapshots = [
-            BackendApiDataSource._parse(item, BackendApiDataSource._parse_snapshot, "overview snapshot")
-            for item in raw["snapshots"]
-        ]
-        snapshots_by_client: dict[int, list[SnapshotView]] = {}
-        for snapshot in sorted(snapshots, key=lambda item: (item.snapshot_date, item.id)):
-            snapshots_by_client.setdefault(snapshot.client_id, []).append(snapshot)
-        return ClientsOverview(clients=clients, snapshots_by_client=snapshots_by_client)
 
     @staticmethod
     def _parse_event(raw: dict[str, Any]) -> EventView:
@@ -346,48 +305,12 @@ class BackendApiDataSource:
     # DataSourcePort
     # ----------------------------------------------------------------------------------
 
-    async def load_clients_overview(self) -> ClientsOverview:
-        """The whole directory with snapshot histories — ONE GET /api/v1/clients/overview call.
-
-        Results are cached ~``OVERVIEW_CACHE_TTL_SECONDS`` keyed by the user
-        token with single-flight: concurrent callers of the same user share one
-        backend call, so the four analytics requests of one page load hit the
-        backend once. The cache lives on the module, not on the instance — the
-        data source itself is per request.
-        """
-        entry = _overview_cache.get(self._token)
-        now = monotonic()
-        if entry is not None and now < entry.expires_at:
-            return entry.overview
-        lock = _overview_locks.setdefault(self._token, asyncio.Lock())
-        async with lock:
-            entry = _overview_cache.get(self._token)
-            now = monotonic()
-            if entry is not None and now < entry.expires_at:
-                return entry.overview
-            overview = await self._fetch_clients_overview()
-            _overview_cache[self._token] = _OverviewCacheEntry(
-                expires_at=monotonic() + OVERVIEW_CACHE_TTL_SECONDS, overview=overview
-            )
-            _prune_overview_cache(monotonic())
-            # The lock is only needed while the entry is absent or stale; followers
-            # that already hold a reference still wake up and hit the fresh cache.
-            _overview_locks.pop(self._token, None)
-            return overview
-
-    async def _fetch_clients_overview(self) -> ClientsOverview:
-        response = await self._get("/api/v1/clients/overview")
-        raw = self._json(response)
-        if not isinstance(raw, dict):
-            raise BackendUnavailableError("kcr-backend clients overview response is not an object")
-        return self._parse(raw, self._parse_clients_overview, "clients overview")
-
     async def list_clients(self, query: ClientQuery) -> Page:
         response = await self._get(
             "/api/v1/clients",
             {
                 "search": query.search,
-                "clientType": query.client_type.value if query.client_type else None,
+                "clientTypes": ",".join(item.value for item in query.client_types) or None,
                 "stage": query.stage.value if query.stage else None,
                 "assigneeId": query.assignee_id,
                 "unassigned": query.unassigned,

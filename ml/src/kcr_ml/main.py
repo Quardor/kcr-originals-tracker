@@ -12,8 +12,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from kcr_ml.api.deps import get_settings
-from kcr_ml.api.routes import analytics, brief, export, health, letters, prioritize
+from kcr_ml.api.routes import brief, health, letters, prioritize
 from kcr_ml.api.ws import chat as chat_ws
+from kcr_ml.application.session_registry import SessionRegistry
 from kcr_ml.config import Settings
 from kcr_ml.exceptions import (
     AccessDeniedError,
@@ -56,13 +57,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="kcr-ml", version="0.1.0", lifespan=lifespan)
     app.state.settings = app_settings
+    # conversation-keyed chat sessions: in-memory, survives reconnects within the process
+    app.state.chat_sessions = SessionRegistry(
+        ttl_seconds=app_settings.ai_chat_session_ttl_minutes * 60,
+        max_sessions=app_settings.ai_chat_max_sessions,
+    )
 
     app.include_router(health.router)
-    app.include_router(analytics.router)
     app.include_router(brief.router)
     app.include_router(prioritize.router)
     app.include_router(letters.router)
-    app.include_router(export.router)
     app.include_router(chat_ws.router)
 
     @app.exception_handler(AppError)

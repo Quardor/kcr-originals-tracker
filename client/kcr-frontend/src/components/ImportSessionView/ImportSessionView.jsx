@@ -420,7 +420,11 @@ export default function ImportSessionView({ sessionId, initialDetail = null, onC
                               <td>{row.kcrCode ?? '—'}</td>
                               <td>{ACTION_LABELS[row.action] ?? row.action}</td>
                               {isClients ? (
-                                <td>{row.organizationName ?? '—'}</td>
+                                <td>
+                                  <span className="cell-ellipsis" title={row.organizationName ?? '—'}>
+                                    {row.organizationName ?? '—'}
+                                  </span>
+                                </td>
                               ) : (
                                 <>
                                   <td>{row.totalInFile ?? '—'}</td>

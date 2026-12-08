@@ -76,25 +76,30 @@ class EmailControllerTest
     }
 
     @Test
-    void findTemplates_returnsTemplatesWithExtrasAndDefaults() throws Exception
+    void findTemplates_returnsTemplatesWithExtrasWithoutDefaults() throws Exception
     {
-        EmailTemplatesResponse response = new EmailTemplatesResponse(
-                List.of(EmailTemplateResponse.from(
+        EmailTemplatesResponse response = new EmailTemplatesResponse(List.of(
+                EmailTemplateResponse.from(
                         ru.quard0r.kcrbackend.emails.model.EmailTemplate.builder()
                                 .code("CALL_MISSED").name("Если не дозвонились")
                                 .subject("Сертификаты {{organizationName}}").build(),
-                        List.of(new EmailExtraResponse("period", "Отчётный период", true)))),
-                new MailDefaults("https://doxi.example", "https://docs.example", "Екатеринбург", "620000"));
+                        List.of()),
+                EmailTemplateResponse.from(
+                        ru.quard0r.kcrbackend.emails.model.EmailTemplate.builder()
+                                .code("CALL_SUMMARY").name("После звонка")
+                                .subject("Сертификаты {{organizationName}}").build(),
+                        List.of(new EmailExtraResponse("deadline", "Срок передачи документов", true)))));
 
         when(emailService.listTemplates()).thenReturn(response);
 
         mockMvc.perform(get("/api/v1/email-templates"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.templates[0].code").value("CALL_MISSED"))
-                .andExpect(jsonPath("$.templates[0].extras[0].label").value("Отчётный период"))
-                .andExpect(jsonPath("$.templates[0].extras[0].required").value(true))
-                .andExpect(jsonPath("$.defaults.doxiUrl").value("https://doxi.example"))
-                .andExpect(jsonPath("$.defaults.postAddress").value("620000"));
+                .andExpect(jsonPath("$.templates[0].extras").isEmpty())
+                .andExpect(jsonPath("$.templates[1].code").value("CALL_SUMMARY"))
+                .andExpect(jsonPath("$.templates[1].extras[0].key").value("deadline"))
+                .andExpect(jsonPath("$.templates[1].extras[0].required").value(true))
+                .andExpect(jsonPath("$.defaults").doesNotExist());
     }
 
     @Test

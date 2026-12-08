@@ -20,33 +20,31 @@ import java.util.Map;
 @Service
 public class DynamicsService
 {
-    private static final int NEWCOMER_MONTHS = 6;
-
     private static final Comparator<DocumentTransferSnapshot> SNAPSHOT_ORDER =
             Comparator.comparing(DocumentTransferSnapshot::getSnapshotDate)
                     .thenComparing(DocumentTransferSnapshot::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
     public DynamicsCategory classifySnapshot(List<DocumentTransferSnapshot> historyWithCurrentLast,
-                                             Instant clientCreatedAt)
+                                             Instant effectiveStart)
     {
         if (historyWithCurrentLast == null || historyWithCurrentLast.isEmpty())
         {
             return DynamicsCategory.NO_DEBT;
         }
         DocumentTransferSnapshot current = historyWithCurrentLast.get(historyWithCurrentLast.size() - 1);
-        return classifySnapshot(current, historyWithCurrentLast, clientCreatedAt);
+        return classifySnapshot(current, historyWithCurrentLast, effectiveStart);
     }
 
     public DynamicsCategory classifySnapshot(DocumentTransferSnapshot current,
                                              List<DocumentTransferSnapshot> history,
-                                             Instant clientCreatedAt)
+                                             Instant effectiveStart)
     {
         if (current == null || debtOf(current) == 0)
         {
             return DynamicsCategory.NO_DEBT;
         }
 
-        if (isNewcomer(clientCreatedAt, current.getSnapshotDate()))
+        if (isNewcomer(effectiveStart, current.getSnapshotDate()))
         {
             return DynamicsCategory.NEWCOMER_RISK;
         }
@@ -95,7 +93,8 @@ public class DynamicsService
                 .toList();
 
         DocumentTransferSnapshot latest = sorted.get(sorted.size() - 1);
-        DynamicsCategory category = classifySnapshot(latest, sorted, client != null ? client.getCreatedAt() : null);
+        DynamicsCategory category = classifySnapshot(latest, sorted,
+                client == null ? null : NewcomerPolicy.startInstant(client.getWorkStartDate(), client.getCreatedAt()));
 
         Double percentNotTransferred = calculatePercent(
                 latest.getTotalDocuments(), latest.getNotTransferredDocuments());
@@ -122,24 +121,13 @@ public class DynamicsService
                 .doubleValue();
     }
 
-    public static boolean isNewcomer(Instant clientCreatedAt, LocalDate snapshotDate)
+    public static boolean isNewcomer(Instant clientStart, LocalDate snapshotDate)
     {
-        if (clientCreatedAt == null || snapshotDate == null)
+        if (clientStart == null || snapshotDate == null)
         {
             return false;
         }
-        LocalDate createdDate = clientCreatedAt.atZone(ZoneOffset.UTC).toLocalDate();
-        return !snapshotDate.isBefore(createdDate) && monthsBetween(createdDate, snapshotDate) < NEWCOMER_MONTHS;
-    }
-
-    public static int monthsBetween(LocalDate start, LocalDate end)
-    {
-        int months = (end.getYear() - start.getYear()) * 12 + (end.getMonthValue() - start.getMonthValue());
-        if (end.getDayOfMonth() < start.getDayOfMonth())
-        {
-            months--;
-        }
-        return months;
+        return NewcomerPolicy.isNewcomer(clientStart.atZone(ZoneOffset.UTC).toLocalDate(), snapshotDate);
     }
 
     private DocumentTransferSnapshot samePeriodPrevious(DocumentTransferSnapshot current,

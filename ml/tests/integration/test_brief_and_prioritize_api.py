@@ -18,7 +18,7 @@ def test_brief_returns_facts_and_summary(client: TestClient, admin_headers: dict
     assert response.status_code == 200
     body = response.json()
     assert body["client"]["kcrCode"] == "kcr_0002"
-    assert body["client"]["clientType"] == "VIP"
+    assert body["client"]["clientTypes"] == ["VIP"]
     assert body["documents"]["notTransferredDocuments"] == 10
     assert body["documents"]["percentNotTransferred"] == 20
     assert body["dynamics"]["category"] == "REAPPEARED"

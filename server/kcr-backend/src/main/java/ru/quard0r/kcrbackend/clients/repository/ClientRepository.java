@@ -22,9 +22,8 @@ public interface ClientRepository extends JpaRepository<Client, Long>, JpaSpecif
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Client c SET c.assignee.id = :userId, c.stage = :targetStage"
-            + " WHERE c.id = :clientId AND c.assignee IS NULL"
-            + " AND c.stage = ru.quard0r.kcrbackend.clients.model.WorkStage.IN_POOL")
-    int takeIfFreeInPool(@Param("clientId") Long clientId, @Param("userId") Long userId,
+            + " WHERE c.id = :clientId AND c.assignee IS NULL")
+    int takeIfFree(@Param("clientId") Long clientId, @Param("userId") Long userId,
             @Param("targetStage") WorkStage targetStage);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { clientTypeLabel, SortableTh } from '../../components/ui';
+import { ClientTypeBadges, SortableTh, displayedClientTypes } from '../../components/ui';
 import { stageLabel } from '../../labels';
 import { contactCaption, contactState, formatDay } from '../../utils/format';
 import './ClientsTable.css';
@@ -51,9 +51,10 @@ export default function ClientsTable({ clients, sortBy, sortDir, onSort }) {
                 <td>
                   <div className="cell-stack">
                     <Link
-                      className="client-name"
+                      className="client-name cell-ellipsis"
                       to={`/clients/${client.id}`}
                       onClick={(e) => e.stopPropagation()}
+                      title={client.organizationName ?? client.kcrCode}
                     >
                       {client.organizationName ?? client.kcrCode}
                     </Link>
@@ -63,7 +64,7 @@ export default function ClientsTable({ clients, sortBy, sortDir, onSort }) {
                 <td>
                   <div className="cell-stack">
                     <span>{stageLabel(client.stage)}</span>
-                    <span className="cell-stack-sub">{clientTypeLabel(client.clientType)}</span>
+                    <ClientTypeBadges types={displayedClientTypes(client)} />
                   </div>
                 </td>
                 <td>

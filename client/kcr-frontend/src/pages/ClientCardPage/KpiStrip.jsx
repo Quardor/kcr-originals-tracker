@@ -1,4 +1,4 @@
-import { clientTypeLabel } from '../../components/ui';
+import { ClientTypeBadges, displayedClientTypes } from '../../components/ui';
 import { stageLabel } from '../../labels';
 import { formatPercent } from '../../utils/format';
 import './KpiStrip.css';
@@ -51,7 +51,9 @@ export default function KpiStrip({ client, snapshots }) {
       <div className="kpi">
         <span className="kpi-label">Этап работы</span>
         <span className="kpi-title">{stageLabel(client.stage)}</span>
-        <span className="kpi-note">{clientTypeLabel(client.clientType)}</span>
+        <span className="kpi-note">
+          <ClientTypeBadges types={displayedClientTypes(client)} />
+        </span>
       </div>
 
       <div className="kpi">

@@ -39,7 +39,7 @@ async def client_brief(
             kcr_code=brief.client.kcr_code,
             organization_name=brief.client.organization_name,
             inn=brief.client.inn,
-            client_type=brief.client.client_type.value if brief.client.client_type else None,
+            client_types=[item.value for item in brief.client.client_types],
             stage=brief.client.stage.value,
             assignee_display_name=brief.client.assignee_display_name,
             next_contact_at=brief.client.next_contact_at,

@@ -23,6 +23,8 @@ import ru.quard0r.kcrbackend.imports.model.ImportSession;
 import ru.quard0r.kcrbackend.imports.model.ImportSessionFile;
 import ru.quard0r.kcrbackend.imports.model.ImportSessionStatus;
 import ru.quard0r.kcrbackend.imports.model.ImportType;
+import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
+import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 import ru.quard0r.kcrbackend.imports.repository.ImportRowRepository;
 import ru.quard0r.kcrbackend.imports.repository.ImportSessionFileRepository;
 import ru.quard0r.kcrbackend.imports.repository.ImportSessionRepository;
@@ -392,7 +394,7 @@ public class ImportSessionService
                 .kpp(request.kpp())
                 .organizationName(request.organizationName())
                 .internalId(request.internalId())
-                .clientType(request.clientType())
+                .clientTypes(request.clientTypes())
                 .kcrActive(request.kcrActive())
                 .kcrBlocked(request.kcrBlocked())
                 .tariff(request.tariff())

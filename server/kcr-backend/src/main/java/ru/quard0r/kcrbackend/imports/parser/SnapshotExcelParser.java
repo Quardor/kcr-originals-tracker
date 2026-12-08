@@ -1,4 +1,4 @@
-package ru.quard0r.kcrbackend.imports;
+package ru.quard0r.kcrbackend.imports.parser;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;

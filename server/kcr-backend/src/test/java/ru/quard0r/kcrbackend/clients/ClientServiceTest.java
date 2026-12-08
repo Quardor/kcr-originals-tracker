@@ -28,6 +28,7 @@ import ru.quard0r.kcrbackend.clients.dto.StageUpdateRequest;
 import ru.quard0r.kcrbackend.clients.events.ClientEventService;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
 import ru.quard0r.kcrbackend.clients.model.Client;
+import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
 import ru.quard0r.kcrbackend.common.PageResponse;
@@ -44,12 +45,16 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -255,7 +260,8 @@ class ClientServiceTest {
 
         ClientResponse response = clientService.create(new ClientCreateRequest(
                 "XYZ12345", "123456789012", null, "New Organization",
-                null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null),
+                user(1L, "admin", Role.ADMIN));
 
         assertEquals("XYZ12345", response.kcrCode());
         assertEquals("New Organization", response.organizationName());
@@ -268,13 +274,45 @@ class ClientServiceTest {
     }
 
     @Test
+    void createStoresClientTypesAndWorkStartDate()
+    {
+        when(clientRepository.existsByKcrCode("XYZ12345")).thenReturn(false);
+        when(clientRepository.save(any(Client.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        clientService.create(new ClientCreateRequest(
+                "XYZ12345", "123456789012", null, "New Organization",
+                null, Set.of(ClientType.VIP, ClientType.TECH_PARTNER),
+                null, null, null, null, null, null, null, null, null, LocalDate.of(2026, 1, 15)),
+                user(1L, "admin", Role.ADMIN));
+
+        ArgumentCaptor<Client> captor = ArgumentCaptor.forClass(Client.class);
+        verify(clientRepository).save(captor.capture());
+        assertEquals(Set.of(ClientType.VIP, ClientType.TECH_PARTNER), captor.getValue().getTypes());
+        assertEquals(LocalDate.of(2026, 1, 15), captor.getValue().getWorkStartDate());
+    }
+
+    @Test
+    void createForbidsOperatorSettingWorkStartDate()
+    {
+        DomainException exception = assertThrows(DomainException.class, () -> clientService.create(
+                new ClientCreateRequest(
+                        "XYZ12345", "123456789012", null, "Organization",
+                        null, null, null, null, null, null, null, null, null, null, null,
+                        LocalDate.of(2026, 1, 15)),
+                user(7L, "operator", Role.OPERATOR)));
+        assertEquals(ErrorCode.WORK_START_DATE_CHANGE_FORBIDDEN, exception.getErrorCode());
+        verify(clientRepository, never()).save(any());
+    }
+
+    @Test
     void createRejectsDuplicateKcrCode() {
         when(clientRepository.existsByKcrCode("ABC12345")).thenReturn(true);
 
         DomainException exception = assertThrows(DomainException.class, () -> clientService.create(
                 new ClientCreateRequest(
                         "ABC12345", "123456789012", null, "Organization",
-                        null, null, null, null, null, null, null, null, null, null, null)));
+                        null, null, null, null, null, null, null, null, null, null, null, null),
+                user(1L, "admin", Role.ADMIN)));
         assertEquals(ErrorCode.CLIENT_ALREADY_EXISTS, exception.getErrorCode());
         verify(clientRepository, never()).save(any());
     }
@@ -288,12 +326,113 @@ class ClientServiceTest {
 
         ClientResponse response = clientService.update(1L, new ClientUpdateRequest(
                 null, null, "New Name", null, null, null, null, "new-tariff",
-                null, null, null, null, null, null));
+                null, null, null, null, null, null, null), user(1L, "admin", Role.ADMIN));
 
         assertEquals("New Name", response.organizationName());
         assertEquals("new-tariff", response.tariff());
         assertEquals("ABC12345", response.kcrCode());
         assertEquals("123456789012", response.inn());
+    }
+
+    @Test
+    void updateReplacesClientTypesOnlyWhenSetIsNotEmpty()
+    {
+        Client client = client();
+        client.getTypes().add(ClientType.VIP);
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client));
+        when(clientRepository.save(any(Client.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        clientService.update(1L, new ClientUpdateRequest(
+                null, null, null, null, Set.of(ClientType.WORKS_VIA_MP), null, null, null,
+                null, null, null, null, null, null, null), user(1L, "admin", Role.ADMIN));
+        assertEquals(Set.of(ClientType.WORKS_VIA_MP), client.getTypes());
+
+        clientService.update(1L, new ClientUpdateRequest(
+                null, null, null, null, Set.of(), null, null, null,
+                null, null, null, null, null, null, null), user(1L, "admin", Role.ADMIN));
+        assertEquals(Set.of(ClientType.WORKS_VIA_MP), client.getTypes());
+    }
+
+    @Test
+    void updateAllowsAdminToChangeWorkStartDate()
+    {
+        Client client = client();
+        client.setWorkStartDate(LocalDate.of(2026, 1, 15));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client));
+        when(clientRepository.save(any(Client.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ClientResponse response = clientService.update(1L, new ClientUpdateRequest(
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, LocalDate.of(2026, 3, 1)),
+                user(1L, "admin", Role.ADMIN));
+
+        assertEquals(LocalDate.of(2026, 3, 1), response.workStartDate());
+    }
+
+    @Test
+    void updateKeepsWorkStartDateWhenRequestHasNoDate()
+    {
+        Client client = client();
+        client.setWorkStartDate(LocalDate.of(2026, 1, 15));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client));
+        when(clientRepository.save(any(Client.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ClientResponse response = clientService.update(1L, new ClientUpdateRequest(
+                null, null, "New Name", null, null, null, null, null,
+                null, null, null, null, null, null, null), user(7L, "operator", Role.OPERATOR));
+
+        assertEquals(LocalDate.of(2026, 1, 15), response.workStartDate());
+    }
+
+    @Test
+    void updateForbidsOperatorChangingWorkStartDate()
+    {
+        Client client = client();
+        client.setWorkStartDate(LocalDate.of(2026, 1, 15));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client));
+
+        DomainException exception = assertThrows(DomainException.class, () -> clientService.update(1L,
+                new ClientUpdateRequest(
+                        null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, LocalDate.of(2026, 3, 1)),
+                user(7L, "operator", Role.OPERATOR)));
+        assertEquals(ErrorCode.WORK_START_DATE_CHANGE_FORBIDDEN, exception.getErrorCode());
+    }
+
+    @Test
+    void updateForbidsOperatorSettingWorkStartDateWhenMissing() {
+        Client client = client();
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client));
+
+        DomainException exception = assertThrows(DomainException.class, () -> clientService.update(1L,
+                new ClientUpdateRequest(
+                        null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, LocalDate.of(2026, 3, 1)),
+                user(7L, "operator", Role.OPERATOR)));
+        assertEquals(ErrorCode.WORK_START_DATE_CHANGE_FORBIDDEN, exception.getErrorCode());
+    }
+
+    @Test
+    void getClientMarksClientAsNewcomerWithinSixMonthsOfBusinessToday()
+    {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-11-10T09:00:00Z"), ZoneId.of("UTC"));
+        ClientService service = new ClientService(clientRepository, snapshotRepository,
+                userRepository, eventService, new BusinessDateService(fixedClock, "Europe/Moscow"));
+        Client recent = client();
+        recent.setWorkStartDate(LocalDate.of(2026, 5, 11));
+        Client boundary = client();
+        boundary.setId(2L);
+        boundary.setWorkStartDate(LocalDate.of(2026, 5, 10));
+        Client withoutDate = client();
+        withoutDate.setId(3L);
+        withoutDate.setCreatedAt(LocalDate.of(2026, 9, 1).atStartOfDay().toInstant(ZoneOffset.UTC));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(recent));
+        when(clientRepository.findById(2L)).thenReturn(Optional.of(boundary));
+        when(clientRepository.findById(3L)).thenReturn(Optional.of(withoutDate));
+
+        assertTrue(service.getClient(1L).isNewcomer());
+        assertFalse(service.getClient(2L).isNewcomer());
+        assertFalse(service.getClient(3L).isNewcomer());
     }
 
     @Test
@@ -303,7 +442,8 @@ class ClientServiceTest {
         DomainException exception = assertThrows(DomainException.class, () -> clientService.update(1L,
                 new ClientUpdateRequest(
                         null, null, "   ", null, null, null, null, null,
-                        null, null, null, null, null, null)));
+                        null, null, null, null, null, null, null),
+                user(1L, "admin", Role.ADMIN)));
         assertEquals(ErrorCode.BLANK_ORGANIZATION_NAME, exception.getErrorCode());
         verify(clientRepository, never()).save(any());
     }
@@ -314,18 +454,20 @@ class ClientServiceTest {
 
         assertThrows(DomainException.class, () -> clientService.update(42L, new ClientUpdateRequest(
                 null, null, "New Name", null, null, null, null, null,
-                null, null, null, null, null, null)));
+                null, null, null, null, null, null, null), user(1L, "admin", Role.ADMIN)));
     }
 
     @Test
     void takeAssignsFreeInPoolClientSetsFirstCallStageAndRecordsEvents()
     {
         User operator = user(7L, "operator", Role.OPERATOR);
+        Client free = client();
+        free.setStage(WorkStage.IN_POOL);
         Client assigned = client();
         assigned.setAssignee(operator);
         assigned.setStage(WorkStage.FIRST_CALL);
-        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(1);
-        when(clientRepository.findById(1L)).thenReturn(Optional.of(assigned));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(free), Optional.of(assigned));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(1);
 
         ClientResponse response = clientService.take(1L, operator);
 
@@ -339,12 +481,52 @@ class ClientServiceTest {
     }
 
     @Test
+    void takeSetsFirstCallStageForNotInWorkClientAndRecordsStageChanged()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client free = client();
+        free.setStage(WorkStage.NOT_IN_WORK);
+        Client assigned = client();
+        assigned.setAssignee(operator);
+        assigned.setStage(WorkStage.FIRST_CALL);
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(free), Optional.of(assigned));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(1);
+
+        ClientResponse response = clientService.take(1L, operator);
+
+        assertEquals(WorkStage.FIRST_CALL, response.stage());
+        verify(eventService).record(assigned, operator, ClientEventType.ASSIGNEE_CHANGED,
+                "Взят в работу: operator");
+        verify(eventService).record(assigned, operator, ClientEventType.STAGE_CHANGED,
+                "Этап: NOT_IN_WORK → FIRST_CALL");
+    }
+
+    @Test
+    void takeKeepsWorkingStageAndSkipsStageChangedEvent()
+    {
+        User operator = user(7L, "operator", Role.OPERATOR);
+        Client free = client();
+        free.setStage(WorkStage.SECOND_CALL);
+        Client taken = client();
+        taken.setAssignee(operator);
+        taken.setStage(WorkStage.SECOND_CALL);
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(free), Optional.of(taken));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.SECOND_CALL)).thenReturn(1);
+
+        ClientResponse response = clientService.take(1L, operator);
+
+        assertEquals(7L, response.assigneeId());
+        assertEquals(WorkStage.SECOND_CALL, response.stage());
+        verify(eventService).record(taken, operator, ClientEventType.ASSIGNEE_CHANGED,
+                "Взят в работу: operator");
+        verify(eventService, never()).record(any(), any(), ArgumentMatchers.eq(ClientEventType.STAGE_CHANGED), any());
+    }
+
+    @Test
     void takeThrowsForClientTakenByAnotherOperator() {
         User operator = user(7L, "operator", Role.OPERATOR);
-        Client taken = client();
-        taken.setAssignee(user(8L, "other", Role.OPERATOR));
-        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
-        when(clientRepository.findById(1L)).thenReturn(Optional.of(taken));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(client()));
+        when(clientRepository.takeIfFree(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(1L, operator));
@@ -353,26 +535,27 @@ class ClientServiceTest {
     }
 
     @Test
-    void takeThrowsForClientOutsidePool()
-    {
+    void takeThrowsForAlreadyAssignedClient() {
         User operator = user(7L, "operator", Role.OPERATOR);
-        when(clientRepository.takeIfFreeInPool(1L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
-        when(clientRepository.findById(1L)).thenReturn(Optional.of(client()));
+        Client taken = client();
+        taken.setAssignee(user(8L, "other", Role.OPERATOR));
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(taken));
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(1L, operator));
-        assertEquals(ErrorCode.CLIENT_NOT_IN_POOL, exception.getErrorCode());
+        assertEquals(ErrorCode.CLIENT_ALREADY_TAKEN, exception.getErrorCode());
+        verify(clientRepository, never()).takeIfFree(any(), any(), any());
         verify(eventService, never()).record(any(), any(), any(), any());
     }
 
     @Test
     void takeThrowsForUnknownClient() {
-        when(clientRepository.takeIfFreeInPool(42L, 7L, WorkStage.FIRST_CALL)).thenReturn(0);
         when(clientRepository.findById(42L)).thenReturn(Optional.empty());
 
         DomainException exception = assertThrows(DomainException.class,
                 () -> clientService.take(42L, user(7L, "operator", Role.OPERATOR)));
         assertEquals(ErrorCode.CLIENT_NOT_FOUND, exception.getErrorCode());
+        verify(clientRepository, never()).takeIfFree(any(), any(), any());
     }
 
     @Test

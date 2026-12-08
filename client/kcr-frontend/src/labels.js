@@ -118,7 +118,7 @@ export function formatDateTime(iso) {
 
 /* ---------- AI-сервис (kcr-ml) ---------- */
 
-/** Категории динамики (DynamicsCategory, §11.2 ARCHITECTURE.md бэкенда). */
+/** Категории динамики — значения совпадают с enum DynamicsCategory бэкенда (snapshots/model). */
 export const DYNAMICS_CATEGORY_LABELS = {
   NO_DEBT: 'Всё передано',
   FIRST_OCCURRENCE: 'Впервые появились',

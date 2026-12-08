@@ -17,13 +17,11 @@ from kcr_ml.domain.model import (
     ClaimStatus,
     ClaimView,
     ClientQuery,
-    ClientsOverview,
     ClientView,
     DebtFilterClientView,
     ItemsPage,
     Page,
     SnapshotView,
-    TabularData,
     TakenInWorkClientView,
 )
 
@@ -95,15 +93,6 @@ class DataSourcePort(Protocol):
     async def list_clients(self, query: ClientQuery) -> Page: ...
     async def get_client(self, client_id: int) -> ClientView | None: ...
     async def list_snapshots(self, client_id: int, reporting_period: str | None = None) -> list[SnapshotView]: ...
-    async def load_clients_overview(self) -> ClientsOverview:
-        """The whole client directory plus snapshot histories in one call (GET /api/v1/clients/overview).
-
-        ``clients`` is the full directory visible to the acting user (the same
-        visibility as ``list_clients``); ``snapshots_by_client`` maps clientId →
-        history ordered by date, then id. This is the load-all path of
-        analytics and report export — no cap, no pagination.
-        """
-        ...
 
     async def list_snapshots_bulk(
         self,
@@ -139,14 +128,3 @@ class DataSourcePort(Protocol):
     ) -> list[DebtFilterClientView]:
         """Worklist preview by debt criteria (POST /api/v1/worklist/preview — a read-only query)."""
         ...
-
-
-# --------------------------------------------------------------------------------------
-# Excel export port
-# --------------------------------------------------------------------------------------
-
-
-class ExcelExporterPort(Protocol):
-    """Render one or more tables into an xlsx workbook."""
-
-    def export(self, tables: Sequence[TabularData]) -> bytes: ...

@@ -3,13 +3,17 @@ import { openChatSocket } from '../../api/ai';
 import { errorMessage } from '../../api/errors';
 import { ErrorBox, PageHeader, Spinner } from '../../components/ui';
 import { aiToolLabel } from '../../labels';
+import { useAuth } from '../../auth/AuthContext.jsx';
+import * as chatStore from './chatStore';
 import './AiChatPage.css';
 
 /**
  * UC-1: чат с AI-помощником (WebSocket /api/v1/ai/chat через kcr-backend, протокол §7
- * ARCHITECTURE.md kcr-ml). История — в памяти соединения: переподключение начинает новую
- * сессию. Ответы стримятся порциями (assistant_delta), выборки данных приходят отдельным
- * кадром data и рендерятся таблицей — числа всегда из источника, не из текста LLM.
+ * ARCHITECTURE.md kcr-ml). История диалога хранится в localStorage пользователя
+ * (chatStore.js): смена вкладки и переподключение не теряют переписку — kcr-ml привязывает
+ * сессию к conversation_id, который уходит в каждом кадре user_message. Ответы стримятся
+ * порциями (assistant_delta), выборки данных приходят отдельным кадром data и рендерятся
+ * таблицей — числа всегда из источника, не из текста LLM.
  */
 
 const EXAMPLES = [
@@ -21,16 +25,21 @@ const EXAMPLES = [
 let nextMessageId = 1;
 
 export default function AiChatPage() {
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [connected, setConnected] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState(null);
   const [connecting, setConnecting] = useState(true);
+  const [turnEndEpoch, setTurnEndEpoch] = useState(0);
   const socketRef = useRef(null);
   const assistantIdRef = useRef(null);
   const logRef = useRef(null);
   const connectAttemptRef = useRef(0);
+  const conversationIdRef = useRef(null);
+  const messagesRef = useRef([]);
 
   const scrollDown = useCallback(() => {
     requestAnimationFrame(() => {
@@ -58,6 +67,36 @@ export default function AiChatPage() {
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, text: m.text + chunk, status: null } : m)));
     scrollDown();
   }, [ensureAssistant, scrollDown]);
+
+  // Зеркало сообщений для persist по завершении хода (assistant_done / error):
+  // в момент кадра state ещё не перерисован, берём зафиксированный список.
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // Монтирование страницы (например, возврат на вкладку чата): подтягиваем сохранённую
+  // историю и conversation_id сессии. Идентификаторы сообщений переназначаем —
+  // nextMessageId живёт с модулем и может пересекаться с сохранёнными.
+  useEffect(() => {
+    if (userId == null) return undefined;
+    conversationIdRef.current = chatStore.getConversationId(userId);
+    const stored = chatStore.load(userId);
+    if (stored.length > 0) {
+      setMessages(stored.map((message) => ({ ...message, id: nextMessageId++ })));
+    }
+    return undefined;
+  }, [userId]);
+
+  const persistMessages = useCallback((list = messagesRef.current) => {
+    if (userId == null) return;
+    chatStore.save(userId, list);
+  }, [userId]);
+
+  // Ход завершён (assistant_done / error): фиксируем историю после перерисовки, когда
+  // все сообщения хода уже в state. На каждый assistant_delta не сохраняем.
+  useEffect(() => {
+    if (turnEndEpoch > 0) persistMessages();
+  }, [turnEndEpoch, persistMessages]);
 
   const connect = useCallback(async () => {
     const attempt = ++connectAttemptRef.current;
@@ -108,11 +147,13 @@ export default function AiChatPage() {
         case 'assistant_done':
           setStreaming(false);
           assistantIdRef.current = null;
+          setTurnEndEpoch((epoch) => epoch + 1); // ход завершён — фиксируем историю
           break;
         case 'error':
           setStreaming(false);
           assistantIdRef.current = null;
           setError(`${frame.message} (${frame.code})`);
+          setTurnEndEpoch((epoch) => epoch + 1); // ошибка тоже завершает ход
           break;
         default:
           break;
@@ -150,15 +191,23 @@ export default function AiChatPage() {
     if (!content || !socket || socket.readyState !== WebSocket.OPEN || streaming) return;
     setError(null);
     assistantIdRef.current = null;
-    setMessages((prev) => [...prev, { id: nextMessageId++, role: 'user', text: content }]);
+    const userMessage = { id: nextMessageId++, role: 'user', text: content };
+    setMessages((prev) => [...prev, userMessage]);
     setInput('');
-    socket.send(JSON.stringify({ type: 'user_message', content }));
+    // conversation_id привязывает ход к сессии в kcr-ml: диалог переживает reconnect.
+    socket.send(JSON.stringify({
+      type: 'user_message',
+      content,
+      conversation_id: conversationIdRef.current,
+    }));
+    persistMessages([...messagesRef.current, userMessage]);
     scrollDown();
   };
 
   const reconnect = () => {
     // Обработчики старого сокета снимаем: его onclose пришёл бы уже во время нового
-    // подключения и сбросил бы connected/connecting у нового.
+    // подключения и сбросил бы connected/connecting у нового. История и conversation_id
+    // сохраняются (chatStore) — kcr-ml продолжит ту же сессию.
     const socket = socketRef.current;
     if (socket) {
       socket.onopen = null;
@@ -166,8 +215,20 @@ export default function AiChatPage() {
       socket.onclose = null;
       socket.close(1000);
     }
-    setMessages([]); // новая сессия = новая история
     connect();
+  };
+
+  // «Новый чат»: чистит сохранённую историю и открывает новую сессию в kcr-ml
+  // (новый conversation_id). Живое соединение не рвём — следующий user_message
+  // просто унесёт новый conversation_id.
+  const startNewChat = () => {
+    if (userId != null) {
+      conversationIdRef.current = chatStore.resetConversation(userId);
+    }
+    assistantIdRef.current = null;
+    setMessages([]);
+    setStreaming(false);
+    setError(null);
   };
 
   const onKeyDown = (event) => {
@@ -189,6 +250,7 @@ export default function AiChatPage() {
                 {connected ? 'на связи' : 'нет соединения'}
               </span>
             )}
+            <button type="button" className="btn btn-ghost" onClick={startNewChat}>Новый чат</button>
             {!connected && !connecting && (
               <button type="button" className="btn btn-ghost" onClick={reconnect}>Переподключиться</button>
             )}

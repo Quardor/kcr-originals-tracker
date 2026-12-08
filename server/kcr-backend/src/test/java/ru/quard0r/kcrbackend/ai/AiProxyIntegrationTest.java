@@ -5,7 +5,6 @@ import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.mockwebserver.SocketPolicy;
-import okio.Buffer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,13 +31,11 @@ import java.util.regex.Pattern;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.matchesPattern;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,8 +43,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class AiProxyIntegrationTest {
 
-    private static final String XLSX_MEDIA_TYPE =
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final Pattern ACCESS_TOKEN_PATTERN =
             Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
     private static final AtomicReference<Function<RecordedRequest, MockResponse>> mlBehaviour =
@@ -111,7 +106,7 @@ class AiProxyIntegrationTest {
     void anonymousRequestsNeverReachMl() throws Exception {
         int requestsBefore = ml.getRequestCount();
 
-        mockMvc.perform(get("/api/v1/ai/analytics/summary"))
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(containsString("AUTHENTICATION_REQUIRED")));
 
@@ -132,7 +127,7 @@ class AiProxyIntegrationTest {
         String operatorToken = registerAndLogin(username, false);
         mlBehaviour.set(request -> json(200, "{\"total\":3}"));
 
-        mockMvc.perform(get("/api/v1/ai/analytics/top-debt?limit=25")
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -140,7 +135,7 @@ class AiProxyIntegrationTest {
 
         RecordedRequest recorded = ml.takeRequest();
         assertEquals("GET", recorded.getMethod());
-        assertEquals("/api/v1/ai/analytics/top-debt?limit=25", recorded.getPath());
+        assertEquals("/api/v1/ai/clients/42/brief", recorded.getPath());
         assertEquals(internalToken(), recorded.getHeader("X-Internal-Token"));
         assertEquals(String.valueOf(userId(username)), recorded.getHeader("X-Kcr-User-Id"));
         assertEquals("OPERATOR", recorded.getHeader("X-Kcr-User-Role"));
@@ -172,30 +167,6 @@ class AiProxyIntegrationTest {
     }
 
     @Test
-    void xlsxExportKeepsBinaryBodyAndHeaders() throws Exception {
-        String adminToken = registerAndLogin("ai-xls-" + suffix(), true);
-        byte[] workbook = new byte[]{'P', 'K', 3, 4, 0, (byte) 0xFF, (byte) 0xFE, 'x', 'l', 's'};
-        String disposition = "attachment; filename=\"report.xlsx\"";
-        mlBehaviour.set(request -> new MockResponse()
-                .setResponseCode(200)
-                .setHeader("Content-Type", XLSX_MEDIA_TYPE)
-                .setHeader("Content-Disposition", disposition)
-                .setHeader("Connection", "close")
-                .setBody(new Buffer().write(workbook)));
-
-        MvcResult result = mockMvc.perform(post("/api/v1/ai/export/xlsx")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kind\":\"analytics_summary\"}"))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", disposition))
-                .andExpect(content().contentType(XLSX_MEDIA_TYPE))
-                .andReturn();
-
-        assertArrayEquals(workbook, result.getResponse().getContentAsByteArray());
-    }
-
-    @Test
     void operatorIsRefusedByBackendOnAdminRoutes() throws Exception {
         String operatorToken = registerAndLogin("ai-ops-" + suffix(), false);
         int requestsBefore = ml.getRequestCount();
@@ -204,12 +175,6 @@ class AiProxyIntegrationTest {
                         .header("Authorization", "Bearer " + operatorToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"prompt\":\"кто в приоритете\"}"))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(post("/api/v1/ai/export/xlsx")
-                        .header("Authorization", "Bearer " + operatorToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kind\":\"analytics_summary\"}"))
                 .andExpect(status().isForbidden());
 
         assertEquals(requestsBefore, ml.getRequestCount());
@@ -246,7 +211,7 @@ class AiProxyIntegrationTest {
         mlBehaviour.set(request -> json(401,
                 "{\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"kcr-backend rejected the token\"}"));
 
-        mockMvc.perform(get("/api/v1/ai/analytics/summary")
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(containsString("\"code\":\"AUTHENTICATION_REQUIRED\"")));
@@ -254,7 +219,7 @@ class AiProxyIntegrationTest {
         mlBehaviour.set(request -> json(401,
                 "{\"code\":\"INTERNAL_TOKEN_REJECTED\",\"message\":\"Internal service authentication failed\"}"));
 
-        mockMvc.perform(get("/api/v1/ai/analytics/summary")
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(content().string(containsString("\"code\":\"AI_SERVICE_UNAVAILABLE\"")));

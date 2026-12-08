@@ -525,4 +525,73 @@ class DynamicsServiceTest
         assertNull(debtInfo.totalDocuments());
         assertEquals(DynamicsCategory.NO_DEBT, debtInfo.dynamicsCategory());
     }
+
+    @Test
+    void classify_newcomerRiskWhenWorkStartDateIsFiveMonthsAnd29DaysBeforeSnapshot()
+    {
+        Client client = Client.builder()
+                .id(100L)
+                .workStartDate(LocalDate.of(2025, 10, 17))
+                .createdAt(LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC))
+                .build();
+        DocumentTransferSnapshot s = debtSnapshot();
+
+        assertEquals(DynamicsCategory.NEWCOMER_RISK,
+                dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
+    }
+
+    @Test
+    void classify_notNewcomerWhenWorkStartDateIsExactlySixMonthsBeforeSnapshot()
+    {
+        Client client = Client.builder()
+                .id(100L)
+                .workStartDate(LocalDate.of(2025, 10, 15))
+                .createdAt(LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC))
+                .build();
+        DocumentTransferSnapshot s = debtSnapshot();
+
+        assertEquals(DynamicsCategory.FIRST_OCCURRENCE,
+                dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
+        assertFalse(DynamicsService.isNewcomer(
+                NewcomerPolicy.startInstant(client.getWorkStartDate(), client.getCreatedAt()),
+                LocalDate.of(2026, 4, 15)));
+    }
+
+    @Test
+    void classify_fallsBackToCreatedAtWhenWorkStartDateMissing()
+    {
+        Client client = Client.builder()
+                .id(100L)
+                .createdAt(LocalDate.of(2026, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC))
+                .build();
+        DocumentTransferSnapshot s = debtSnapshot();
+
+        assertEquals(DynamicsCategory.NEWCOMER_RISK,
+                dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
+    }
+
+    @Test
+    void classify_prefersWorkStartDateOverCreated_at()
+    {
+        Client client = Client.builder()
+                .id(100L)
+                .workStartDate(LocalDate.of(2020, 1, 1))
+                .createdAt(LocalDate.of(2026, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC))
+                .build();
+        DocumentTransferSnapshot s = debtSnapshot();
+
+        assertEquals(DynamicsCategory.FIRST_OCCURRENCE,
+                dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
+    }
+
+    private DocumentTransferSnapshot debtSnapshot()
+    {
+        return DocumentTransferSnapshot.builder()
+                .id(1L)
+                .reportingPeriod("2026-Q1")
+                .snapshotDate(LocalDate.of(2026, 4, 15))
+                .totalDocuments(10)
+                .notTransferredDocuments(1)
+                .build();
+    }
 }

@@ -3,12 +3,11 @@
 Pure Python dataclasses and enums mirroring the read-only API contract of
 kcr-backend (its ARCHITECTURE.md §11): clients, document transfer snapshots,
 client events, claims and sanctions. Enum values match backend enums verbatim.
-No framework, HTTP, LLM SDK or pandas imports are allowed here.
+No framework, HTTP or LLM SDK imports are allowed here.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -16,7 +15,7 @@ from typing import Self
 
 
 class ClientType(StrEnum):
-    """clients.client_type — VIP is expressed through this enum (no separate flag)."""
+    """One manual value of clients.clientTypes; auto NEWCOMER (isNewcomer) joins the set."""
 
     VIP = "VIP"
     TECH_PARTNER = "TECH_PARTNER"
@@ -93,7 +92,13 @@ class DynamicsCategory(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ClientView:
-    """Client directory card (backend ClientResponse)."""
+    """Client directory card (backend ClientResponse).
+
+    ``client_types`` is the displayed type set: the manual ``clientTypes`` of the
+    payload plus the auto newcomer (``isNewcomer`` computed by kcr-backend from
+    the work start date) — the union is applied by the backend API parser, so
+    consumers see the final set the user sees in the main interface.
+    """
 
     id: int
     kcr_code: str
@@ -101,7 +106,7 @@ class ClientView:
     organization_name: str
     kpp: str | None = None
     internal_id: str | None = None
-    client_type: ClientType | None = None
+    client_types: tuple[ClientType, ...] = ()
     kcr_active: bool | None = None
     kcr_blocked: bool | None = None
     tariff: str | None = None
@@ -119,7 +124,7 @@ class ClientView:
 
     @property
     def is_vip(self) -> bool:
-        return self.client_type == ClientType.VIP
+        return ClientType.VIP in self.client_types
 
     @property
     def in_work(self) -> bool:
@@ -159,20 +164,6 @@ class SnapshotView:
         if not self.total_documents:
             return None
         return round(self.not_transferred_documents * 100.0 / self.total_documents, 2)
-
-
-@dataclass(frozen=True, slots=True)
-class ClientsOverview:
-    """The whole client directory with snapshot histories (backend GET /api/v1/clients/overview).
-
-    ``clients`` is the full directory visible to the user (same visibility rules
-    as the paged listing); ``snapshots_by_client`` maps clientId → history
-    ordered by snapshot date, then id. Clients without snapshots are absent
-    from the mapping.
-    """
-
-    clients: tuple[ClientView, ...]
-    snapshots_by_client: Mapping[int, list[SnapshotView]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,7 +279,7 @@ JsonValue = str | int | float | bool | None
 
 @dataclass(frozen=True, slots=True)
 class TabularData:
-    """Table for the client UI / Excel export — numbers and strings from the data source only."""
+    """Table for the client UI (chat ``data`` frame) — numbers and strings from the data source only."""
 
     title: str
     columns: tuple[Column, ...]
@@ -327,10 +318,14 @@ class Page:
 
 @dataclass(frozen=True, slots=True)
 class ClientQuery:
-    """Filters of the backend client directory (GET /api/v1/clients)."""
+    """Filters of the backend client directory (GET /api/v1/clients).
+
+    ``client_types`` is "any of": the backend matches clients having at least
+    one of the values (auto newcomers count as NEWCOMER server-side).
+    """
 
     search: str | None = None
-    client_type: ClientType | None = None
+    client_types: tuple[ClientType, ...] = ()
     stage: WorkStage | None = None
     assignee_id: int | None = None
     unassigned: bool | None = None

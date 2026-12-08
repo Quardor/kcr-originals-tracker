@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createClient, fetchClient, updateClient } from '../../api/clients';
 import { errorMessage } from '../../api/errors';
+import { useAuth } from '../../auth/AuthContext';
 import { ErrorBox, PageHeader, Spinner } from '../../components/ui';
 import './ClientFormPage.css';
 
+// Ручные типы клиента; «Новичок» сервер дополнительно ставит сам по дате начала
+// работы (isNewcomer в DTO) — отображается объединение обоих наборов.
 const CLIENT_TYPES = [
-  { value: '', label: '— не указан —' },
   { value: 'VIP', label: 'VIP' },
   { value: 'TECH_PARTNER', label: 'Технологический партнёр' },
   { value: 'WORKS_VIA_MP', label: 'Работает через маркетплейс' },
@@ -16,10 +18,15 @@ const CLIENT_TYPES = [
 const KCR_CODE_PATTERN = /^[A-Z]{3}\d{5}$/;
 const INN_PATTERN = /^(\d{10}|\d{12})$/;
 const KPP_PATTERN = /^\d{9}$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Email — печатные ASCII (local@domain.tld): кириллица и пробелы не допускаются,
+// бэкенд (@Email) принимает только ASCII.
+const EMAIL_PATTERN = /^[\x21-\x7E]+@[\x21-\x7E]+\.[\x21-\x7E]+$/;
 
 // Булевы поля клиента nullable: '' → нет данных (null), иначе true/false.
 const boolFromForm = (value) => (value === '' ? null : value === 'true');
+
+// Набор без порядка: сравнение выбранных типов с исходными (контракт — «любой из»).
+const typesKey = (types) => JSON.stringify([...(types ?? [])].sort());
 
 function Field({ label, required = false, hint, children }) {
   return (
@@ -38,6 +45,7 @@ export default function ClientFormPage() {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
 
   const [form, setForm] = useState({
     kcrCode: '',
@@ -45,7 +53,8 @@ export default function ClientFormPage() {
     kpp: '',
     organizationName: '',
     internalId: '',
-    clientType: '',
+    clientTypes: [],
+    workStartDate: '',
     kcrActive: '',
     kcrBlocked: '',
     tariff: '',
@@ -57,6 +66,8 @@ export default function ClientFormPage() {
     contactEmail: '',
   });
   const [original, setOriginal] = useState(null);
+  // Автоматический «Новичок» (isNewcomer) виден подсказкой, сам полем не управляется.
+  const [autoNewcomer, setAutoNewcomer] = useState(false);
   const [loading, setLoading] = useState(isEdit);
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -74,7 +85,8 @@ export default function ClientFormPage() {
           kpp: client.kpp ?? '',
           organizationName: client.organizationName ?? '',
           internalId: client.internalId ?? '',
-          clientType: client.clientType ?? '',
+          clientTypes: Array.isArray(client.clientTypes) ? client.clientTypes : [],
+          workStartDate: client.workStartDate ?? '',
           kcrActive: client.kcrActive === null || client.kcrActive === undefined ? '' : String(client.kcrActive),
           kcrBlocked: client.kcrBlocked === null || client.kcrBlocked === undefined ? '' : String(client.kcrBlocked),
           tariff: client.tariff ?? '',
@@ -86,6 +98,7 @@ export default function ClientFormPage() {
           contactEmail: client.contactEmail ?? '',
         };
         setForm(value);
+        setAutoNewcomer(client.isNewcomer === true);
         // kcrCode неизменяем (нет в DTO PATCH) — в diff не участвует.
         setOriginal({ ...value, kcrCode: undefined });
       })
@@ -103,6 +116,15 @@ export default function ClientFormPage() {
   const set = (name) => (event) => {
     const { value } = event.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const toggleType = (value) => {
+    setForm((prev) => ({
+      ...prev,
+      clientTypes: prev.clientTypes.includes(value)
+        ? prev.clientTypes.filter((t) => t !== value)
+        : [...prev.clientTypes, value],
+    }));
   };
 
   const parsedFlags = useMemo(
@@ -136,7 +158,7 @@ export default function ClientFormPage() {
       errors.kpp = 'КПП — 9 цифр';
     }
     if (form.contactEmail.trim() && !EMAIL_PATTERN.test(form.contactEmail.trim())) {
-      errors.contactEmail = 'Некорректный email';
+      errors.contactEmail = 'Email — только латинские буквы, цифры и знаки без пробелов (например user@example.com)';
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
@@ -151,6 +173,8 @@ export default function ClientFormPage() {
       body.organizationName = form.organizationName.trim();
       body.kcrActive = boolFromForm(form.kcrActive);
       body.kcrBlocked = boolFromForm(form.kcrBlocked);
+      body.clientTypes = [...form.clientTypes];
+      if (isAdmin && form.workStartDate) body.workStartDate = form.workStartDate;
     } else {
       // PATCH: null = «не менять»; пустое поле в форме тоже означает «не менять»,
       // очистить значение через PATCH нельзя (контракт бэкенда).
@@ -161,6 +185,12 @@ export default function ClientFormPage() {
       }
       if (form.kcrActive !== original.kcrActive) body.kcrActive = boolFromForm(form.kcrActive);
       if (form.kcrBlocked !== original.kcrBlocked) body.kcrBlocked = boolFromForm(form.kcrBlocked);
+      if (typesKey(form.clientTypes) !== typesKey(original.clientTypes)) body.clientTypes = [...form.clientTypes];
+      // Дату начала работы правит только админ; пустое поле — «не менять»
+      // (стереть дату через API нельзя по контракту).
+      if (isAdmin && form.workStartDate && form.workStartDate !== original.workStartDate) {
+        body.workStartDate = form.workStartDate;
+      }
     }
 
     const optional = (name, transform = (v) => v) => {
@@ -172,7 +202,6 @@ export default function ClientFormPage() {
 
     optional('kpp');
     optional('internalId');
-    optional('clientType');
     optional('tariff');
     optional('ekbTravelTime');
     optional('manager');
@@ -248,12 +277,31 @@ export default function ClientFormPage() {
           <Field label="Внутренний ID / лицевой счёт">
             <input value={form.internalId} onChange={set('internalId')} />
           </Field>
-          <Field label="Тип клиента">
-            <select value={form.clientType} onChange={set('clientType')}>
+          <div className="field">
+            <span>
+              Тип клиента
+              <span className="field-hint"> — можно выбрать несколько</span>
+            </span>
+            <div className="checkbox-group" role="group" aria-label="Тип клиента">
               {CLIENT_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
+                <label key={t.value} className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={form.clientTypes.includes(t.value)}
+                    onChange={() => toggleType(t.value)}
+                  />
+                  {t.label}
+                </label>
               ))}
-            </select>
+            </div>
+            {autoNewcomer && (
+              <span className="field-hint">
+                «Новичок» также проставляется автоматически по дате начала работы.
+              </span>
+            )}
+          </div>
+          <Field label="Дата начала работы" hint={isAdmin ? 'ГГГГ-ММ-ДД' : 'меняет только администратор'}>
+            <input type="date" value={form.workStartDate} onChange={set('workStartDate')} disabled={!isAdmin} />
           </Field>
           <Field label="KCR действует">
             <select value={form.kcrActive} onChange={set('kcrActive')}>

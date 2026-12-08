@@ -4,7 +4,7 @@ import { FiltersToggle, SearchField, SelectField } from '../../components/ui';
 
 export const DEFAULT_FILTERS = {
   search: '',
-  clientType: '',
+  clientTypes: [],
   dynamicsCategory: '',
   hasDebt: true,
   minDebt: 1,
@@ -21,10 +21,7 @@ export const CLIENT_TYPE_LABELS = {
   NEWCOMER: 'Новичок',
 };
 
-const CLIENT_TYPES = [
-  { value: '', label: 'Любой' },
-  ...Object.entries(CLIENT_TYPE_LABELS).map(([value, label]) => ({ value, label })),
-];
+const CLIENT_TYPES = Object.entries(CLIENT_TYPE_LABELS).map(([value, label]) => ({ value, label }));
 
 /** Запрос для предпросмотра/закрепления списка: пустые поля уходят в null (критерий выключен). */
 export function buildCallListFilters(filters) {
@@ -37,7 +34,7 @@ export function buildCallListFilters(filters) {
       filters.maxUntransferredPercent !== '' ? Number(filters.maxUntransferredPercent) : null,
     lowDynamics: filters.lowDynamics,
     dynamicsCategory: filters.dynamicsCategory || null,
-    clientType: filters.clientType || null,
+    clientTypes: filters.clientTypes.length > 0 ? [...filters.clientTypes] : null,
     search: filters.search.trim() || null,
   };
 }
@@ -46,6 +43,13 @@ export function buildCallListFilters(filters) {
 export default function CallListFilters({ values, onChange, onSubmit, submitting }) {
   const [open, setOpen] = useState(true);
 
+  const toggleType = (value) => {
+    const next = values.clientTypes.includes(value)
+      ? values.clientTypes.filter((t) => t !== value)
+      : [...values.clientTypes, value];
+    onChange('clientTypes', next);
+  };
+
   const activeCount = [
     values.hasDebt,
     values.minDebt !== '',
@@ -53,7 +57,7 @@ export default function CallListFilters({ values, onChange, onSubmit, submitting
     values.maxUntransferredPercent !== '',
     values.lowDynamics,
     values.dynamicsCategory,
-    values.clientType,
+    values.clientTypes.length > 0,
   ].filter(Boolean).length;
 
   return (
@@ -77,12 +81,21 @@ export default function CallListFilters({ values, onChange, onSubmit, submitting
 
       {open && (
         <div className="filters-panel">
-          <SelectField
-            label="Тип клиента"
-            value={values.clientType}
-            onChange={(v) => onChange('clientType', v)}
-            options={CLIENT_TYPES}
-          />
+          <div className="field">
+            <span>Тип клиента</span>
+            <div className="checkbox-group" role="group" aria-label="Тип клиента">
+              {CLIENT_TYPES.map((t) => (
+                <label key={t.value} className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={values.clientTypes.includes(t.value)}
+                    onChange={() => toggleType(t.value)}
+                  />
+                  {t.label}
+                </label>
+              ))}
+            </div>
+          </div>
           <SelectField
             label="Категория динамики"
             value={values.dynamicsCategory}

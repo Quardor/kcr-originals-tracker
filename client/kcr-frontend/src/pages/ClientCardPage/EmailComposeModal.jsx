@@ -24,7 +24,6 @@ function displaySubject(subject, client) {
  */
 export default function EmailComposeModal({ client, initial, onClose, onCreated }) {
   const [templates, setTemplates] = useState(null);
-  const [defaults, setDefaults] = useState({});
   const [loadError, setLoadError] = useState(null);
   const [templateCode, setTemplateCode] = useState(initial?.templateCode ?? '');
   const [recipient, setRecipient] = useState(initial?.recipientEmail ?? client?.contactEmail ?? '');
@@ -38,7 +37,6 @@ export default function EmailComposeModal({ client, initial, onClose, onCreated 
       .then((data) => {
         if (cancelled) return;
         setTemplates(data.templates);
-        setDefaults(data.defaults ?? {});
         if (!initial?.templateCode && data.templates?.length > 0) {
           setTemplateCode(data.templates[0].code);
         }
@@ -54,8 +52,7 @@ export default function EmailComposeModal({ client, initial, onClose, onCreated 
 
   const template = templates?.find((t) => t.code === templateCode) ?? null;
 
-  // Введённое значение приоритетнее префилла из defaults (period/deadline всегда пустые).
-  const extraValue = (key) => extras[key] ?? defaults[key] ?? '';
+  const extraValue = (key) => extras[key] ?? '';
 
   const setExtra = (key, value) => {
     setExtras((prev) => ({ ...prev, [key]: value }));

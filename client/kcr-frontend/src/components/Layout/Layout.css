@@ -94,6 +94,7 @@
 }
 
 .nav a:focus-visible,
+.header-menu a:focus-visible,
 .header-logout:focus-visible,
 .brand:focus-visible {
   outline-color: var(--color-lime);
@@ -107,6 +108,58 @@
   gap: var(--space-3);
   margin-left: auto;
   flex-shrink: 0;
+  position: relative;
+}
+
+.header-user.has-menu {
+  cursor: pointer;
+}
+
+/* ---------- Выпадающее меню аккаунта (Администрирование / Импорт) ---------- */
+
+.header-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 30;
+  min-width: 220px;
+  padding: 6px 0;
+  background: var(--color-brand-darkest);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  cursor: default;
+}
+
+.header-menu a {
+  position: relative;
+  display: block;
+  padding: 10px 16px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.header-menu a:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.header-menu a.active {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.header-menu a.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--color-lime);
 }
 
 .avatar {

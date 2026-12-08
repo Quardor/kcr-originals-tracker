@@ -14,7 +14,6 @@ from kcr_ml.domain.model import (
     ClaimView,
     ClientEventType,
     ClientQuery,
-    ClientsOverview,
     ClientType,
     ClientView,
     DebtFilterClientView,
@@ -145,11 +144,17 @@ def default_directory_claims(clients: list[ClientView], claims: list[ClaimView])
     ]
 
 
-def _client(n: int, kcr: str, name: str, client_type: ClientType | None = None, **kw: Any) -> ClientView:
+def _client(
+    n: int,
+    kcr: str,
+    name: str,
+    client_types: ClientType | tuple[ClientType, ...] | None = None,
+    **kw: Any,
+) -> ClientView:
     defaults: dict[str, Any] = {
         "inn": f"77000000{n:02d}",
         "organization_name": name,
-        "client_type": client_type,
+        "client_types": (client_types,) if isinstance(client_types, ClientType) else tuple(client_types or ()),
         "stage": WorkStage.NOT_IN_WORK,
         "created_at": LONG_AGO,
     }
@@ -158,19 +163,6 @@ def _client(n: int, kcr: str, name: str, client_type: ClientType | None = None, 
 
 
 Universe = tuple[list[ClientView], list[SnapshotView], list[EventView], list[ClaimView]]
-
-
-def synthetic_clients(count: int, *, id_start: int = 1) -> list[ClientView]:
-    """Plain clients without snapshots — for large-directory tests (item 41)."""
-    return [
-        ClientView(
-            id=id_start + index,
-            kcr_code=f"kcr_{id_start + index:04d}",
-            inn=f"7700{index:06d}",
-            organization_name=f"Клиент-{id_start + index}",
-        )
-        for index in range(count)
-    ]
 
 
 def build_universe(today: date = TODAY) -> Universe:
@@ -399,8 +391,9 @@ class FakeDataSource:
         if query.search:
             needle = query.search.lower()
             rows = [c for c in rows if needle in c.kcr_code.lower() or needle in c.inn.lower()]
-        if query.client_type is not None:
-            rows = [c for c in rows if c.client_type == query.client_type]
+        if query.client_types:
+            wanted = set(query.client_types)
+            rows = [c for c in rows if wanted & set(c.client_types)]
         if query.stage is not None:
             rows = [c for c in rows if c.stage == query.stage]
         if query.assignee_id is not None:
@@ -437,14 +430,6 @@ class FakeDataSource:
         if reporting_period is not None:
             rows = [s for s in rows if s.reporting_period == reporting_period]
         return rows
-
-    async def load_clients_overview(self) -> ClientsOverview:
-        """The whole directory plus snapshot histories — the analytics load-all path."""
-        self.calls.append("load_clients_overview")
-        snapshots_by_client: dict[int, list[SnapshotView]] = {}
-        for snapshot in sorted(self.snapshots, key=lambda s: (s.snapshot_date, s.id)):
-            snapshots_by_client.setdefault(snapshot.client_id, []).append(snapshot)
-        return ClientsOverview(clients=tuple(self.clients), snapshots_by_client=snapshots_by_client)
 
     async def list_snapshots_bulk(
         self,

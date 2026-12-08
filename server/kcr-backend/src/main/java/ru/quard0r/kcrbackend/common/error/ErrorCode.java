@@ -16,6 +16,7 @@ public enum ErrorCode {
     CLIENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Client not found"),
     CLIENT_ALREADY_EXISTS(HttpStatus.CONFLICT, "Client with this KCR code already exists"),
     BLANK_ORGANIZATION_NAME(HttpStatus.BAD_REQUEST, "Organization name must not be blank"),
+    WORK_START_DATE_CHANGE_FORBIDDEN(HttpStatus.FORBIDDEN, "Work start date can only be changed by an administrator"),
     INVALID_SORT_FIELD(HttpStatus.BAD_REQUEST, "Invalid sort field"),
     INVALID_SORT_DIRECTION(HttpStatus.BAD_REQUEST, "Invalid sort direction"),
 
@@ -32,7 +33,6 @@ public enum ErrorCode {
     IMPORT_ROW_COUNTS_INVALID(HttpStatus.BAD_REQUEST, "Not transferred documents must not exceed total documents"),
 
     CLIENT_ALREADY_TAKEN(HttpStatus.CONFLICT, "Client is already taken by another operator"),
-    CLIENT_NOT_IN_POOL(HttpStatus.CONFLICT, "Client is not available for taking in its current stage"),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "User not found"),
     STAGE_CHANGE_FORBIDDEN(HttpStatus.FORBIDDEN, "Stage change is not allowed for this operator"),
     EVENT_TYPE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "This event type cannot be created manually"),

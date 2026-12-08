@@ -33,7 +33,8 @@
 админ-панель пользователей (`/admin`), страницы ИИ-помощника. Потребляет `/api/v1/**` только этого бэкенда — AI-запросы включительно.
 
 `ml/` (kcr-ml) — сервис ИИ-помощника на Python/FastAPI: чат по данным, сводка перед звонком,
-приоритизация, аналитика и экспорт в xlsx. Строго read-only: читает данные этого бэкенда через
+приоритизация (аналитика и экспорт в xlsx с 2026-12-08 выведены из kcr-ml — это нативные
+эндпоинты бэкенда, домен `analytics/`, §3). Строго read-only: читает данные этого бэкенда через
 его REST API от имени пользователя. Наружу не опубликован и отвечает только бэкенду: проверяет
 внутренний сервисный токен (`app.ml.internal-token` = `AUTH_INTERNAL_TOKEN` kcr-ml), токены
 сам не проверяет и не выдаёт, ключ подписи JWT не хранит. Документация —
@@ -81,7 +82,8 @@ ru.quard0r.kcrbackend
 ├── KcrBackendApplication   — точка входа (@SpringBootApplication)
 ├── ai/                     — домен «ИИ-помощник» (2026-11-28): AiProxyController —
 │                             /api/v1/ai/** (§11.4): whitelist REST-маршрутов kcr-ml
-│                             (аналитика, brief, prioritize, export/xlsx) и POST /chat/ticket;
+│                             (brief, prioritize) и POST /chat/ticket — аналитика и
+│                             export/xlsx удалены из прокси 2026-12-08 (домен analytics/);
 │                             неизвестный маршрут — 404 RESOURCE_NOT_FOUND (открытого прокси
 │                             нет); AiProxyService — заголовки утверждения личности и маппинг
 │                             ошибок; MlServiceClient — RestClient и java.net.http.WebSocket
@@ -91,6 +93,25 @@ ru.quard0r.kcrbackend
 │                             до upgrade, недоступен — отказ handshake 503; ChatTicketService —
 │                             одноразовые ticket'ы чата; ChatTicketBearerTokenResolver —
 │                             ticket → привязанный access-токен при handshake (§5)
+├── analytics/              — домен «аналитика и xlsx-экспорт» (2026-12-08, нативная замена
+│                             ml-аналитики и export/xlsx): AnalyticsController —
+│                             GET /api/v1/analytics/{summary,dynamics,top-debt,operators}
+│                             (обе роли), AnalyticsExportController —
+│                             POST /api/v1/analytics/export/xlsx (только ADMIN, тело
+│                             {kind: table|analytics_summary|analytics_dynamics|
+│                             analytics_top_debt|analytics_operators, title?, table?},
+│                             ответ — xlsx-байты, §11.4); AnalyticsService — агрегации
+│                             считает Java: категория клиента — категория последнего среза
+│                             (DynamicsService), группировка динамики по строке
+│                             reportingPeriod, percent-фолбэк как в SnapshotResponse,
+│                             «сегодня» — clients/BusinessDateService.today();
+│                             AnalyticsExportService + XlsxWriter — книга Apache POI:
+│                             листы «Категории динамики», «Этапы работы», «Итоги»,
+│                             «Динамика по периодам», «Топ по доле непереданных»,
+│                             «Нагрузка операторов», passthrough таблицы, нейтрализация
+│                             формульной инъекции; model/ — ExportKind; dto/ — ответы
+│                             отчётов, ExportRequest, TablePayload/SheetSpec; контракт
+│                             camelCase, generatedAt/scanned/truncated не отдаются
 ├── auth/                   — домен «аутентификация» (2026-11-08): AuthController —
 │                             /api/v1/auth/** (login/refresh/logout — register удалён
 │                             2026-12-06, п. 45 §10, §5); AuthService;
@@ -107,16 +128,14 @@ ru.quard0r.kcrbackend
 │                             take/assignment/stage, пагинация валидируется constraint-
 │                             аннотациями через PageLimits, п. 28 §10), WorklistController —
 │                             /api/v1/worklist/** (today, preview, generate, call-list),
-│                             ClientAnalyticsController — /api/v1/clients/overview (обзор
-│                             всего справочника одним ответом для ml-аналитики, §11.4),
 │                             ClientService, WorklistService, BusinessDateService —
 │                             «сегодня» по бизнес-зоне `today()` (§7); StagePolicy —
 │                             правила смены этапа по ролям (§11.2);
-│                             model/ — Client, ClientType, WorkStage, CallListItem;
+│                             model/ — Client, ClientType, WorkStage, CallListItem, связь
+│                             «клиент–тип» (client_client_types, V17);
 │                             repository/ — ClientRepository, CallListItemRepository;
 │                             dto/ — клиентские request/response, WorklistFilterRequest,
-│                             CallListClientResponse, CallListSummaryResponse,
-│                             ClientsOverviewResponse;
+│                             CallListClientResponse, CallListSummaryResponse;
 │                             events/ — под-домен «история и претензионная работа». Сущности,
 │                             enum'ы и репозитории лежат прямо в пакете, без model/ и
 │                             repository/: ClientEvent, Claim, Sanction, enum'ы ClientEventType/
@@ -192,10 +211,12 @@ ru.quard0r.kcrbackend
 
 ```
 ai        → security, common
+analytics → clients, snapshots, users, common   (2026-12-08: категории и percent — snapshots,
+            справочник и «сегодня» — clients, операторы — users)
 auth      → users, security, common
 security  → users, common
 clients   → snapshots, users, common      (clients.events → clients — тот же домен)
-snapshots → clients.model                 (только Client: FK и createdAt для правила «новичок»)
+snapshots → clients.model                 (Client: FK, workStartDate/createdAt — правило «новичка»)
 imports   → clients (+ clients.events, включая репозитории — ради батчевой записи),
             snapshots, users.model, common
 config    → security, ai                  (регистрация WebSocket-хендлера чата)
@@ -213,19 +234,28 @@ config    → security, ai                  (регистрация WebSocket-х
 письма клиентам из карточки клиента (SMTP + ИИ-заполнение шаблонов). EmailController —
 `GET /api/v1/email-templates` и `/api/v1/clients/{id}/emails/**` (§11.4); EmailService —
 составление черновика одной транзакцией (доступ → шаблон по `code` → проверка получателя →
-обязательные extras → сборка facts → вызов kcr-ml `POST /api/v1/ai/letters/fill` через
+отчётный период из последнего среза клиента → сборка facts → вызов kcr-ml `POST /api/v1/ai/letters/fill` через
 `ai/MlServiceClient` с внутренним токеном и заголовками личности → проверка целостности →
 сохранение `EmailDraft(PENDING)`), выдача последних 20 черновиков клиента и SMTP-отправка
 (`PENDING → SENT`); EmailAccessPolicy — статическая проверка «админ — ok; иначе ответственный
 клиента; иначе DomainException» по образцу `clients/StagePolicy` (403
 `EMAIL_ACCESS_FORBIDDEN`); LetterIntegrityValidator — гарантия «ИИ не менял письмо» (§4);
 MailConfig — бин `JavaMailSenderImpl` только при `app.mail.enabled=true`
-(`@ConditionalOnProperty`, UTF-8, аутентификация если username задан) и бин `MailDefaults`
-(префиллы `app.mail.defaults.*`); MailSendingService — `ObjectProvider<JavaMailSender>`, бина
+(`@ConditionalOnProperty`, UTF-8, аутентификация если username задан); MailSendingService —
+`ObjectProvider<JavaMailSender>`, бина
 нет → 503 `MAIL_NOT_CONFIGURED`; model/ — EmailTemplate, EmailDraft, EmailDraftStatus;
 repository/ — EmailTemplateRepository, EmailDraftRepository; dto/ — EmailTemplatesResponse,
 EmailTemplateResponse, EmailExtraResponse, EmailDraftCreateRequest, EmailDraftResponse,
 LetterFillMlRequest, LetterFillMlResponse.
+
+Дополнение 2026-12-07 — составление письма без ручных полей, кроме `deadline` CALL_SUMMARY:
+`GET /api/v1/email-templates` отдаёт только `templates` (метаданные extras: CALL_MISSED и
+MEETING_AGENDA — без ручных полей, CALL_SUMMARY — `deadline` «Срок передачи документов»);
+`period` бэкенд берёт сам из последнего среза клиента, `contactFullName` — «Имя Отчество» из
+`clients.manager` (§4), а `doxiUrl`/`instructionUrl`/`courierAddress`/`postAddress` бэкенд не
+отправляет — их подставляет kcr-ml из собственного окружения (`DOXI_URL`, `DOCS_INSTRUCTION_URL`,
+`COURIER_ADDRESS`, `POST_ADDRESS`; §7). Бин `MailDefaults` и свойства `app.mail.defaults.*`
+удалены.
 
 Дополнение 2026-12-06 — read-only методы для кросс-клиентских вопросов ИИ-помощника (в дерево
 выше не включены, лежат в существующих доменах): `GET /api/v1/clients/taken-in-work` (домен
@@ -239,12 +269,13 @@ Boolean-поле `hadUntransferredDocuments` в `WorklistFilterRequest` (`POST /
 `ClientAnalyticsService` в корне пакета, `ClientsOverviewResponse` в `clients/dto/`. С
 2026-12-07 — единственный источник справочника для аналитики и экспорта kcr-ml: кап 500 клиентов
 снят (п. 41 §10 закрыт), ml-сторона постраничного скана удалена. Контракт и область видимости —
-§11.4.
+§11.4. (эндпоинт удалён 2026-12-08: аналитика перенесена на нативные эндпоинты бэкенда — домен
+`analytics/` выше, потребители исчезли).
 
 ## 4. Доменная модель
 
 Раздел описывает реализованные сущности. Все целевые таблицы ТЗ созданы миграциями
-`V1`–`V14` (схемы таблиц — в SQL-файлах `src/main/resources/db/migration`); ИИ-помощник реализован
+`V1`–`V17` (схемы таблиц — в SQL-файлах `src/main/resources/db/migration`); ИИ-помощник реализован
 отдельным сервисом `ml/` и своих таблиц в этой БД не имеет.
 
 Первичные ключи — суррогатные `id`. У `clients`, `client_events`, `document_transfer_snapshots`
@@ -307,7 +338,7 @@ Postgres не создаёт индексы на FK-колонки автома�
 | kpp | String | varchar(9), опционален — 9 цифр (`@Kpp`) |
 | organizationName | String | not null |
 | internalId | String | опционален — внутренний ID / лицевой счёт из выгрузки |
-| clientType | ClientType | enum, опционален; в БД varchar + CHECK по списку значений (как `role` у `users`) |
+| workStartDate | LocalDate | колонка `work_start_date`, DATE, опционален — «Дата начала работы» (`V17`); заполняется Excel-импортом (колонка «Дата начала работы» парсилась и раньше, до клиента не доходила); правит только админ — оператору только просмотр, попытка изменить даёт 403; стереть через API нельзя (отсутствие поля в запросе = «не менять», п. 68 §10); база правила «новичок» и категории `NEWCOMER_RISK` |
 | kcrActive | Boolean | опционален — действует ли KCR; null = нет данных в выгрузке |
 | kcrBlocked | Boolean | опционален — заблокирован ли KCR; null = нет данных в выгрузке |
 | tariff | String | опционален |
@@ -320,11 +351,22 @@ Postgres не создаёт индексы на FK-колонки автома�
 | stage | WorkStage | not null, default `NOT_IN_WORK` (`V8__client_work_fields.sql`) — этап работы, хранится отдельно от состояния передачи документов (прямое требование ТЗ); правила смены — `clients/StagePolicy` |
 | assignee | User | @ManyToOne LAZY, опционален — ответственный оператор; null = не взят в работу; индекс `idx_clients_assignee_id` |
 | nextContactAt | LocalDate | опционален — дата следующего контакта, обновляется событием звонка; частичный индекс `idx_clients_next_contact_at` под список «сегодня нужно» |
-| createdAt | Instant | not null — появление в сервисе (`@CreatedDate`, п. 24 §10), база правила «новичок < 6 месяцев»; фактически — момент загрузки строки в эту БД, а не дата подключения клиента (п. 40 §10) |
+| createdAt | Instant | not null — появление в сервисе (`@CreatedDate`, п. 24 §10); с 2026-12-08 — фолбэк базы правила «новичок < 6 месяцев» и `NEWCOMER_RISK` при незаполненном `work_start_date`; фактически — момент загрузки строки в эту БД, а не дата подключения клиента (п. 40 §10) |
 
 ### ClientType (enum)
-`VIP`, `TECH_PARTNER`, `WORKS_VIA_MP`, `NEWCOMER`. Хранится именем значения
-(`@Enumerated(EnumType.STRING)`, varchar + CHECK — см. Role).
+`VIP`, `TECH_PARTNER`, `WORKS_VIA_MP`, `NEWCOMER`. До 2026-12-08 хранился одиночной колонкой
+`clients.client_type` (varchar + CHECK, `@Enumerated(EnumType.STRING)` — см. Role); с 2026-12-08
+(`V17`) хранится таблицей `client_client_types` (клиент × тип, тип — varchar + CHECK по списку
+значений): у клиента любое сочетание типов, значения старой колонки перенесены, колонка удалена.
+`NEWCOMER` («Новичок») — ручной тип и одновременно авто-признак: клиент с датой начала работы
+(`work_start_date`) менее 6 месяцев назад считается новичком и без ручного `NEWCOMER` (ровно
+6 месяцев — уже не новичок); авто-новичок в `client_client_types` не хранится — вычисляется на
+чтении и в наборе типов клиента отображается один раз (п. 68 §10). Ручные типы задаются
+Excel-импортом — колонка «Тип клиента» принимает несколько значений через запятую/точку с
+запятой, неизвестное значение даёт issue на строке — и ручным созданием/правкой карточки.
+Эффективный набор клиента (ручные типы ∪ авто-новичок) — то, по чему отдаётся
+`ClientResponse.clientTypes` (рядом `workStartDate` и вычисляемый `isNewcomer`) и работает
+фильтр реестра по типам.
 
 ### WorkStage (enum)
 `NOT_IN_WORK → IN_POOL → FIRST_CALL → WAITING_CLIENT_DEADLINE → RECHECK → SECOND_CALL →
@@ -333,9 +375,11 @@ CLAIM_WORK → COMPLETED` (`V8`, varchar + CHECK). `IN_POOL` — админис�
 может отличаться по клиентам, §11.2); права на смену — по ролям: админ — любой этап, оператор —
 только рабочие (`isWorkStage()`: всё кроме `NOT_IN_WORK`/`IN_POOL`) и только своих клиентов
 (решение по вопросу 1 §11.7, 2026-11-08). Повторная установка того же этапа — no-op без события.
-Взятие клиента (`take`) автоматически ставит `FIRST_CALL` и пишет события «Взят в работу: …» и
-«Этап: IN_POOL → FIRST_CALL»; взять можно только клиента в `IN_POOL` без ответственного
-(условный UPDATE, п. 44 §10, §11.4).
+Взятие клиента (`take`) разрешено на любом этапе — любой клиент без ответственного
+(условный UPDATE `WHERE assignee_id IS NULL`, этап в условии не участвует, п. 44 §10, §11.4);
+если текущий этап был `NOT_IN_WORK`/`IN_POOL`, он становится `FIRST_CALL`, рабочий этап
+сохраняется. Всегда пишется событие «Взят в работу: …»; «Этап: … → FIRST_CALL» — только при
+фактической смене этапа.
 
 ### DocumentTransferSnapshot (`document_transfer_snapshots`)
 Срез состояния передачи документов клиента: сколько документов клиент должен был передать за отчётный
@@ -381,7 +425,8 @@ snapshot_date)` покрывает выборку динамики по клие
 на лету при построении списков (`WorklistService`, `ClientDebtInfo`).
 
 Как реализовано (правило 2026-12-03, сравнение в пределах отчётного периода — как записано
-в §11.2; «новичок» — менее 6 месяцев между `clients.created_at` и датой среза). Для среза
+в §11.2; с 2026-12-08 «новичок» — менее 6 месяцев между датой среза и `clients.work_start_date`,
+при её отсутствии — `clients.created_at`; ровно 6 месяцев — уже не новичок). Для среза
 с долгом > 0, не относящегося к новичку: `prevSame` — последний по дате (затем по id) более
 ранний срез того же периода (период сравнивается без учёта регистра); `finalStates` — последний
 срез каждого другого периода с датой не позже текущего; `carriedDebt` — хотя бы один final state
@@ -389,8 +434,9 @@ snapshot_date)` покрывает выборку динамики по клие
 есть: долг `prevSame` = 0 → `REAPPEARED`; долг меньше → `DECREASING`; иначе `carriedDebt` →
 `PERSISTENT`, иначе `UNCHANGED_OR_GROWING`. Если `prevSame` нет: нет `earlierDebt` →
 `FIRST_OCCURRENCE`; `carriedDebt` → `PERSISTENT`; иначе `REAPPEARED`. `NO_DEBT` и
-`NEWCOMER_RISK` проверяются первыми; `NEWCOMER_RISK` не назначается срезу с датой раньше
-`clients.created_at`. `previous_not_transferred` — значение `prevSame` (null, если его нет).
+`NEWCOMER_RISK` проверяются первыми; `NEWCOMER_RISK` не назначается срезу с датой раньше базы
+правила (`work_start_date`, при её отсутствии `created_at`). `previous_not_transferred` —
+значение `prevSame` (null, если его нет).
 
 ### CallListItem (`call_list_items`)
 Единый закреплённый список на обзвон (пул обзвона, §11.4; `V11__snapshot_dynamics_and_call_list.sql`):
@@ -608,7 +654,10 @@ varchar(64) not null, уникален (`uq_email_templates_code`); `name` varch
 название для списка в UI; `subject` и `body` — TEXT not null, сырые шаблоны с плейсхолдерами вида
 `{{ключ}}`. PK — IDENTITY. Сид миграции — три шаблона: `CALL_MISSED` («Если не дозвонились»),
 `CALL_SUMMARY` («Письмо после успешного звонка»), `MEETING_AGENDA` («Письмо, если клиент запросил
-адженду»); тексты сидов — дословные формулировки продукта, не редактируются.
+адженду»); тексты сидов — дословные формулировки продукта, не редактируются. Метаданные ручных
+полей (extras, 2026-12-07): CALL_MISSED и MEETING_AGENDA — без ручных полей, CALL_SUMMARY —
+`deadline` («Срок передачи документов», вводит оператор); автоматический `deadline` CALL_MISSED
+(+14 дней) в метаданные не входит и остался без изменений.
 
 ### EmailDraft (`email_drafts`)
 Черновик письма клиенту (`V15__email_letters.sql`, 2026-12-06): составляется из шаблона
@@ -628,17 +677,24 @@ varchar(64) not null, уникален (`uq_email_templates_code`); `name` varch
 | createdAt | Instant | not null |
 | sentAt | Instant | опционален — проставляется при отправке |
 
-**Составление (2026-12-06).** `POST /api/v1/clients/{id}/emails/drafts` — одна транзакция без
+**Составление (2026-12-06; редакция 2026-12-07).** `POST /api/v1/clients/{id}/emails/drafts` — одна транзакция без
 фоновых задач: доступ (`EmailAccessPolicy`), клиент существует (`CLIENT_NOT_FOUND`), шаблон по
 `code` (`EMAIL_TEMPLATE_NOT_FOUND`), получатель непуст и похож на email (`EMAIL_RECIPIENT_INVALID`),
-обязательные extras шаблона непустые (`EMAIL_EXTRA_REQUIRED`, сообщение называет поле лейблом).
-Факты (словарь для kcr-ml): автоматические — `organizationName`, `kcrCode`, `contactFullName`
-(пустой → «коллега»), `operatorName` (displayName пользователя, пустой → username); ручные —
-extras запроса, состав по шаблону: CALL_MISSED — `period` + `doxiUrl`/`instructionUrl`/
-`courierAddress`/`postAddress` (префиллились фронтендом из `defaults`), CALL_SUMMARY — то же плюс
-`deadline` (вводит оператор), MEETING_AGENDA — только `period`; у CALL_MISSED `deadline` бэкенд
-считает сам — дата составления (Europe/Moscow) + 14 дней, формат «20 декабря 2026 г.»
-(`DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru"))`). Заполнение вызывает
+единственное ручное extras — `deadline` CALL_SUMMARY — непусто (`EMAIL_EXTRA_REQUIRED`, сообщение
+называет поле лейблом). Факты (словарь для kcr-ml): автоматические — `organizationName`,
+`kcrCode`, `operatorName` (displayName пользователя, пустой → username), `contactFullName` —
+«Имя Отчество» менеджера клиента, разбирается из свободного текстового поля `clients.manager`
+(«Фамилия Имя Отчество»): 3 слова и больше → 2-е и 3-е; 2 слова → оба, если второе похоже на
+отчество, иначе только второе; 1 слово → как есть; пустой `manager` → тот же разбор
+`contactPerson`; оба пусты → «коллега». `period` — `reporting_period` последнего среза клиента
+(`document_transfer_snapshots`, последний по `snapshot_date`, затем по `id`) — для всех шаблонов;
+оператор период больше не вводит, срезов нет → `EMAIL_EXTRA_REQUIRED` «Отчётный период не найден:
+у клиента нет ни одного среза». Ручное поле одно — `deadline` CALL_SUMMARY (вводит оператор);
+у CALL_MISSED `deadline` бэкенд считает сам — дата составления (Europe/Moscow) + 14 дней,
+формат «20 декабря 2026 г.»
+(`DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru"))`). `doxiUrl`/
+`instructionUrl`/`courierAddress`/`postAddress` бэкенд в facts не кладёт — kcr-ml подставляет
+их из своего окружения (§7, §11.4). Заполнение вызывает
 kcr-ml `POST /api/v1/ai/letters/fill` (§11.4); недоступен ml — 503 `AI_SERVICE_UNAVAILABLE`.
 Целостность — `emails/LetterIntegrityValidator.isIntact(templateText, filledText)` и для subject,
 и для body: заполненный текст не содержит `{{`, а все литеральные сегменты шаблона (разрез по
@@ -799,8 +855,12 @@ Bootstrap первого администратора (п. 27 §10, закрыт
 пользователя, после проверки добавляет внутренний сервисный токен (`app.ml.internal-token`,
 ≥ 32 байт, иначе приложение не стартует) и заголовки утверждения личности (`X-Kcr-User-Id`,
 `X-Kcr-User-Role`), токен пользователя пробрасывает как есть — kcr-ml отправляет его обратно
-с GET-запросами данных, права на данные снова считает бэкенд. `prioritize` и `export/xlsx` —
-`hasRole('ADMIN')` на бэкенде: оператору отвечается 403, до kcr-ml запрос не доходит.
+с GET-запросами данных, права на данные снова считает бэкенд. Из прокси остались только чат,
+brief и prioritize; аналитические GET-маршруты и `export/xlsx` удалены 2026-12-08 — аналитика
+стала нативными эндпоинтами бэкенда `GET /api/v1/analytics/{summary,dynamics,top-debt,operators}`
+(обе роли), xlsx-экспорт — бэкендовым ADMIN-эндпоинтом `POST /api/v1/analytics/export/xlsx`
+(§3, §11.4). `prioritize` — `hasRole('ADMIN')` на бэкенде: оператору отвечается 403,
+до kcr-ml запрос не доходит.
 WebSocket чата (`/api/v1/ai/chat`): браузер не может поставить заголовок на WebSocket, поэтому
 фронт сначала получает одноразовый ticket — `POST /api/v1/ai/chat/ticket` (обычный
 аутентифицированный запрос) → 256 бит `SecureRandom`, живёт 30 секунд, привязан к access-токену,
@@ -810,6 +870,22 @@ WebSocket чата (`/api/v1/ai/chat`): браузер не может пост�
 повторный или чужой ticket → 401 до upgrade. Если kcr-ml недоступен или отверг внутренний токен —
 503 `AI_SERVICE_UNAVAILABLE` (для чата — отказ handshake с тем же статусом), а не 401:
 несовпадение секретов не должно выглядеть как истёкшая сессия.
+
+**Сессии диалога (2026-12-08, сторона kcr-ml — бэкендовый релей не менялся и пересылает кадры
+как есть).** Чат больше не привязан к WS-соединению: реестр сессий kcr-ml
+(`ml/src/kcr_ml/application/session_registry.py`) ведёт сессии по ключу
+(user_id, conversation_id), user_id берётся из identity-заголовков handshake; реестр создаётся
+в `app.state` ml. Кадр `user_message` получил опциональное поле `conversation_id` (1–64 символа,
+`[A-Za-z0-9_-]`, UUID с фронтенда); невалидный — кадр ошибки `VALIDATION_FAILED` и close 1008,
+без поля — прежнее поведение (сессия в соединении). Неактивные сессии выселяются лениво по TTL
+`ai_chat_session_ttl_minutes=120`, потолок `ai_chat_max_sessions=200` вытесняет наименее
+активные, per-session `asyncio.Lock` сериализует ходы. История диалога хранится целыми ходами,
+включая tool-сообщения — модель помнит выдачи инструментов между ходами (содержимое
+tool-сообщений в истории обрезается до `ai_chat_tool_history_chars=3000` с маркером
+«…[обрезано]»), лимит `ai_chat_history_limit=20` сообщений режется только целыми ходами.
+Durable-хранилища нет — перезапуск ml теряет активные диалоги (компромисс, вариант с БД
+отложен); история и `conversation_id` живут на фронтенде в localStorage, поэтому диалог
+переживает переподключение WS и перезагрузку страницы (§9).
 
 ## 6. Исключения и контракт ошибок
 
@@ -854,7 +930,6 @@ HTTP-статус и сообщение по умолчанию, имя конс
 | `IMPORT_ROW_KCR_CODE_DUPLICATE` | 409 | правка строки сессии: код KCR уже используется другой строкой той же сессии — применение сессии упёрлось бы в дубликат |
 | `IMPORT_ROW_COUNTS_INVALID` | 400 | правка строки среза: `notTransferredDocuments` обязателен и не должен превышать `totalDocuments` |
 | `CLIENT_ALREADY_TAKEN` | 409 | `POST /clients/{id}/take`: клиент уже занят другим ответственным |
-| `CLIENT_NOT_IN_POOL` | 409 | `POST /clients/{id}/take`: клиент не в `IN_POOL` (взятие только из пула, §11.4) |
 | `USER_NOT_FOUND` | 404 | `PATCH /clients/{id}/assignment`: назначаемый пользователь не существует |
 | `STAGE_CHANGE_FORBIDDEN` | 403 | смена этапа оператором вне своих клиентов / вне рабочих этапов (`StagePolicy`) |
 | `ACCESS_DENIED` | 403 | отказ авторизации (2026-12-03): `AccessDeniedException` от `@PreAuthorize` — отдельный хендлер `GlobalExceptionHandler` сразу отдаёт тело `ErrorResponse`; отказ внутри security filter chain (до MVC) — `RestAccessDeniedHandler` |
@@ -908,7 +983,7 @@ HTTP-статус и сообщение по умолчанию, имя конс
 | `EMAIL_TEMPLATE_NOT_FOUND` | 404 | шаблона с таким `code` нет (`POST …/emails/drafts`) |
 | `EMAIL_DRAFT_NOT_FOUND` | 404 | черновик не существует или принадлежит другому клиенту (`POST …/emails/drafts/{draftId}/send`) |
 | `EMAIL_RECIPIENT_INVALID` | 400 | получатель пуст или не похож на email (`POST …/emails/drafts`) |
-| `EMAIL_EXTRA_REQUIRED` | 400 | обязательное ручное поле шаблона (`extras`) пусто — сообщение называет поле лейблом |
+| `EMAIL_EXTRA_REQUIRED` | 400 | не хватает ввода оператора или данных клиента: пустое ручное поле `deadline` (CALL_SUMMARY) либо у клиента нет ни одного среза — отчётный период `period` взять неоткуда; сообщение называет поле лейблом или причину («Отчётный период не найден: у клиента нет ни одного среза») |
 | `EMAIL_DRAFT_ALREADY_SENT` | 409 | повторная отправка черновика в статусе `SENT` |
 | `MAIL_NOT_CONFIGURED` | 503 | SMTP не настроен: `app.mail.enabled=false` — бина `JavaMailSender` нет (`MailSendingService` через `ObjectProvider`) |
 | `LETTER_FILL_INVALID` | 502 | заполненное ИИ письмо не прошло проверку `LetterIntegrityValidator` — черновик не сохраняется |
@@ -981,7 +1056,7 @@ kcr-ml нужен `ML_INTERNAL_TOKEN`, короче 32 байт бэкенд н�
 Часовой пояс контейнера — UTC: cron очистки токенов `0 0 4 * * *` срабатывает в 07:00 МСК;
 «сегодня» от даты UTC больше не зависит — считается в бизнес-зоне (п. 54 §10).
 
-Схема БД управляется Flyway: SQL-миграции в `src/main/resources/db/migration` (`V1`–`V14`,
+Схема БД управляется Flyway: SQL-миграции в `src/main/resources/db/migration` (`V1`–`V17`,
 перечень ниже) применяются при старте приложения до
 инициализации JPA; история — в таблице `flyway_schema_history`. В Boot 4 автоконфигурация Flyway
 вынесена в отдельный модуль `spring-boot-flyway` (зависимость вместо голого `flyway-core`,
@@ -1016,14 +1091,24 @@ sequence при `MINVALUE 1`, то есть чистая база не подн�
 `spring-boot-starter-mail`; секция `app.mail` добавлена в общую часть `application.yaml` и
 passthrough-ом в `application-prod.yaml`: `app.mail.enabled` (env `MAIL_ENABLED`, по умолчанию
 `false`), `app.mail.host`/`port`/`username`/`password` (env `SMTP_HOST`, `SMTP_PORT`,
-`SMTP_USERNAME`, `SMTP_PASSWORD`; порт по умолчанию 587), `app.mail.from` (env `MAIL_FROM`) и
-префиллы ручных полей шаблонов `app.mail.defaults.doxi-url`/`instruction-url`/`courier-address`/
-`post-address` (env `DOXI_URL`, `DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`; пустая
-строка, если не задано, — их отдаёт `GET /api/v1/email-templates` блоком `defaults`). Бин
+`SMTP_USERNAME`, `SMTP_PASSWORD`; порт по умолчанию 587), `app.mail.from` (env `MAIL_FROM`). Бин
 `JavaMailSenderImpl` создаётся только при `app.mail.enabled=true`; отправка —
 `emails/MailSendingService` (`text/plain;charset=UTF-8`, From = `app.mail.from`), переменные
 добавлены в `server/kcr-backend/.env.example`. Миграция `V15__email_letters.sql` (после `V14`):
 `email_templates`, `email_drafts` + сид трёх шаблонов (§4).
+
+Дополнение 2026-12-07 — префиллы писем ушли из бэкенда: свойства `app.mail.defaults.*`, бин
+`MailDefaults` и блок `defaults` ответа `GET /api/v1/email-templates` (теперь только
+`templates`) удалены. Ссылки и адреса (`doxiUrl`, `instructionUrl`, `courierAddress`,
+`postAddress`) при заполнении письма подставляет kcr-ml из своего окружения — `DOXI_URL`,
+`DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS` (настройки `doxi_url`,
+`instruction_url`, `courier_address`, `post_address`, по умолчанию пустые); в
+`docker-compose.yml` четыре ключа перенесены из сервиса `app` в сервис `ml`.
+
+Дополнение 2026-12-08 — типы клиента и «Дата начала работы» (миграция `V17`): таблица
+`client_client_types` — типы клиента множеством, любая комбинация
+`VIP`/`TECH_PARTNER`/`WORKS_VIA_MP`/`NEWCOMER` (значения одиночной колонки `clients.client_type`
+перенесены, колонка удалена), и колонка `clients.work_start_date` DATE nullable (§4).
 
 ## 8. Сборка и запуск
 
@@ -1070,7 +1155,7 @@ docker compose down              # остановить; down -v — вмест�
 выбирает размер кучи. Контекст сборки ограничен `.dockerignore`: `.env`, `.idea/`, `build/` и
 `.gradle/` в него не попадают.
 
-## 9. Текущее состояние (актуально на 2026-12-07)
+## 9. Текущее состояние (актуально на 2026-12-08)
 
 ### Сводка
 
@@ -1079,7 +1164,8 @@ docker compose down              # остановить; down -v — вмест�
 - аутентификация: login/refresh/logout (самостоятельная регистрация закрыта 2026-12-06 —
   учётные записи заводит администратор, `POST /api/v1/users`), ротация refresh-токенов с
   reuse-detection, антибрутфорс (rate limiting + блокировка аккаунта), bootstrap администратора (§5);
-- клиенты: CRUD, поиск и фильтры, атомарное взятие, переназначение, этапы (§4, §11.4);
+- клиенты: CRUD, поиск и фильтры, типы клиента множеством и «Дата начала работы» (2026-12-08,
+  §4), атомарное взятие, переназначение, этапы (§4, §11.4);
 - Excel-импорт клиентов и срезов — переведён на сессии загрузок (2026-12-03): предпросмотр разбирает
   файл один раз и сохраняет сессию со строками и файлом, подтверждение — по id сессии с проверкой
   устаревания (409 `IMPORT_SESSION_STALE`), есть история загрузок и повторное подтверждение после
@@ -1105,7 +1191,7 @@ docker compose down              # остановить; down -v — вмест�
 | Живой прогон контракта ошибок | подтверждены пробелы из §6 — закрыты 2026-12-03 (§6) |
 
 Известные проблемы и требуемые изменения — §10 (открыты пп. 18, 19, 21, 22, 24–26, 33–37,
-40, 44, 46–54, 56 и 58–66). Остаток плана ТЗ — §11.8.
+40, 44, 46–54, 56, 58–66 и 68). Остаток плана ТЗ — §11.8.
 
 ### Хронология работ
 
@@ -1928,11 +2014,91 @@ docker compose down              # остановить; down -v — вмест�
   вместе с капом не нужны; область видимости `/clients/overview` выровнена с
   `GET /api/v1/clients` — оба эндпоинта отдают весь справочник любому аутентифицированному
   пользователю, без фильтрации по роли на обеих сторонах. Пункт 41 §10 закрыт.
+  2026-12-08: `/clients/overview` удалён — аналитика и экспорт переведены на нативные
+  эндпоинты бэкенда (запись ниже).
 
 - подсветка проблемного поля гаснет с корректным значением (2026-12-07): в форме правки строки
   класс `field-problem` и подсказка «Значение из файла: «…»» показываются, только пока текущее
   значение не проходит ту же проверку, что и при сохранении; исправленное поле возвращается к
   обычному виду (пустое обязательное поле остаётся подсвеченным).
+
+- письма клиентам: адресат, период и ссылки/адреса — без ручного ввода (2026-12-07):
+  `contactFullName` теперь «Имя Отчество» менеджера клиента, разбирается из свободного поля
+  `clients.manager` («Фамилия Имя Отчество»: 3 слова и больше → 2-е и 3-е; 2 слова → оба, если
+  второе похоже на отчество, иначе только второе; 1 слово → как есть; пустой `manager` → тот же
+  разбор `contactPerson`, оба пусты → «коллега»); `period` — `reporting_period` последнего среза
+  клиента (`document_transfer_snapshots`, последний по `snapshot_date`, затем по `id`) для всех
+  шаблонов, оператор период больше не вводит (срезов нет — `EMAIL_EXTRA_REQUIRED` «Отчётный
+  период не найден: у клиента нет ни одного среза»); `doxiUrl`/`instructionUrl`/`courierAddress`/
+  `postAddress` бэкенд не отправляет — kcr-ml берёт их из своего окружения (`DOXI_URL`,
+  `DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`; в compose перенесены из `app` в
+  `ml`): перед вызовом LLM каждый плейсхолдер шаблона обязан получить непустое значение (пустая
+  env-переменная — HTTP 500 с именем переменной, другой отсутствующий факт — 422), а ответ LLM
+  обязан дословно содержать использованные env-значения (иначе ретрай, затем 502). Из бэкенда
+  удалены `app.mail.defaults.*`, бин `MailDefaults` и блок `defaults` из
+  `GET /api/v1/email-templates` (только `templates`); метаданные extras: CALL_MISSED и
+  MEETING_AGENDA — без ручных полей, CALL_SUMMARY — `deadline` («Срок передачи документов»);
+  автоматический +14 дней CALL_MISSED не изменился. Фронтенд: в модалке составления остались
+  карты шаблонов, получатель и для CALL_SUMMARY «Срок передачи документов»; после перезагрузки
+  страницы перегенерация восстанавливает только шаблон и получателя — ручной `deadline` вводится
+  заново.
+
+- типы клиента множеством и «Дата начала работы» (2026-12-08): у клиента теперь несколько типов
+  одновременно — миграция `V17` завела таблицу `client_client_types` (любая комбинация
+  `VIP`/`TECH_PARTNER`/`WORKS_VIA_MP`/`NEWCOMER`), одиночная колонка `clients.client_type`
+  удалена, её значения перенесены. Новое поле карточки «Дата начала работы»
+  (`clients.work_start_date`, DATE, nullable): колонка Excel-импорта парсилась и раньше
+  (2026-12-03), но до клиента не доходила — теперь сохраняется; правит её в карточке только
+  админ (оператору — только просмотр; попытка изменить — 403), стереть дату через API нельзя
+  (отсутствие поля в запросе = «не менять»). Колонка «Тип клиента» в импорте принимает
+  несколько значений через запятую/точку с запятой, неизвестное значение даёт issue на строке.
+  NEWCOMER («Новичок») — ручной тип и одновременно авто-признак: клиент с датой начала работы
+  менее 6 месяцев назад считается новичком и без ручного NEWCOMER (ровно 6 месяцев — уже не
+  новичок); авто-новичок в БД не хранится — вычисляется на чтении и в наборе типов отображается
+  один раз. Порог правила «новичок» прежний, база изменилась: категория динамики
+  `NEWCOMER_RISK` («Долг у новичка») считается от `work_start_date`, а при её отсутствии —
+  по-прежнему от `created_at` (появление в сервисе). `ClientResponse` отдаёт `clientTypes`
+  (набор), `workStartDate` и вычисляемый `isNewcomer`; фильтр реестра по типам действует по
+  эффективному набору клиента (ручные типы ∪ авто-новичок). Ограничения — п. 68 §10.
+
+- аналитика и xlsx-экспорт переведены с kcr-ml на нативную реализацию бэкенда (2026-12-08):
+  новый домен `analytics/` (§3, §11.4) — `GET /api/v1/analytics/{summary,dynamics,top-debt,operators}`
+  (обе роли) и `POST /api/v1/analytics/export/xlsx` (только ADMIN; тело `{kind, title?, table?}`,
+  ответ — xlsx-байты); агрегации считает Java (`AnalyticsService`): категория клиента — категория
+  последнего среза (`DynamicsService`), группировка динамики по строке `reportingPeriod`,
+  percent-фолбэк как в `SnapshotResponse`, «сегодня» — `BusinessDateService.today()`; xlsx пишет
+  Apache POI (`XlsxWriter`, листы «Категории динамики», «Этапы работы», «Итоги», «Динамика по
+  периодам», «Топ по доле непереданных», «Нагрузка операторов», passthrough таблиц; нейтрализация
+  формульной инъекции). Из ai/-прокси удалены 5 маршрутов (4 analytics GET + `POST /export/xlsx`) —
+  ml остался только для чата/brief/prioritize/писем; `GET /api/v1/clients/overview` удалён вместе
+  с `ClientAnalyticsController`/`ClientAnalyticsService` — потерял всех потребителей. Фикс бага:
+  ml отдавал ключи серий «Динамики по периодам» строчными (`no_debt…`), а фронт читал ВЕРХНИМ
+  (`NO_DEBT…`) — все ячейки были 0; теперь ключи серий — имена enum `DynamicsCategory`
+  (UPPERCASE), фронт не менялся. Контракт camelCase, `generatedAt`/`scanned`/`truncated` больше
+  не отдаются (фронт их не читал), в `operators` добавлен `operatorId`; в ml удалены
+  `analytics_service`/`export_service`/excel-подсистема (pandas/openpyxl) и
+  `load_clients_overview` с кэшем, ~136→~105 тестов.
+
+- сессии диалога ИИ-помощника и «Новый чат» (2026-12-08): чат kcr-ml отвязан от WS-соединения —
+  сессии живут в реестре `ml/src/kcr_ml/application/session_registry.py` по ключу
+  (user_id, conversation_id) (user_id — из identity-заголовков handshake; реестр создаётся
+  в `app.state` ml); ленивое выселение по TTL `ai_chat_session_ttl_minutes=120`, потолок
+  `ai_chat_max_sessions=200` с вытеснением наименее активных, per-session `asyncio.Lock`
+  сериализует ходы. Кадр `user_message` получил опциональное `conversation_id` (1–64 символа,
+  `[A-Za-z0-9_-]`, UUID с фронтенда) — невалидный даёт кадр ошибки `VALIDATION_FAILED` и close
+  1008, без поля — прежнее поведение (сессия в соединении); бэкендовый релей (домен `ai/`)
+  не менялся — пересылает кадры как есть. История диалога хранится целыми ходами, теперь
+  с tool-сообщениями — модель помнит выдачи инструментов между ходами (содержимое
+  tool-сообщений в истории обрезается до `ai_chat_tool_history_chars=3000` с маркером
+  «…[обрезано]»), лимит `ai_chat_history_limit=20` сообщений режется только целыми ходами.
+  Фронтенд: новый `client/kcr-frontend/src/pages/AiChatPage/chatStore.js` — история сообщений
+  (только id/role/text/table, до 40 записей) и `conversation_id` в localStorage под ключами
+  `kcr.aiChat.history:<userId>` / `kcr.aiChat.conversation:<userId>`: hydrate при монтировании,
+  persist по завершении хода; «Переподключиться» больше не очищает чат; добавлена кнопка
+  «Новый чат» (новый `conversation_id` + очистка). Осознанные ограничения: перезапуск ml теряет
+  активные диалоги (durable-хранилища нет — компромисс, вариант с БД отложен); история
+  в localStorage переживает перезагрузку браузера и изолирована по пользователю; диалог
+  продолжается, пока сессия не вытеснена по TTL/потолку. Детали — §5.
 
 Выявленные проблемы и требуемые изменения собраны в §10 (архитектурные ревью 2026-10-24,
 2026-10-29 и 2026-11-28); ранее перечислявшиеся здесь «известные особенности» включены туда.
@@ -2003,7 +2169,8 @@ docker compose down              # остановить; down -v — вмест�
     `iter_all_clients`) удалён, поля `scanned`/`truncated` вместе с капом не нужны;
     `GET /api/v1/stats/summary` ml больше не требует — агрегаты по категориям динамики он
     считает из полного справочника сам (для бэкенда и фронтенда `GET /stats/summary` остаётся
-    остатком шага 4 §11.8).
+    остатком шага 4 §11.8). (2026-12-08: `/clients/overview` удалён, аналитика и экспорт —
+    нативные эндпоинты бэкенда `/api/v1/analytics` — §9, §11.4.)
 
 44. **Права оператора в операторском цикле.**
     Проверено живьём: (а) ~~`POST /clients/{id}/events` не проверяет владельца — оператор фиксирует
@@ -2017,11 +2184,13 @@ docker compose down              # остановить; down -v — вмест�
     происходит с ответственным при возврате администратором в `NOT_IN_WORK`/`COMPLETED`
     (сейчас остаётся, взять клиента другому нельзя). Частично закрыто 2026-12-03 (§9, §11.4):
     (а) OPERATOR создаёт события только клиентам, где он ответственный, ADMIN — любым, иначе
-    403 `ACCESS_DENIED` (системные события через `record` не затронуты); (б) `take` разрешён только
-    клиенту в `IN_POOL` без ответственного — один условный UPDATE
-    (`WHERE assignee_id IS NULL AND stage = IN_POOL`); отказы: `CLIENT_ALREADY_TAKEN`, новый код
-    `CLIENT_NOT_IN_POOL` (409), `CLIENT_NOT_FOUND`; (в) при взятии этап автоматически становится
-    `FIRST_CALL`, в историю пишутся два события («Взят в работу: …», «Этап: IN_POOL → FIRST_CALL»).
+    403 `ACCESS_DENIED` (системные события через `record` не затронуты); (б) `take` разрешён
+    любому клиенту без ответственного на любом этапе — один условный UPDATE
+    (`WHERE assignee_id IS NULL`, этап в условии не участвует; гейт по `IN_POOL` снят вместе
+    с отдельным кодом отказа); отказы: `CLIENT_ALREADY_TAKEN`, `CLIENT_NOT_FOUND`; (в) при
+    взятии из `NOT_IN_WORK`/`IN_POOL` этап становится `FIRST_CALL`, рабочий этап сохраняется;
+    в историю пишется «Взят в работу: …», а «Этап: … → FIRST_CALL» — только при фактической
+    смене этапа.
     Открытым остаётся только вопрос об ответственном при возврате клиента администратором.
 
 ### P2 — надёжность, безопасность, производительность (ревью 2026-11-28)
@@ -2044,6 +2213,9 @@ docker compose down              # остановить; down -v — вмест�
     (`POST /api/v1/ai/chat/ticket`, handshake принимает только его) — access-токен больше не
     попадает в access-логи nginx и uvicorn; соединение больше не принимается до проверки —
     чужой ticket отклоняется 401 до upgrade, недоступный kcr-ml — отказ handshake 503.
+    Дополнение 2026-12-08: сессии диалога kcr-ml отвязаны от соединения (реестр по
+    (user_id, conversation_id), §5) — переподключение WS продолжает тот же контекст, а не
+    начинает диалог заново; квот и rate limiting это по-прежнему не добавляет.
 
 48. **`recordUrl` без валидации схемы — stored XSS.** ~~В `EventCreateRequest.recordUrl` только
     `@Size`; значение `javascript:alert(1)` сохраняется (проверено) и рендерится в `HistoryFeed`
@@ -2372,13 +2544,25 @@ docker compose down              # остановить; down -v — вмест�
     как потерявшее смысл: приоритизация больше не ранжирует клиентов (балла нет), порядок
     в закреплённом списке единственный — по долгу.
 
+68. **Ограничения фичи «типы клиента и дата начала работы» (2026-12-08, сознательные).**
+    (а) `clients.work_start_date` нельзя стереть через API: в правке карточки
+    (`PATCH /clients/{id}`) отсутствие поля = «не менять», отдельной команды «сбросить» нет —
+    «нет данных» после заполнения вернуть нельзя; (б) авто-новичок в БД не хранится —
+    вычисляется на чтении из `work_start_date` (менее 6 месяцев назад; ровно 6 — уже не
+    новичок): в `client_client_types` лежат только ручные типы, ручной `NEWCOMER` автоматика
+    не удаляет и не дублирует; выдача и фильтр реестра считают эффективный набор (ручные ∪
+    авто-новичок); (в) при незаполненной дате `NEWCOMER_RISK` откатывается к `created_at`
+    (появление в сервисе) — на таких записях ограничение п. 40(а) §10 сохраняется.
+
 ### Закрыто
 
 Пункты 1–17, 20, 23, 27–32 (вся прежняя группа P1 «до первого продакшена») — закрыты в
 2026-10-25 … 2026-11-03; пункты 38 и 39 — 2026-11-28 (39 снят: его посылка оказалась неверной);
 пункты 42, 43, 55, 57 — 2026-12-03; пункт 45 — 2026-12-06 (регистрация закрыта, аккаунты
 заводит администратор); пункт 41 — 2026-12-07 (кап 500 клиентов снят: аналитика и экспорт
-читают весь справочник из `GET /clients/overview`, п. 41 оставлен на месте с пометкой закрытия).
+читают весь справочник из `GET /clients/overview`, п. 41 оставлен на месте с пометкой закрытия;
+2026-12-08 — аналитика стала нативными эндпоинтами бэкенда `/api/v1/analytics`, `/clients/overview`
+удалён — §9).
 Записи — в хронологии §9.
 
 ---
@@ -2433,7 +2617,7 @@ docker compose down              # остановить; down -v — вмест�
 | Претензии и санкции (админ) | ✅ |
 | Поиск по коду KCR или ИНН | ✅ |
 | Разграничение ролей ADMIN/OPERATOR | ⚠️ в целом да; границы прав оператора — п. 44 (открытая регистрация закрыта 2026-12-06 — п. 45 закрыт, аккаунты заводит администратор) |
-| ИИ-помощник (read-only, вопросы, сводка, приоритетные выборки, контрольные сценарии) | ⚠️ функционально готов; приоритизация с 2026-12-06 только извлекает критерии фильтра списка на обзвон — клиентов не сканирует (§9); аналитика и экспорт с 2026-12-07 читают весь справочник из `GET /clients/overview` — кап 500 снят, признак усечения не нужен (п. 41 §10 закрыт); сценарии живой моделью не прогнаны |
+| ИИ-помощник (read-only, вопросы, сводка, приоритетные выборки, контрольные сценарии) | ⚠️ функционально готов; приоритизация с 2026-12-06 только извлекает критерии фильтра списка на обзвон — клиентов не сканирует (§9); аналитика и экспорт с 2026-12-08 — нативные эндпоинты бэкенда `/api/v1/analytics/*` и `POST /api/v1/analytics/export/xlsx` (домен `analytics/`, вне kcr-ml); сценарии живой моделью не прогнаны |
 
 Не входит (архитектурно оставить место):
 
@@ -2454,7 +2638,9 @@ docker compose down              # остановить; down -v — вмест�
   новичок — вычислимый признак «подключился < 6 месяцев назад»; для правил используется
   вычислимый по `clients.created_at` (см. §11.3), сверка с типом из выгрузки — вопрос 2 §11.7.
   Момент появления строки в этой БД не равен дате подключения клиента — последствия и решение
-  в п. 40 §10.
+  в п. 40 §10. С 2026-12-08 расхождение в основном снято: NEWCOMER — полноценный тип клиента
+  (задаётся из выгрузки, у клиента несколько типов сразу), а правила считают от «Дата начала
+  работы» из выгрузки (`clients.work_start_date`), `created_at` остался фолбэком (§11.2).
 
 ### 11.2. Бизнес-правила
 
@@ -2470,7 +2656,10 @@ docker compose down              # остановить; down -v — вмест�
   долю — клиент отфильтровывается, кроме новичков). Срез с датой раньше `created_at` больше не
   считается «новичком» (2026-12-03, п. 40(б) §10), но на свежей базе правило по-прежнему
   маскируется «новичками»: `created_at` — момент загрузки строки в БД, а не подключения
-  (п. 40(а) §10, вопрос 2 §11.7).
+  (п. 40(а) §10, вопрос 2 §11.7). С 2026-12-08 базой правила служит `clients.work_start_date`
+  («Дата начала работы» из выгрузки): заполненная дата отвязывает «новичка» от момента загрузки
+  БД, при её отсутствии действует прежний фолбэк `created_at` (правило `NEWCOMER_RISK` —
+  таблица ниже).
 - **Категории динамики** — вычисляются при импорте среза (относительно предыдущего среза того же
   периода и истории периодов) и сохраняются в срезе; текущая категория клиента — категория
   последнего среза. Реализовано в `DynamicsService` — сравнение в пределах периода, точное
@@ -2484,8 +2673,16 @@ docker compose down              # остановить; down -v — вмест�
 | `UNCHANGED_OR_GROWING` — не меняется/растёт | не уменьшился относительно предыдущего среза |
 | `REAPPEARED` — повторное появление | цикл был завершён (всё передано), долг появился снова |
 | `PERSISTENT` — сохраняется длительно | непереданные в нескольких периодах подряд |
-| `NEWCOMER_RISK` — долг у новичка | подключение < 6 месяцев назад и есть долг (в т.ч. < 5%) |
+| `NEWCOMER_RISK` — долг у новичка | дата начала работы < 6 месяцев назад (нет даты — появление в сервисе `created_at`) и есть долг (в т.ч. < 5%) |
 
+- **Типы клиента и «новичок».** У клиента несколько типов одновременно (таблица
+  `client_client_types`, `V17`; одиночная колонка `client_type` удалена, значения перенесены).
+  NEWCOMER («Новичок») задаётся вручную — Excel «тип клиента» принимает несколько значений
+  через запятую/точку с запятой (неизвестное значение — issue на строке) — и добавляется
+  автоматически: дата начала работы менее 6 месяцев назад (ровно 6 — уже не новичок).
+  Авто-новичок в БД не хранится, вычисляется на чтении и отображается один раз; фильтр реестра
+  по типам действует по эффективному набору клиента (ручные ∪ авто-новичок). Правило
+  `NEWCOMER_RISK` — таблица выше: от той же даты, без неё — от `created_at`.
 - **Этапы работы.** Выявлены непереданные → первый звонок → ожидание согласованного срока →
   повторная проверка → второй звонок → ожидание → претензионная работа → работа с претензией
   и санкциями → завершение цикла. Этап работы и состояние передачи документов хранятся отдельно
@@ -2498,8 +2695,8 @@ docker compose down              # остановить; down -v — вмест�
   с разными КПП и кодами KCR — разные клиенты; перезаключение договора = новый код KCR = новый
   клиент. Две строки с одним кодом KCR внутри одного файла — ошибка импорта с указанием причины.
 - **Конкурентность взятия в работу.** Два оператора не могут одновременно взять одного клиента:
-  один условный UPDATE (`... WHERE assignee_id IS NULL AND stage = IN_POOL` — берётся только
-  свободный клиент пула, §11.4); `@Version` не нужен (п. 24 §10).
+  один условный UPDATE (`... WHERE assignee_id IS NULL` — берётся любой свободный клиент,
+  этап в условии не участвует, §11.4); `@Version` не нужен (п. 24 §10).
 - **Аудит.** Любая мутация (звонок, письмо, комментарий, смена этапа, переназначение, загрузка
   данных, претензия, санкция) создаёт запись в истории клиента. История выдаётся хронологически
   от новых событий к старым.
@@ -2513,7 +2710,14 @@ docker compose down              # остановить; down -v — вмест�
 | stage | enum `WorkStage`, not null (default `NOT_IN_WORK`) | этап работы — отдельно от состояния документов |
 | assignee_id | FK `users`, nullable | ответственный оператор; null — не взят в работу |
 | next_contact_at | DATE, nullable | следующий контакт (обновляется событием звонка) |
-| created_at | TIMESTAMP, not null | появление в сервисе — база правила «новичок < 6 месяцев» |
+| created_at | TIMESTAMP, not null | появление в сервисе; с 2026-12-08 — фолбэк базы правила «новичок < 6 месяцев» (основная база — `work_start_date`) |
+
+Доработка `clients` и типы клиента (миграция `V17`, реализовано 2026-12-08):
+
+| Поле/таблица | Тип | Назначение |
+|---|---|---|
+| work_start_date | DATE, nullable (колонка `clients`) | «Дата начала работы» из выгрузки — база правила «новичок < 6 месяцев» и `NEWCOMER_RISK`; правит только админ (оператору — просмотр, попытка изменить — 403), стереть через API нельзя |
+| client_client_types | таблица (client_id FK, тип — varchar + CHECK) | типы клиента множеством, любая комбинация `VIP`/`TECH_PARTNER`/`WORKS_VIA_MP`/`NEWCOMER`; значения одиночной колонки `clients.client_type` перенесены, колонка удалена; авто-новичок в таблице не хранится — вычисляется |
 
 Доработка `document_transfer_snapshots` и `call_list_items` (миграция `V11__snapshot_dynamics_and_call_list.sql`, реализовано 2026-11-19):
 
@@ -2582,11 +2786,11 @@ sequence с шагом 50 (ради батчинга при импорте), д�
 
 | Метод и путь | Доступ | Назначение |
 |---|---|---|
-| `GET /api/v1/clients` | обе | страница: `search` (код KCR/ИНН, подстрока), `clientType`, `kcrActive`, `kcrBlocked`, `flag`, `stage`, `assigneeId`, `unassigned`, `page`/`size` (≤ 100), `sortBy` (`id`, `kcrCode`, `inn`, `organizationName`, `stage`, `nextContactAt`), `sortDir` |
-| `GET /api/v1/clients/{id}` | обе | карточка `ClientResponse`: поля клиента, этап, ответственный, `nextContactAt`, `createdAt` |
+| `GET /api/v1/clients` | обе | страница: `search` (код KCR/ИНН, подстрока), `clientType` (с 2026-12-08 — отбор по эффективному набору типов клиента: ручные ∪ авто-новичок), `kcrActive`, `kcrBlocked`, `flag`, `stage`, `assigneeId`, `unassigned`, `page`/`size` (≤ 100), `sortBy` (`id`, `kcrCode`, `inn`, `organizationName`, `stage`, `nextContactAt`), `sortDir` |
+| `GET /api/v1/clients/{id}` | обе | карточка `ClientResponse`: поля клиента, этап, ответственный, `nextContactAt`, `createdAt`; с 2026-12-08 также `clientTypes` (набор типов), `workStartDate` и вычисляемый `isNewcomer` (авто-новичок) |
 | `POST /api/v1/clients` | админ | создание карточки; дубль кода KCR → 409 |
-| `PATCH /api/v1/clients/{id}` | админ | правка карточки, «null = не менять», `kcrCode` неизменяем; историю не пишет (п. 53 §10) |
-| `POST /api/v1/clients/{id}/take` | обе | атомарно взять клиента из пула: только `IN_POOL` без ответственного, один условный UPDATE (`WHERE assignee_id IS NULL AND stage = IN_POOL`); этап становится `FIRST_CALL`, события «Взят в работу: …» и «Этап: IN_POOL → FIRST_CALL»; отказы — `CLIENT_ALREADY_TAKEN`, `CLIENT_NOT_IN_POOL` (409), `CLIENT_NOT_FOUND` (п. 44 §10) |
+| `PATCH /api/v1/clients/{id}` | админ | правка карточки, «null = не менять», `kcrCode` неизменяем; историю не пишет (п. 53 §10); `workStartDate` (2026-12-08) — эндпоинт админский, операторская попытка правки даёт 403 `ACCESS_DENIED`, отсутствие поля в запросе = «не менять», стереть дату через API нельзя (п. 68 §10) |
+| `POST /api/v1/clients/{id}/take` | обе | атомарно взять клиента в работу: любой клиент без ответственного на любом этапе, один условный UPDATE (`WHERE assignee_id IS NULL`); при текущем этапе `NOT_IN_WORK`/`IN_POOL` этап становится `FIRST_CALL`, рабочий этап сохраняется; события — «Взят в работу: …» всегда и «Этап: … → FIRST_CALL» только при фактической смене этапа; отказы — `CLIENT_ALREADY_TAKEN`, `CLIENT_NOT_FOUND` (п. 44 §10) |
 | `PATCH /api/v1/clients/{id}/assignment` | админ | `assigneeId` — назначить; `null` — освободить |
 | `POST /api/v1/clients/release-by-user` | админ | массовое освобождение (2026-12-06): тело `{userId}` — одним bulk UPDATE снимается ответственный (`stage` не меняется), на каждый клиент пишется `ASSIGNEE_CHANGED` с автором-администратором, одна транзакция; ответ `{userId, releasedCount}`; ноль клиентов — 200 с 0; неизвестный пользователь — 404 `USER_NOT_FOUND` |
 | `PATCH /api/v1/clients/{id}/stage` | обе | смена этапа по `StagePolicy` (оператор — рабочие этапы своих клиентов), необязательный `comment` |
@@ -2601,14 +2805,14 @@ sequence с шагом 50 (ради батчинга при импорте), д�
 | `PATCH /api/v1/sanctions/{id}` | админ | `status`, `name` (null = не менять) |
 | `GET /api/v1/clients/taken-in-work` | обе | клиенты, взятые в работу в диапазоне дат (2026-12-06, для инструмента чата ml `find_taken_in_work`): необязательные `from`/`to` (ISO-даты) и `limit` (по умолчанию 200, максимум 500); факт «взят в работу» отдельным полем не хранится и восстанавливается по событиям — `client_events` типа `ASSIGNEE_CHANGED` от действия «Взять в работу» (у событий нет структурного payload со старым значением — факт «взяли в работу» определяется текстовым префиксом «Взят в работу: » (LIKE), константа `TAKE_COMMENT_PREFIX` в `ClientService`, общая для писца и читателя; переназначение и освобождение пишут другие тексты); ответ — `clientId`, `kcrCode`, `clientName`, `inn`, `takenAt`, `takenBy` (displayName автора), текущие `stage`/`assigneeName`/`inWork`, `currentUntransferredPercent` (последний срез, та же логика и округление, что у карточки клиента; null при total ≤ 0) и `openClaimsCount` («незакрытые» = `NEW`/`SENT`/`RECEIVED`) |
 | `GET /api/v1/claims` | обе | кросс-клиентский список претензий (2026-12-06, для инструмента чата ml `find_open_claims`): каждая претензия с `kcrCode`/`clientName` клиента; необязательный `status` — comma-выборка из `NEW`, `SENT`, `RECEIVED`, `SATISFIED`, `CANCELLED` (без параметра — все статусы; «незакрытые» = `NEW`/`SENT`/`RECEIVED`) и `limit` (по умолчанию 200, максимум 500) |
-| `GET /api/v1/clients/overview` | обе | весь справочник одним ответом (2026-12-06, для ml-аналитики вместо постраничного fan-out `GET /clients` ≤100/страница + `GET /snapshots` ≤500 id/запрос; с 2026-12-07 — единственный источник справочника для аналитики и экспорта kcr-ml, кап 500 снят — п. 41 §10 закрыт): без параметров, пагинации и капов; область видимости — как у `GET /clients`: весь справочник любому аутентифицированному пользователю, без фильтрации по роли на обоих эндпоинтах; ответ `ClientsOverviewResponse{clients, snapshots}` — `clients` — элементы `ClientResponse` те же, что в `GET /clients`, `snapshots` — плоский список `SnapshotResponse` ( clientId уже в составе среза) всех срезов этих клиентов, упорядочено по `clientId`, дате среза, id; в `ClientAnalyticsService` два запроса: все клиенты (fetch join ответственного) и срезы по `client_id IN (…)` партиями по 1000 id; read-only, без миграций |
+| ~~`GET /api/v1/clients/overview`~~ | — | удалён 2026-12-08: аналитика и экспорт kcr-ml переведены на нативные эндпоинты `/api/v1/analytics/**` (таблица ниже), после чего обзорный эндпоинт потерял всех потребителей (`ClientAnalyticsController`/`ClientAnalyticsService` удалены); путь перехватывает шаблон `/{код клиента}` `ClientController` — 400 `INVALID_REQUEST_PARAMETER` («overview» отвергается как невалидный код), данных эндпоинт не отдаёт. История — §9 (записи 2026-12-06/07) |
 
 Рабочие списки:
 
 | Метод и путь | Доступ | Назначение |
 |---|---|---|
 | `GET /api/v1/worklist/today` | обе | «сегодня нужно»: `next_contact_at <= сегодня`; оператору — свои, админу — все; пагинация |
-| `POST /api/v1/worklist/preview` | админ | предпросмотр списка на обзвон по `WorklistFilterRequest` (`search`, `clientType`, `hasDebt`, `minDebt`, `minUntransferredPercent`, `maxUntransferredPercent`, `lowDynamics`, `dynamicsCategory`, `clientIds`, с 2026-12-06 также `clientTypes`, `excludeClientTypes`, `dynamicsCategories`, `inWork`, `assigned`, `nextContactOverdue` — `null`/пустой список = условие не применяется); ответ — список `CallListClientResponse` без пагинации |
+| `POST /api/v1/worklist/preview` | админ | предпросмотр списка на обзвон по `WorklistFilterRequest` (`search`, `clientType`, `hasDebt`, `minDebt`, `minUntransferredPercent`, `maxUntransferredPercent`, `lowDynamics`, `dynamicsCategory`, `clientIds`, с 2026-12-06 также `clientTypes`, `excludeClientTypes`, `dynamicsCategories`, `inWork`, `assigned`, `nextContactOverdue` — `null`/пустой список = условие не применяется; сами условия по типам с 2026-12-08 применяются к набору типов клиента); ответ — список `CallListClientResponse` без пагинации |
 | `POST /api/v1/worklist/generate` | админ | заменяет закреплённый список отобранными клиентами (`NOT_IN_WORK` → `IN_POOL` + событие), возвращает сводку `CallListSummaryResponse` |
 | `GET /api/v1/worklist/call-list` | обе | закреплённый список: позиции, кто и когда составил |
 | `DELETE /api/v1/worklist/call-list` | админ | очистить список, 204 |
@@ -2641,27 +2845,41 @@ sequence с шагом 50 (ради батчинга при импорте), д�
 Запланированные, но не реализованные: `GET /api/v1/worklist/available` (свободные клиенты пула —
 пока оператор берёт из `GET /worklist/call-list`) и `GET /api/v1/stats/summary` (счётчики по
 категориям динамики — сейчас kcr-ml считает их сам из `GET /clients/overview`; п. 41 §10
-закрыт 2026-12-07). Долговые колонки и фильтры ТЗ
+закрыт 2026-12-07; 2026-12-08: реализовано иначе — счётчики отдаёт нативный бэкендовый
+`GET /api/v1/analytics/summary`, аналитика выведена из kcr-ml, `/stats/summary` как таковой
+не заведён). Долговые колонки и фильтры ТЗ
 в `GET /clients` (состояние передачи, количество/доля непереданных, наличие претензии, период,
 новое/повторное появление) — остаток шага 4 §11.8.
 
 ИИ-помощник (с 2026-11-28 обслуживается самим бэкендом — домен `ai/` (§3), который после
 аутентификации и проверки прав проксирует запрос в kcr-ml / релеит WebSocket; полный контракт
-kcr-ml — его ARCHITECTURE.md §7). Whitelist REST-маршрутов — 8: `POST /api/v1/ai/chat/ticket`,
-`GET /api/v1/ai/clients/{id}/brief`, `POST /api/v1/ai/prioritize`,
-`GET /api/v1/ai/analytics/summary`, `GET /api/v1/ai/analytics/dynamics`,
-`GET /api/v1/ai/analytics/top-debt`, `GET /api/v1/ai/analytics/operators`,
-`POST /api/v1/ai/export/xlsx` — плюс relay `WS /api/v1/ai/chat?ticket=…`. Права: чат, brief,
-аналитика — обе роли; prioritize и export — только ADMIN (`hasRole('ADMIN')`: оператору бэкенд
-отвечает 403, запрос в kcr-ml не уходит). Ответ kcr-ml пробрасывается как есть (включая
-бинарный xlsx), его ошибки — тоже; недоступность kcr-ml или отклонённый внутренний токен —
-503 `AI_SERVICE_UNAVAILABLE`; неизвестный маршрут `/api/v1/ai/**` — 404 `RESOURCE_NOT_FOUND`.
-Изменяющих эндпоинтов у ИИ нет архитектурно. Kcr-ml читает этот бэкенд восемью эндпоинтами —
-только GET: `/clients/overview` (весь справочник и срезы одним ответом — основная загрузка
-аналитики и экспорта с 2026-12-07, кап 500 снят, п. 41 §10 закрыт; вытеснила постраничный
-fan-out `/clients` + `/snapshots`), `/clients` (постранично — поиск клиента в чате),
+kcr-ml — его ARCHITECTURE.md §7). Whitelist REST-маршрутов — 3: `POST /api/v1/ai/chat/ticket`,
+`GET /api/v1/ai/clients/{id}/brief`, `POST /api/v1/ai/prioritize` — плюс relay
+`WS /api/v1/ai/chat?ticket=…` (аналитика и export/xlsx удалены из whitelist 2026-12-08 —
+переведены на нативные эндпоинты бэкенда, таблица ниже). Права: чат, brief — обе роли;
+prioritize — только ADMIN (`hasRole('ADMIN')`: оператору бэкенд отвечает 403, запрос в kcr-ml
+не уходит). Ответ kcr-ml пробрасывается как есть, его ошибки — тоже; недоступность kcr-ml или
+отклонённый внутренний токен — 503 `AI_SERVICE_UNAVAILABLE`; неизвестный маршрут
+`/api/v1/ai/**` — 404 `RESOURCE_NOT_FOUND`. Изменяющих эндпоинтов у ИИ нет архитектурно.
+Kcr-ml читает этот бэкенд только GET: `/clients` (постранично — поиск клиента в чате),
 `/clients/{id}`, `/snapshots`, `/clients/{id}/snapshots`, `/clients/{id}/events`,
-`/clients/{id}/claims`, `/worklist/today`.
+`/clients/{id}/claims`, `/worklist/today`, с 2026-12-06 также `/clients/taken-in-work` и
+кросс-клиентский `/claims` (§9); `/clients/overview` удалён 2026-12-08 вместе с переводом
+аналитики и экспорта на нативные эндпоинты.
+
+Аналитика и xlsx-экспорт (2026-12-08, домен `analytics/` — нативная замена удалённых
+ml-маршрутов `GET /ai/analytics/*` и `POST /ai/export/xlsx`; агрегации считает Java —
+`AnalyticsService`: категория клиента = категория последнего среза (`DynamicsService`),
+percent-фолбэк как в `SnapshotResponse`, «сегодня» — `BusinessDateService.today()`;
+контракт camelCase, `generatedAt`/`scanned`/`truncated` больше не отдаются — фронт их не читал):
+
+| Метод и путь | Доступ | Назначение |
+|---|---|---|
+| `GET /api/v1/analytics/summary` | обе | сводка по категориям динамики — нативная замена планировавшегося `GET /stats/summary` |
+| `GET /api/v1/analytics/dynamics` | обе | «Динамика по периодам»: группировка по строке `reportingPeriod`, ключи серий — имена enum `DynamicsCategory` (UPPERCASE) |
+| `GET /api/v1/analytics/top-debt` | обе | топ по доле непереданных |
+| `GET /api/v1/analytics/operators` | обе | нагрузка операторов; в ответе добавлен `operatorId` |
+| `POST /api/v1/analytics/export/xlsx` | админ | тело `{kind: table|analytics_summary|analytics_dynamics|analytics_top_debt|analytics_operators, title?, table?}`, ответ — xlsx-байты; книгу пишет Apache POI (`XlsxWriter`): листы «Категории динамики», «Этапы работы», «Итоги», «Динамика по периодам», «Топ по доле непереданных», «Нагрузка операторов», passthrough таблицы, нейтрализация формульной инъекции |
 
 С 2026-12-06 kcr-ml читает бэкенд ещё тремя read-only методами — `GET /api/v1/clients/taken-in-work`,
 кросс-клиентский `GET /api/v1/claims` и фильтр `hadUntransferredDocuments` в
@@ -2680,14 +2898,18 @@ status, createdAt, sentAt):
 
 | Метод и путь | Доступ | Назначение |
 |---|---|---|
-| `GET /api/v1/email-templates` | обе | справочник шаблонов: сырые `subject` с `{{…}}`, метаданные ручных полей `extras` (ключ, лейбл, обязательность) и префиллы `defaults` из `app.mail.defaults.*` |
-| `POST /api/v1/clients/{id}/emails/drafts` | свои/админ | составление черновика в одной транзакции: шаблон по `code`, получатель, обязательные extras, facts → kcr-ml `POST /api/v1/ai/letters/fill`, проверка `LetterIntegrityValidator` (провал — 502 `LETTER_FILL_INVALID`, черновик не сохраняется), сохранение `PENDING`; 201 → `EmailDraftResponse` (правила — §4) |
+| `GET /api/v1/email-templates` | обе | справочник шаблонов: сырые `subject` с `{{…}}`, метаданные ручных полей `extras` (ключ, лейбл, обязательность; с 2026-12-07 только `deadline` у CALL_SUMMARY), блока `defaults` больше нет |
+| `POST /api/v1/clients/{id}/emails/drafts` | свои/админ | составление черновика в одной транзакции: шаблон по `code`, получатель, ручной `deadline` (CALL_SUMMARY), facts без ссылок/адресов (`contactFullName` — из `clients.manager`, `period` — из последнего среза; правила — §4) → kcr-ml `POST /api/v1/ai/letters/fill`, проверка `LetterIntegrityValidator` (провал — 502 `LETTER_FILL_INVALID`, черновик не сохраняется), сохранение `PENDING`; 201 → `EmailDraftResponse` |
 | `GET /api/v1/clients/{id}/emails/drafts` | свои/админ | последние 20 черновиков клиента, новые раньше |
 | `POST /api/v1/clients/{id}/emails/drafts/{draftId}/send` | свои/админ | отправка SMTP (`text/plain;charset=UTF-8`, From = `app.mail.from`): не-`PENDING` — 409 `EMAIL_DRAFT_ALREADY_SENT`, SMTP не настроен (`app.mail.enabled=false`) — 503 `MAIL_NOT_CONFIGURED`; успех — `SENT`, `sentAt` |
 
 Обращение к kcr-ml `POST /api/v1/ai/letters/fill` при составлении идёт с бэкенда напрямую через
 `ai/MlServiceClient` (внутренний токен + заголовки личности) — в браузерный whitelist выше оно не
-входит; контракт ручки — §7 ARCHITECTURE.md kcr-ml.
+входит; контракт ручки — §7 ARCHITECTURE.md kcr-ml. Перед вызовом LLM kcr-ml проверяет, что у
+каждого плейсхолдера шаблона есть непустое значение: пустая env-переменная (`DOXI_URL`,
+`DOCS_INSTRUCTION_URL`, `COURIER_ADDRESS`, `POST_ADDRESS`) — HTTP 500 с именем переменной,
+любой другой отсутствующий факт — 422; ответ LLM обязан дословно содержать использованные
+env-значения — иначе ретрай и 502 `LLM_INVALID_RESPONSE`.
 
 ### 11.5. Целевая структура пакетов
 
@@ -2722,6 +2944,9 @@ AdminBootstrap), `snapshots/`, сборка `imports/` целиком и кон�
    `NEWCOMER` из выгрузки (база — `clients.created_at`, реализовано в V8 и `DynamicsService`).
    Стало критичнее: `created_at` — момент загрузки строки в эту БД, а не подключения клиента
    (п. 40 §10) — нужно поле с датой подключения в выгрузке либо иное правило.
+   *(дополнение 2026-12-08)* поле нашлось — «Дата начала работы»: с 2026-12-08 она хранится в
+   `clients.work_start_date` и служит базой правила «новичок» и `NEWCOMER_RISK` (фолбэк —
+   `created_at`); открытым остаётся подтверждение, что эта дата — корректная дата подключения.
 3. ~~Справочники: результаты звонка (`CallResult`), статусы претензии (`ClaimStatus`), доступные
    санкции и статусы их применения (`SanctionStatus`).~~ Наборы приняты 2026-11-08 (§4);
    расширение — миграцией CHECK-констрейнта. Справочник доступных санкций (названия) не
@@ -2780,16 +3005,19 @@ AdminBootstrap), `snapshots/`, сборка `imports/` целиком и кон�
    `GET /worklist/call-list`, 2026-11-19). Остаток шага: `GET /worklist/available` (свободные
    клиенты пула), `GET /stats/summary` (счётчики по категориям динамики; п. 41 §10 закрыт
    2026-12-07 — kcr-ml агрегирует их сам из `GET /clients/overview`, эндпоинт нужен только
-   бэкенду/фронтенду), долговые колонки и фильтры ТЗ в `GET /clients`; фильтры и аудит самого
-   списка — п. 52 §10.
+   бэкенду/фронтенду; 2026-12-08: реализовано иначе — счётчики отдаёт нативный
+   `GET /api/v1/analytics/summary`, `/stats/summary` как таковой не заведён), долговые колонки
+   и фильтры ТЗ в `GET /clients`; фильтры и аудит самого списка — п. 52 §10.
 5. **Претензии и санкции** — ✅ готово (`V10` + API, 2026-11-08, вместе с п. 1).
 6. **ИИ-помощник** — ✅ готово вне этого бэкенда (сервис `ml/`, PR #9, 2026-11-08): чат, сводка,
-   приоритизация, аналитика, экспорт; read-only гарантирован архитектурой kcr-ml. Правила динамики
+   приоритизация; read-only гарантирован архитектурой kcr-ml. Правила динамики
    согласованы 2026-12-03 — kcr-ml берёт категорию из `SnapshotResponse` (§4); с 2026-12-06
    приоритизация клиентов не сканирует — только извлекает критерии `WorklistFilterRequest` (§9);
-   с 2026-12-07 аналитика и экспорт читают весь справочник и срезы одним
-   `GET /clients/overview` — ограничение в 500 клиентов снято, признак усечения не нужен
-   (п. 41 §10 закрыт).
+   с 2026-12-07 аналитика и экспорт читали весь справочник и срезы одним `GET /clients/overview`
+   — ограничение в 500 клиентов снято, признак усечения не нужен (п. 41 §10 закрыт);
+   2026-12-08 аналитика и экспорт — уже нативные эндпоинты бэкенда `GET /api/v1/analytics/*`
+   и `POST /api/v1/analytics/export/xlsx` (домен `analytics/`, §3/§11.4), из kcr-ml удалены,
+   `/clients/overview` удалён вместе с ними.
 
 Тесты — по ходу каждого пункта (юнит сервисов, интеграционные сценарии; `@DataJpaTest` и
 Testcontainers — п. 18 §10). Каждый пункт — отдельная ветка/PR в `develop` (конвенция

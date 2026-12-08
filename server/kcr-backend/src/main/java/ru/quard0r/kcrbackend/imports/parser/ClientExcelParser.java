@@ -1,4 +1,4 @@
-package ru.quard0r.kcrbackend.imports;
+package ru.quard0r.kcrbackend.imports.parser;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -8,6 +8,7 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import ru.quard0r.kcrbackend.common.validation.InnValidator;
 import ru.quard0r.kcrbackend.common.validation.KppValidator;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
+import ru.quard0r.kcrbackend.imports.parser.ExcelCells;
 import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
 
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -116,16 +118,7 @@ public class ClientExcelParser {
             kpp = null;
         }
 
-        ClientType clientType = null;
-        String typeText = text(row, columns, Field.CLIENT_TYPE);
-        if (typeText != null) {
-            clientType = CLIENT_TYPE_VALUES.get(ExcelCells.normalizeHeader(typeText));
-            if (clientType == null) {
-                rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.CLIENT_TYPE),
-                        "Unknown client type '%s'".formatted(typeText)));
-                problemFields.put("clientType", typeText);
-            }
-        }
+        Set<ClientType> clientTypes = parseClientTypes(sheetName, rowNumber, row, columns, rowIssues, problemFields);
 
         Boolean kcrActive = parseActive(sheetName, rowNumber, row, columns, rowIssues, problemFields);
         Boolean kcrBlocked = parseBlocked(sheetName, rowNumber, row, columns, rowIssues, problemFields);
@@ -145,7 +138,7 @@ public class ClientExcelParser {
                 .kpp(kpp)
                 .organizationName(text(row, columns, Field.ORGANIZATION_NAME))
                 .internalId(text(row, columns, Field.INTERNAL_ID))
-                .clientType(clientType)
+                .clientTypes(clientTypes)
                 .kcrActive(kcrActive)
                 .kcrBlocked(kcrBlocked)
                 .tariff(text(row, columns, Field.TARIFF))
@@ -165,6 +158,31 @@ public class ClientExcelParser {
                         command, problemFields));
             }
         }
+    }
+
+    private Set<ClientType> parseClientTypes(String sheetName, int rowNumber, Row row,
+                                             Map<Field, ColumnBinding> columns, List<ParseIssue> rowIssues,
+                                             Map<String, String> problemFields) {
+        String typeText = text(row, columns, Field.CLIENT_TYPE);
+        if (typeText == null) {
+            return Set.of();
+        }
+        Set<ClientType> clientTypes = EnumSet.noneOf(ClientType.class);
+        for (String part : typeText.split("[;,]")) {
+            String normalized = part.strip();
+            if (normalized.isEmpty()) {
+                continue;
+            }
+            ClientType clientType = CLIENT_TYPE_VALUES.get(ExcelCells.normalizeHeader(normalized));
+            if (clientType == null) {
+                rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.CLIENT_TYPE),
+                        "Unknown client type '%s'".formatted(normalized)));
+                problemFields.put("clientTypes", typeText);
+            } else {
+                clientTypes.add(clientType);
+            }
+        }
+        return clientTypes;
     }
 
     private Boolean parseActive(String sheetName, int rowNumber, Row row,

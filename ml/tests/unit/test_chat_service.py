@@ -8,13 +8,14 @@ from datetime import date
 import pytest
 
 from kcr_ml.application.chat_service import (
+    TOOL_CONTENT_CUT_MARKER,
     ChatSession,
     DataEvent,
     DeltaEvent,
     DoneEvent,
     ToolStatusEvent,
 )
-from kcr_ml.application.ports import StreamDone, ToolCall
+from kcr_ml.application.ports import LlmEvent, StreamDone, ToolCall
 from kcr_ml.domain.model import ClaimListItemView, ClaimStatus
 from kcr_ml.exceptions import ToolLoopLimitExceededError
 from tests.fakes import TODAY, FakeDataSource, ScriptedLlm, text_script
@@ -378,3 +379,128 @@ async def test_find_untransferred_documents_rejects_out_of_range_percent() -> No
     assert isinstance(events[-1], DoneEvent)
     assert "invalid arguments" in llm.calls[1]["messages"][-1]["content"]
     assert "search_clients_by_debt_filters" not in source.calls
+
+
+# --------------------------------------------------------------------------------------
+# Turn-based history (2026-12-08): tool messages survive into the stored dialogue
+# --------------------------------------------------------------------------------------
+
+
+async def test_history_keeps_whole_tool_turn_with_truncated_tool_content() -> None:
+    source = FakeDataSource(today=TODAY)
+    llm = ScriptedLlm(
+        [
+            [tool_call("get_client", {"client_id": 2}), StreamDone("tool_calls", None)],
+            text_script("Карточка готова.", tokens=5),
+            text_script("Принял."),
+        ]
+    )
+    session = make_session(source, llm, tool_history_chars=64)
+    await collect(session, "карточка клиента 2")
+    await collect(session, "повтори")
+    # the second turn sees: system, user, assistant(tool_calls), tool (truncated), assistant, user
+    messages = llm.calls[2]["messages"]
+    assert [message["role"] for message in messages] == ["system", "user", "assistant", "tool", "assistant", "user"]
+    assert messages[2]["tool_calls"][0]["id"] == "call_1"  # the call and its answer stay paired
+    assert messages[3]["tool_call_id"] == "call_1"
+    stored = str(messages[3]["content"])
+    assert stored.endswith(TOOL_CONTENT_CUT_MARKER)
+    assert len(stored) <= 64 + len(TOOL_CONTENT_CUT_MARKER)
+    # within the current turn the tool content is not truncated — only the stored copy is
+    current = str(llm.calls[1]["messages"][-1]["content"])
+    assert len(current) > 64
+    assert not current.endswith(TOOL_CONTENT_CUT_MARKER)
+    assert len(stored) < len(current)
+
+
+async def test_history_trim_drops_whole_turns_never_orphans_tool_messages() -> None:
+    source = FakeDataSource(today=TODAY)
+    scripts: list[list[LlmEvent]] = []
+    for index in range(6):  # alternating tool turns (4 messages) and plain turns (2 messages)
+        scripts.append(
+            [tool_call("get_client", {"client_id": 2}, call_id=f"call_{index}"), StreamDone("tool_calls", None)]
+        )
+        scripts.append(text_script(f"Ответ {index}."))
+    llm = ScriptedLlm(scripts)
+    session = make_session(source, llm, history_limit=6)
+    for index in range(6):
+        await collect(session, f"вопрос {index}")
+    for call in llm.calls:
+        messages = call["messages"][1:]  # the system message is not part of the dialogue history
+        if not messages:
+            continue
+        # a kept history always begins with the user message of a whole turn — never an orphan tool
+        assert messages[0]["role"] == "user"
+        for position, message in enumerate(messages):
+            calls = message.get("tool_calls")
+            if calls:
+                answers = messages[position + 1 : position + 1 + len(calls)]
+                assert [answer["role"] for answer in answers] == ["tool"] * len(calls)
+                assert [answer["tool_call_id"] for answer in answers] == [entry["id"] for entry in calls]
+    # the newest turn survives every head trim
+    last_call_users = [message for message in llm.calls[-1]["messages"] if message["role"] == "user"]
+    assert last_call_users[-1]["content"] == "вопрос 5"
+
+
+def _assert_history_is_one_whole_turn(history: list[dict[str, object]], expected_user: str) -> None:
+    """The flattened history opens with a user message and keeps every tool_calls/tool pair intact."""
+    assert history, "a trimmed history must never be empty or start with an orphan tool message"
+    assert history[0] == {"role": "user", "content": expected_user}
+    for position, message in enumerate(history):
+        calls = message.get("tool_calls")
+        if calls:
+            answers = history[position + 1 : position + 1 + len(calls)]
+            assert [answer["role"] for answer in answers] == ["tool"] * len(calls)
+            assert [answer["tool_call_id"] for answer in answers] == [entry["id"] for entry in calls]
+
+
+def _scripted_alternating_turns() -> ScriptedLlm:
+    """Scripts for 8 turns: even turns are tool turns (two scripts each), odd turns are plain."""
+    scripts: list[list[LlmEvent]] = []
+    for index in range(4):
+        # a tool turn consumes two scripts: the tool_calls one, then its closing text
+        scripts.append(
+            [tool_call("get_client", {"client_id": 2}, call_id=f"call_{index}"), StreamDone("tool_calls", None)]
+        )
+        scripts.append(text_script(f"Ответ {index}."))
+        # the turn right after it is plain: a single text script
+        scripts.append(text_script(f"Ответ {index}b."))
+    return ScriptedLlm(scripts)
+
+
+async def test_history_trim_limit_1_keeps_only_the_newest_whole_turn() -> None:
+    """history_limit=1: exactly one whole turn survives — even a tool turn bigger than the limit."""
+    source = FakeDataSource(today=TODAY)
+    llm = _scripted_alternating_turns()
+    session = make_session(source, llm, history_limit=1)
+    opening_calls: list[list[dict[str, object]]] = []
+    for index in range(8):
+        before = len(llm.calls)
+        await collect(session, f"вопрос {index}")
+        opening_calls.append(llm.calls[before]["messages"])  # [system, *stored history, current user]
+    for turn_index, messages in enumerate(opening_calls):
+        history = messages[1:-1]  # without the system message and the current user message
+        if not history:
+            continue  # the very first turn starts with an empty history
+        _assert_history_is_one_whole_turn(history, f"вопрос {turn_index - 1}")
+    # explicit shape: the turn after a tool turn sees the full user → tool_calls → tool → assistant chain
+    assert [message["role"] for message in opening_calls[3][1:-1]] == ["user", "assistant", "tool", "assistant"]
+
+
+async def test_history_trim_limit_2_never_splits_a_tool_pair() -> None:
+    """history_limit=2: a plain turn fits exactly, yet tool_calls/tool pairs are never torn apart."""
+    source = FakeDataSource(today=TODAY)
+    llm = _scripted_alternating_turns()
+    session = make_session(source, llm, history_limit=2)
+    opening_calls: list[list[dict[str, object]]] = []
+    for index in range(8):
+        before = len(llm.calls)
+        await collect(session, f"вопрос {index}")
+        opening_calls.append(llm.calls[before]["messages"])  # [system, *stored history, current user]
+    for turn_index, messages in enumerate(opening_calls):
+        history = messages[1:-1]  # without the system message and the current user message
+        if not history:
+            continue
+        _assert_history_is_one_whole_turn(history, f"вопрос {turn_index - 1}")
+    # a tool turn (4 messages) larger than the limit is still kept whole, never split
+    assert [message["role"] for message in opening_calls[3][1:-1]] == ["user", "assistant", "tool", "assistant"]
