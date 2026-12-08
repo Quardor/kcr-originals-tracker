@@ -12,7 +12,7 @@ import { DYNAMICS_CATEGORY_LABELS, dynamicsCategoryLabel, stageLabel } from '../
 import './AiAnalyticsPage.css';
 
 /**
- * UC-4: аналитика для дашбордов — агрегаты считает kcr-ml из данных бэкенда.
+ * UC-4: аналитика для дашбордов — агрегаты считает бэкенд (/api/v1/analytics).
  * Все числа приходят готовыми сериями; экспорт — теми же видами отчётов (UC-5).
  */
 
