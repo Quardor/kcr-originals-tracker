@@ -1,32 +1,21 @@
 """Unit tests of the bulk snapshots adapter (item 41): chunking, bounded concurrency, parsing.
 
-Plus the clients-overview adapter (2026-12-06): one call for the whole directory,
-per-token TTL cache with single-flight.
+Plus the directory endpoints (2026-12-06): taken-in-work, claims by statuses, debt filters.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx
 import pytest
 
-import kcr_ml.infrastructure.data.backend_api as backend_api_module
-from kcr_ml.domain.model import ClaimStatus, ClientQuery, ClientType, ClientView, DynamicsCategory, WorkStage
+from kcr_ml.domain.model import ClaimStatus, ClientQuery, ClientType, DynamicsCategory, WorkStage
 from kcr_ml.exceptions import BackendUnavailableError
 from kcr_ml.infrastructure.data.backend_api import BULK_SNAPSHOTS_CHUNK, BackendApiDataSource
-
-
-@pytest.fixture(autouse=True)
-def _clean_overview_cache() -> Iterator[None]:
-    """The overview cache is module-level (shared across per-request data sources)."""
-    backend_api_module.reset_clients_overview_cache()
-    yield
-    backend_api_module.reset_clients_overview_cache()
 
 
 def _bulk_entry(client_id: int) -> dict[str, Any]:
@@ -312,11 +301,11 @@ async def test_debt_filters_posts_read_only_preview_body() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# Clients overview (2026-12-06): one call for the whole directory, TTL cache, single-flight
+# Client payload parsing: displayed types = manual clientTypes ∪ auto newcomer
 # --------------------------------------------------------------------------------------
 
 
-def _overview_client(client_id: int, **overrides: Any) -> dict[str, Any]:
+def _client_payload(client_id: int, **overrides: Any) -> dict[str, Any]:
     raw = {
         "id": client_id,
         "kcrCode": f"kcr_{client_id:04d}",
@@ -336,82 +325,32 @@ def _overview_client(client_id: int, **overrides: Any) -> dict[str, Any]:
     return raw
 
 
-def _overview_snapshot(snapshot_id: int, client_id: int, day: str) -> dict[str, Any]:
-    return {
-        "id": snapshot_id,
-        "clientId": client_id,
-        "reportingPeriod": "3 кв. 2026",
-        "snapshotDate": day,
-        "totalDocuments": 100,
-        "notTransferredDocuments": 45,
-        "percentNotTransferred": 45.0,
-        "dynamicsCategory": "PERSISTENT",
-        "previousNotTransferred": 40,
-    }
-
-
-def _overview_payload() -> dict[str, Any]:
-    return {
-        "clients": [_overview_client(1), _overview_client(2)],
-        # deliberately out of order: parsing must group and sort by date, then id
-        "snapshots": [
-            _overview_snapshot(22, 1, "2026-10-15"),
-            _overview_snapshot(21, 1, "2026-07-15"),
-            _overview_snapshot(5, 2, "2026-07-15"),
-        ],
-    }
-
-
-async def test_overview_one_call_parses_clients_and_groups_snapshots() -> None:
-    requests: list[httpx.Request] = []
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200, json=_overview_payload())
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://backend.test")
-    source = BackendApiDataSource("http://backend.test", "token", client)
-    try:
-        result = await source.load_clients_overview()
-    finally:
-        await client.aclose()
-
-    assert len(requests) == 1  # the whole directory in ONE call — no paging
-    assert requests[0].method == "GET"
-    assert requests[0].url.path == "/api/v1/clients/overview"
-    assert isinstance(result.clients[0], ClientView)
-    first = result.clients[0]
-    assert first.kcr_code == "kcr_0001"
-    assert first.assignee_display_name == "Морозова А. В."
-    assert result.clients[1].assignee_display_name is None  # null stays null
-    assert sorted(result.snapshots_by_client) == [1, 2]
-    history = result.snapshots_by_client[1]
-    assert [snapshot.id for snapshot in history] == [21, 22]  # ordered by date even if payload is not
-
-
 async def test_client_types_manual_union_auto_newcomer_without_duplicates() -> None:
     """Displayed types = manual clientTypes ∪ auto newcomer (isNewcomer), no duplicates."""
 
     async def handler(_request: httpx.Request) -> httpx.Response:
         payload = {
-            "clients": [
-                _overview_client(1),  # manual VIP only
-                _overview_client(2, clientTypes=[], isNewcomer=True),  # auto newcomer only
-                _overview_client(3, clientTypes=["VIP", "NEWCOMER"], isNewcomer=True),  # no duplicate
-                _overview_client(4, clientTypes=["TECH_PARTNER", "WORKS_VIA_MP"]),  # several manual
+            "content": [
+                _client_payload(1),  # manual VIP only
+                _client_payload(2, clientTypes=[], isNewcomer=True),  # auto newcomer only
+                _client_payload(3, clientTypes=["VIP", "NEWCOMER"], isNewcomer=True),  # no duplicate
+                _client_payload(4, clientTypes=["TECH_PARTNER", "WORKS_VIA_MP"]),  # several manual
             ],
-            "snapshots": [],
+            "page": 0,
+            "size": 20,
+            "totalElements": 4,
+            "totalPages": 1,
         }
         return httpx.Response(200, json=payload)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://backend.test")
     source = BackendApiDataSource("http://backend.test", "token", client)
     try:
-        result = await source.load_clients_overview()
+        result = await source.list_clients(ClientQuery())
     finally:
         await client.aclose()
 
-    types = {item.kcr_code: item.client_types for item in result.clients}
+    types = {item.kcr_code: item.client_types for item in result.content}
     assert types["kcr_0001"] == (ClientType.VIP,)
     assert types["kcr_0002"] == (ClientType.NEWCOMER,)
     assert types["kcr_0003"] == (ClientType.VIP, ClientType.NEWCOMER)
@@ -436,81 +375,3 @@ async def test_list_clients_sends_client_types_comma_separated() -> None:
 
     assert requests[0].url.params["clientTypes"] == "VIP,NEWCOMER"
     assert "clientTypes" not in requests[1].url.params
-
-
-async def test_overview_contract_break_is_explicit() -> None:
-    async def broken(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"snapshots": []})  # clients missing
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(broken), base_url="http://backend.test")
-    source = BackendApiDataSource("http://backend.test", "token", client)
-    try:
-        with pytest.raises(BackendUnavailableError, match="contract mismatch"):
-            await source.load_clients_overview()
-    finally:
-        await client.aclose()
-
-
-async def test_overview_cache_is_shared_across_instances_of_the_same_token() -> None:
-    """Per-request data sources of one user share the cached overview — one backend call."""
-    calls = 0
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        return httpx.Response(200, json=_overview_payload())
-
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://backend.test")
-    first = BackendApiDataSource("http://backend.test", "token-a", http)
-    second = BackendApiDataSource("http://backend.test", "token-a", http)
-    other = BackendApiDataSource("http://backend.test", "token-b", http)
-    try:
-        await first.load_clients_overview()
-        await second.load_clients_overview()
-        await first.load_clients_overview()
-        assert calls == 1  # same token, fresh TTL → cache hit every time
-        await other.load_clients_overview()
-        assert calls == 2  # another user token → its own call
-    finally:
-        await http.aclose()
-
-
-async def test_overview_single_flight_concurrent_calls_share_one_request() -> None:
-    """Four concurrent analytics requests of one page load → exactly one backend call."""
-    calls = 0
-    lock = asyncio.Lock()
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        async with lock:
-            calls += 1
-        await asyncio.sleep(0.01)  # keep the first fetch in flight for the followers
-        return httpx.Response(200, json=_overview_payload())
-
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://backend.test")
-    try:
-        sources = [BackendApiDataSource("http://backend.test", "token-a", http) for _ in range(4)]
-        results = await asyncio.gather(*(item.load_clients_overview() for item in sources))
-        assert calls == 1
-        assert all(len(item.clients) == 2 for item in results)
-    finally:
-        await http.aclose()
-
-
-async def test_overview_cache_expires_after_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(backend_api_module, "OVERVIEW_CACHE_TTL_SECONDS", 0.0)
-    calls = 0
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        return httpx.Response(200, json=_overview_payload())
-
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://backend.test")
-    source = BackendApiDataSource("http://backend.test", "token-a", http)
-    try:
-        await source.load_clients_overview()
-        await source.load_clients_overview()
-        assert calls == 2  # TTL 0 → the entry is stale immediately, the second call refetches
-    finally:
-        await http.aclose()

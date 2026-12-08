@@ -14,7 +14,6 @@ from kcr_ml.domain.model import (
     ClaimView,
     ClientEventType,
     ClientQuery,
-    ClientsOverview,
     ClientType,
     ClientView,
     DebtFilterClientView,
@@ -164,19 +163,6 @@ def _client(
 
 
 Universe = tuple[list[ClientView], list[SnapshotView], list[EventView], list[ClaimView]]
-
-
-def synthetic_clients(count: int, *, id_start: int = 1) -> list[ClientView]:
-    """Plain clients without snapshots — for large-directory tests (item 41)."""
-    return [
-        ClientView(
-            id=id_start + index,
-            kcr_code=f"kcr_{id_start + index:04d}",
-            inn=f"7700{index:06d}",
-            organization_name=f"Клиент-{id_start + index}",
-        )
-        for index in range(count)
-    ]
 
 
 def build_universe(today: date = TODAY) -> Universe:
@@ -444,14 +430,6 @@ class FakeDataSource:
         if reporting_period is not None:
             rows = [s for s in rows if s.reporting_period == reporting_period]
         return rows
-
-    async def load_clients_overview(self) -> ClientsOverview:
-        """The whole directory plus snapshot histories — the analytics load-all path."""
-        self.calls.append("load_clients_overview")
-        snapshots_by_client: dict[int, list[SnapshotView]] = {}
-        for snapshot in sorted(self.snapshots, key=lambda s: (s.snapshot_date, s.id)):
-            snapshots_by_client.setdefault(snapshot.client_id, []).append(snapshot)
-        return ClientsOverview(clients=tuple(self.clients), snapshots_by_client=snapshots_by_client)
 
     async def list_snapshots_bulk(
         self,

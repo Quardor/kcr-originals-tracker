@@ -3,12 +3,11 @@
 Pure Python dataclasses and enums mirroring the read-only API contract of
 kcr-backend (its ARCHITECTURE.md §11): clients, document transfer snapshots,
 client events, claims and sanctions. Enum values match backend enums verbatim.
-No framework, HTTP, LLM SDK or pandas imports are allowed here.
+No framework, HTTP or LLM SDK imports are allowed here.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -168,20 +167,6 @@ class SnapshotView:
 
 
 @dataclass(frozen=True, slots=True)
-class ClientsOverview:
-    """The whole client directory with snapshot histories (backend GET /api/v1/clients/overview).
-
-    ``clients`` is the full directory visible to the user (same visibility rules
-    as the paged listing); ``snapshots_by_client`` maps clientId → history
-    ordered by snapshot date, then id. Clients without snapshots are absent
-    from the mapping.
-    """
-
-    clients: tuple[ClientView, ...]
-    snapshots_by_client: Mapping[int, list[SnapshotView]]
-
-
-@dataclass(frozen=True, slots=True)
 class EventView:
     """One client history event (backend EventResponse)."""
 
@@ -294,7 +279,7 @@ JsonValue = str | int | float | bool | None
 
 @dataclass(frozen=True, slots=True)
 class TabularData:
-    """Table for the client UI / Excel export — numbers and strings from the data source only."""
+    """Table for the client UI (chat ``data`` frame) — numbers and strings from the data source only."""
 
     title: str
     columns: tuple[Column, ...]
