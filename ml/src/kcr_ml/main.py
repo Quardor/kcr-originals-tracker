@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from kcr_ml.api.deps import get_settings
-from kcr_ml.api.routes import analytics, brief, export, health, letters, prioritize
+from kcr_ml.api.routes import brief, health, letters, prioritize
 from kcr_ml.api.ws import chat as chat_ws
 from kcr_ml.config import Settings
 from kcr_ml.exceptions import (
@@ -58,11 +58,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = app_settings
 
     app.include_router(health.router)
-    app.include_router(analytics.router)
     app.include_router(brief.router)
     app.include_router(prioritize.router)
     app.include_router(letters.router)
-    app.include_router(export.router)
     app.include_router(chat_ws.router)
 
     @app.exception_handler(AppError)

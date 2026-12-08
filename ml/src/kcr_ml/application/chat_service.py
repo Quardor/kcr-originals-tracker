@@ -24,7 +24,6 @@ from kcr_ml.application.ports import (
     LlmMessage,
     LlmPort,
     StreamDone,
-    TabularData,
     TextDelta,
     ToolCall,
     ToolSpec,
@@ -47,6 +46,7 @@ from kcr_ml.domain.model import (
     EventView,
     Page,
     SnapshotView,
+    TabularData,
     TakenInWorkClientView,
     WorkStage,
 )

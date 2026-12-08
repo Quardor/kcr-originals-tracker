@@ -5,8 +5,9 @@
 **Перед выполнением любой задачи прочитай [ARCHITECTURE.md](./ARCHITECTURE.md) целиком.**
 Меняешь архитектуру, стек или структуру проекта — обнови соответствующие разделы
 ARCHITECTURE.md в том же изменении. Известные ограничения сервиса — §16 ARCHITECTURE.md
-и §10 ARCHITECTURE-FULL.md бэкенда (пп. 41, 42, 47, 55, 57, 63); закрывая ограничение,
-удали его оттуда и там.
+и §10 ARCHITECTURE-FULL.md бэкенда (пп. 42, 47, 55, 63); закрывая ограничение,
+удали его оттуда и там. С 2026-12-08 аналитика (UC-4) и экспорт xlsx (UC-5) живут
+на стороне kcr-backend — в kcr-ml их не восстанавливать.
 
 ## 1. Стек и команды
 
@@ -26,8 +27,8 @@ uv run uvicorn kcr_ml.main:app --reload  # запуск (нужны .env и kcr-
 Направление зависимостей строгое: `api → application → domain`; `infrastructure` реализует
 порты `application`, домен ни от чего не зависит.
 
-- `domain/` — чистый Python: без FastAPI, httpx, SDK LLM, pandas.
-- `application/ports.py` — порты (`LlmPort`, `DataSourcePort`, `ExcelExporterPort`);
+- `domain/` — чистый Python: без FastAPI, httpx, SDK LLM.
+- `application/ports.py` — порты (`LlmPort`, `DataSourcePort`);
   use-case'ы зависят только от портов и domain.
 - Новый LLM (облачный API или локальный Qwen) и новый источник данных — новый адаптер
   в `infrastructure/` + выбор в factory; сервисы не правятся. OpenAI-совместимые провайдеры
@@ -36,9 +37,6 @@ uv run uvicorn kcr_ml.main:app --reload  # запуск (нужны .env и kcr-
   чтение (GET). Мутирующих путей не добавлять никогда.
 - **LLM не выдумывает данные**: списки и числа в ответах — только из источника данных;
   LLM структурирует запрос и формулирует текст (схема UC-3 в §2 ARCHITECTURE.md).
-- Excel — только в `infrastructure/excel/` (openpyxl/pandas), готовые решения; строки из
-  данных, уходящие в ячейки, не должны начинаться с `=`, `+`, `-`, `@` (openpyxl трактует
-  `=` как формулу).
 - В Dockerfile `src/` копируется до `uv sync` — проект ставится в `.venv` как пакет (src-layout).
 - Ошибка внутри итерации чата (в том числе неожиданная) должна превращаться в кадр `error`,
   а не рвать соединение; значения enum от модели проверяются до вызова обработчика.

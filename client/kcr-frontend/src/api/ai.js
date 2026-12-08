@@ -4,6 +4,9 @@ import { API_BASE_URL, apiFetch } from './client';
  * Клиент ИИ-помощника (kcr-ml): фронт обращается только к бэкенду — те же токены и тот же
  * контракт ошибок, что у остального API. Бэкенд проверяет права и проксирует запрос в kcr-ml
  * (домен ai/, ARCHITECTURE.md бэкенда §5).
+ *
+ * Аналитика (fetchAnalyticsSummary/Dynamics/TopDebt/Operators, exportXlsx) — не ИИ:
+ * агрегаты и экспорт считает сам бэкенд (/api/v1/analytics/**), без проксирования в kcr-ml.
  */
 const AI_PATH = '/ai';
 
@@ -17,26 +20,26 @@ export function prioritize(payload) {
   return apiFetch(`${AI_PATH}/prioritize`, { method: 'POST', body: payload });
 }
 
-/** UC-4: агрегаты для дашбордов. */
+/** UC-4: агрегаты для дашбордов (считает бэкенд, /api/v1/analytics). */
 export function fetchAnalyticsSummary() {
-  return apiFetch(`${AI_PATH}/analytics/summary`);
+  return apiFetch('/analytics/summary');
 }
 
 export function fetchAnalyticsDynamics() {
-  return apiFetch(`${AI_PATH}/analytics/dynamics`);
+  return apiFetch('/analytics/dynamics');
 }
 
 export function fetchAnalyticsTopDebt(limit = 10) {
-  return apiFetch(`${AI_PATH}/analytics/top-debt?limit=${limit}`);
+  return apiFetch(`/analytics/top-debt?limit=${limit}`);
 }
 
 export function fetchAnalyticsOperators() {
-  return apiFetch(`${AI_PATH}/analytics/operators`);
+  return apiFetch('/analytics/operators');
 }
 
 /** UC-5: экспорт выборки/отчёта в xlsx — скачивание файла на клиенте. */
 export async function exportXlsx(payload, filename) {
-  const blob = await apiFetch(`${AI_PATH}/export/xlsx`, {
+  const blob = await apiFetch('/analytics/export/xlsx', {
     method: 'POST',
     body: payload,
     responseType: 'blob',

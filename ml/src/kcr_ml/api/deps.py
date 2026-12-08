@@ -1,4 +1,4 @@
-"""FastAPI dependencies: principal, per-request data source, LLM and exporters.
+"""FastAPI dependencies: principal, per-request data source and LLM.
 
 kcr-ml sits behind kcr-backend and answers to it alone (§8): every protected
 endpoint requires the internal service token, and the acting user is the one
@@ -21,12 +21,11 @@ import httpx
 from fastapi import Depends, Request, WebSocket
 from starlette.requests import HTTPConnection
 
-from kcr_ml.application.ports import ExcelExporterPort, LlmPort
+from kcr_ml.application.ports import LlmPort
 from kcr_ml.config import Settings
 from kcr_ml.domain.model import Principal
 from kcr_ml.exceptions import AccessDeniedError, AppError, AuthenticationRequiredError, InternalTokenRejectedError
 from kcr_ml.infrastructure.data.backend_api import BackendApiDataSource, create_backend_http_client
-from kcr_ml.infrastructure.excel.workbooks import OpenPyxlExporter
 from kcr_ml.infrastructure.llm.factory import create_llm
 
 INTERNAL_TOKEN_HEADER = "X-Internal-Token"
@@ -128,11 +127,6 @@ def get_llm(
         llm = create_llm(settings)
         request.app.state.llm = llm
     return llm
-
-
-def get_exporter() -> ExcelExporterPort:
-    """Excel rendering adapter (stateless)."""
-    return OpenPyxlExporter()
 
 
 def get_today(settings: Annotated[Settings, Depends(get_settings)]) -> date:

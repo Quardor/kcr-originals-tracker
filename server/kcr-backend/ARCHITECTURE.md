@@ -19,7 +19,9 @@
   списки («сегодня нужно», список на обзвон).
 - `client/kcr-frontend` — SPA на React (Vite, JavaScript).
 - `ml/` (kcr-ml) — сервис ИИ-помощника (Python/FastAPI): строго read-only, читает данные этого
-  бэкенда через его REST API от имени пользователя.
+  бэкенда через его REST API от имени пользователя. Аналитика и xlsx-экспорт — нативные
+  эндпоинты бэкенда (домен `analytics/`, 2026-12-08), в kcr-ml остались только чат, brief,
+  prioritize и заполнение писем.
 
 Маршрут трафика: браузер → nginx образа фронтенда (один origin) → **весь** `/api/v1/**` в бэкенд.
 Аутентификацию, роль и права проверяет только бэкенд: `/api/v1/ai/**` (домен `ai/`) он проксирует
@@ -51,9 +53,10 @@
 
 | Пакет | За что отвечает |
 |---|---|
-| `ai/` | `/api/v1/ai/**`: прокси к kcr-ml, relay WebSocket-чата, одноразовые ticket'ы |
+| `ai/` | `/api/v1/ai/**`: прокси к kcr-ml — чат (ticket + relay WebSocket), brief, prioritize (аналитика и export/xlsx удалены из прокси 2026-12-08 — домен `analytics/`), одноразовые ticket'ы |
+| `analytics/` | `/api/v1/analytics/**` (2026-12-08, нативная замена ml-аналитики): `GET summary`/`dynamics`/`top-debt`/`operators` (`AnalyticsController`, обе роли); `POST export/xlsx` (`AnalyticsExportController`, только ADMIN, тело `{kind, title?, table?}`, ответ — xlsx-байты); агрегации считает Java (`AnalyticsService`), xlsx пишет Apache POI (`XlsxWriter`) |
 | `auth/` | `/api/v1/auth/**`: вход, ротация refresh-токенов, блокировка аккаунта, очистка токенов (самостоятельной регистрации нет с 2026-12-06 — аккаунты заводит администратор) |
-| `clients/` | `/api/v1/clients/**`, `/api/v1/worklist/**` (today, preview/generate по `WorklistFilterRequest`, call-list), `release-by-user` — массовое снятие ответственного (админ), смена этапа по ролям (`StagePolicy`), `BusinessDateService.today()` — «сегодня» по бизнес-зоне (§7), `/api/v1/clients/overview` — обзор всего справочника одним ответом (`ClientAnalyticsController`, для ml-аналитики); `events/` — история, претензии, санкции (сущности и репозитории лежат прямо в пакете, без `model/` и `repository/`) |
+| `clients/` | `/api/v1/clients/**`, `/api/v1/worklist/**` (today, preview/generate по `WorklistFilterRequest`, call-list), `release-by-user` — массовое снятие ответственного (админ), смена этапа по ролям (`StagePolicy`), `BusinessDateService.today()` — «сегодня» по бизнес-зоне (§7); `events/` — история, претензии, санкции (сущности и репозитории лежат прямо в пакете, без `model/` и `repository/`) |
 | `snapshots/` | срезы и расчёт категорий динамики (`DynamicsService`) |
 | `imports/` | Excel-импорт через сессии загрузок: парсеры-адаптеры → командные DTO, staging-строки сессии, применение по id сессии |
 | `users/` | пользователи: справочник и создание учётных записей (`POST /users`, админ), bootstrap администратора (`AdminBootstrap`) |
@@ -65,6 +68,8 @@
 
 ```
 ai        → security, common
+analytics → clients, snapshots, users, common   (2026-12-08: категории/percent — snapshots,
+            операторы и клиенты — clients/users)
 auth      → users, security, common
 security  → users, common
 clients   → snapshots, users, common      (clients.events → clients — тот же домен)
@@ -116,6 +121,8 @@ Boolean `hadUntransferredDocuments` в `WorklistFilterRequest` («у клиен�
 постраничный fan-out `GET /clients` (≤100/страница) + `GET /snapshots` (≤500 id/запрос) ml
 больше не использует (п. 41 §10 ARCHITECTURE-FULL.md закрыт). Read-only, без миграций,
 доступ — стандартный JWT; подробности — §11.4 ARCHITECTURE-FULL.md.
+(эндпоинт удалён 2026-12-08: аналитика перенесена на нативные эндпоинты бэкенда — домен
+`analytics/`, потребители исчезли).
 
 ## 4. Доменная модель
 
@@ -223,7 +230,11 @@ CALL_SUMMARY; ссылки/адреса бэкенд не отправляет �
 - **kcr-ml за бэкендом.** Домен `ai/` после проверки токена и прав добавляет внутренний
   сервисный токен (`app.ml.internal-token`, ≥ 32 байта, иначе приложение не стартует) и заголовки
   `X-Kcr-User-Id`/`X-Kcr-User-Role`, токен пользователя передаёт как есть — права на данные
-  снова считает бэкенд. `prioritize` и `export/xlsx` — только `ADMIN`. Приоритизация только
+  снова считает бэкенд. Проксируются только чат, brief и prioritize; аналитические GET-маршруты
+  и `export/xlsx` удалены из прокси 2026-12-08 — аналитика теперь нативные эндпоинты бэкенда
+  `GET /api/v1/analytics/{summary,dynamics,top-debt,operators}` (обе роли), а xlsx-экспорт —
+  бэкендовый ADMIN-эндпоинт `POST /api/v1/analytics/export/xlsx` (домен `analytics/`, §3).
+  `prioritize` — только `ADMIN`. Приоритизация только
   извлекает критерии: запрос `{prompt}` (1–2000 символов), ответ `{criteria}` — подмножество
   полей `WorklistFilterRequest`; фронтенд отправляет его телом `POST /worklist/preview`, затем
   `POST /worklist/generate` (режим «По описанию» списка на обзвон) — отбор идёт общим с
