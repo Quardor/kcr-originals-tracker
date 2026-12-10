@@ -2368,8 +2368,12 @@ WS-соединение больше не зависит от заморожен
     включить/выключить/роль/сброс пароля, смена своего пароля, ограничение символов username
     (`[a-zA-Z0-9._-]`), `@LastModifiedDate` у `users`.
 
-59. **Инфраструктура стенда и поставки.** (а) нет CI — `./gradlew test`, `pytest`, `npm run build`
-    нигде не выполняются автоматически, красные тесты п. 38 остались незамеченными; (б) в compose нет
+59. **Инфраструктура стенда и поставки.** (а) ~~нет CI — `./gradlew test`, `pytest`, `npm run build`
+    нигде не выполняются автоматически, красные тесты п. 38 остались незамеченными~~ — ЗАКРЫТО
+    2026-12-09: добавлен CI `.github/workflows/ci.yml` (триггеры push в develop/main + PR; фильтр
+    по путям; backend/ml/frontend джобы, см. п. 21). Обязательность проверок при merge
+    (branch protection с required status checks) — настройка на стороне GitHub, за пользователем;
+    (б) в compose нет
     healthcheck у `app`/`ml`/`frontend` и политик `restart`, `ml` стартует сразу за `app`, не дожидаясь
     готовности; (в) образы не зафиксированы: `ollama/ollama:latest`, `nginx:alpine`, `node:22-alpine`,
     `ghcr.io/astral-sh/uv:latest` в Dockerfile kcr-ml — сборки невоспроизводимы; (г) в JDBC-URL
@@ -2493,7 +2497,11 @@ WS-соединение больше не зависит от заморожен
 21. **Сборка/CI/рантайм.** Spotless (palantir-java-format) + Error Prone (+ NullAway);
     GitHub Actions на PR (build + тесты); Dependabot/Renovate для зависимостей; переход на
     Java 21 LTS и `spring.threads.virtual.enabled=true` (виртуальные потоки для IO-bound
-    нагрузки). *Статус 2026-11-28:* открыто; CI отсутствует полностью (п. 59).
+    нагрузки). *Статус 2026-12-09:* CI добавлен 2026-12-09 — `.github/workflows/ci.yml`: push в
+    develop/main и PR, три джобы (backend: gradlew build + тесты на сервисе PostgreSQL 16;
+    ml: uv sync --frozen + ruff + pytest; frontend: npm ci + vite build), фильтр по затронутым
+    путям (dorny/paths-filter), экшены запинены по SHA. Spotless/Error Prone и перенос
+    фронтенд-тестов в репо — открыты.
 33. **Bulk-удаления и батчинг вставок.** Производные `deleteBy…` Spring Data выполняют SELECT
     и построчные DELETE: logout и reuse-detection отзывают все токены пользователя по одному,
     ночная чистка сначала грузит в память все истёкшие строки. Перевести на
