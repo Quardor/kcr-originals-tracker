@@ -7,6 +7,7 @@ import {
   fetchAnalyticsTopDebt,
 } from '../../api/ai';
 import { errorMessage } from '../../api/errors';
+import { useAuth } from '../../auth/AuthContext';
 import { ErrorBox, PageHeader, Spinner } from '../../components/ui';
 import { DYNAMICS_CATEGORY_LABELS, dynamicsCategoryLabel, stageLabel } from '../../labels';
 import './AiAnalyticsPage.css';
@@ -17,6 +18,7 @@ import './AiAnalyticsPage.css';
  */
 
 export default function AiAnalyticsPage() {
+  const { isAdmin } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -77,9 +79,11 @@ export default function AiAnalyticsPage() {
         <section className="card">
           <div className="ai-export-row">
             <h2>Динамика документов</h2>
-            <button type="button" className="btn btn-sm" onClick={() => download('analytics_summary')} disabled={exporting !== null}>
-              {exporting === 'analytics_summary' ? 'Готовлю…' : 'Экспорт'}
-            </button>
+            {isAdmin && (
+              <button type="button" className="btn btn-sm" onClick={() => download('analytics_summary')} disabled={exporting !== null}>
+                {exporting === 'analytics_summary' ? 'Готовлю…' : 'Экспорт'}
+              </button>
+            )}
           </div>
           <div className="ai-bar-list">
             {Object.entries(data.summary.byDynamicsCategory).map(([category, count]) => (
@@ -103,9 +107,11 @@ export default function AiAnalyticsPage() {
       <div className="card">
         <div className="ai-export-row">
           <h2>Динамика по периодам</h2>
-          <button type="button" className="btn" onClick={() => download('analytics_dynamics')} disabled={exporting !== null}>
-            {exporting === 'analytics_dynamics' ? 'Готовлю…' : 'Экспорт'}
-          </button>
+          {isAdmin && (
+            <button type="button" className="btn" onClick={() => download('analytics_dynamics')} disabled={exporting !== null}>
+              {exporting === 'analytics_dynamics' ? 'Готовлю…' : 'Экспорт'}
+            </button>
+          )}
         </div>
         {data.dynamics.series.length === 0 ? (
           <p className="muted">Срезов пока нет.</p>
@@ -136,9 +142,11 @@ export default function AiAnalyticsPage() {
       <div className="card">
         <div className="ai-export-row">
           <h2>Топ по доле непереданных</h2>
-          <button type="button" className="btn" onClick={() => download('analytics_top_debt')} disabled={exporting !== null}>
-            {exporting === 'analytics_top_debt' ? 'Готовлю…' : 'Экспорт'}
-          </button>
+          {isAdmin && (
+            <button type="button" className="btn" onClick={() => download('analytics_top_debt')} disabled={exporting !== null}>
+              {exporting === 'analytics_top_debt' ? 'Готовлю…' : 'Экспорт'}
+            </button>
+          )}
         </div>
         {data.topDebt.items.length === 0 ? (
           <p className="muted">Клиентов с долгом нет.</p>
@@ -179,9 +187,11 @@ export default function AiAnalyticsPage() {
       <div className="card">
         <div className="ai-export-row">
           <h2>Нагрузка операторов</h2>
-          <button type="button" className="btn" onClick={() => download('analytics_operators')} disabled={exporting !== null}>
-            {exporting === 'analytics_operators' ? 'Готовлю…' : 'Экспорт'}
-          </button>
+          {isAdmin && (
+            <button type="button" className="btn" onClick={() => download('analytics_operators')} disabled={exporting !== null}>
+              {exporting === 'analytics_operators' ? 'Готовлю…' : 'Экспорт'}
+            </button>
+          )}
         </div>
         {data.operators.operators.length === 0 ? (
           <p className="muted">Клиенты ещё не взяты в работу.</p>
