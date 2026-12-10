@@ -2497,11 +2497,12 @@ WS-соединение больше не зависит от заморожен
 21. **Сборка/CI/рантайм.** Spotless (palantir-java-format) + Error Prone (+ NullAway);
     GitHub Actions на PR (build + тесты); Dependabot/Renovate для зависимостей; переход на
     Java 21 LTS и `spring.threads.virtual.enabled=true` (виртуальные потоки для IO-bound
-    нагрузки). *Статус 2026-12-09:* CI добавлен 2026-12-09 — `.github/workflows/ci.yml`: push в
-    develop/main и PR, три джобы (backend: gradlew build + тесты на сервисе PostgreSQL 16;
-    ml: uv sync --frozen + ruff + pytest; frontend: npm ci + vite build), фильтр по затронутым
-    путям (dorny/paths-filter), экшены запинены по SHA. Spotless/Error Prone и перенос
-    фронтенд-тестов в репо — открыты.
+    нагрузки). *Статус 2026-12-10:* сделано — CI `.github/workflows/ci.yml` (push в develop/main и PR,
+    backend/ml/frontend джобы, фильтр по затронутым путям, экшены запинены по SHA),
+    фронтенд-тесты vitest в репо (джоба frontend, `npm test`), Spotless (palantir-java-format)
+    + Error Prone в backend-джобе (`gradlew build`), Dependabot (`.github/dependabot.yml`:
+    gradle, npm, uv, github-actions). Открыто: NullAway, Java 21 LTS
+    и `spring.threads.virtual.enabled`.
 33. **Bulk-удаления и батчинг вставок.** Производные `deleteBy…` Spring Data выполняют SELECT
     и построчные DELETE: logout и reuse-detection отзывают все токены пользователя по одному,
     ночная чистка сначала грузит в память все истёкшие строки. Перевести на
