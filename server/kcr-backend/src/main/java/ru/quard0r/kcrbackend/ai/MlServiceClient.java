@@ -1,11 +1,18 @@
 package ru.quard0r.kcrbackend.ai;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
@@ -14,15 +21,6 @@ import ru.quard0r.kcrbackend.ai.dto.AiProxyRequest;
 import ru.quard0r.kcrbackend.ai.dto.AiProxyResponse;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
-
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.WebSocket;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.stream.Collectors;
 
 @Component
 @Slf4j
@@ -42,10 +40,11 @@ public class MlServiceClient {
     private final String baseUrl;
     private final String internalToken;
 
-    public MlServiceClient(RestClient mlRestClient,
-                           HttpClient mlHttpClient,
-                           @Value("${app.ml.base-url}") String baseUrl,
-                           @Value("${app.ml.internal-token}") String internalToken) {
+    public MlServiceClient(
+            RestClient mlRestClient,
+            HttpClient mlHttpClient,
+            @Value("${app.ml.base-url}") String baseUrl,
+            @Value("${app.ml.internal-token}") String internalToken) {
         if (internalToken.getBytes(StandardCharsets.UTF_8).length < INTERNAL_TOKEN_MIN_BYTES) {
             throw new IllegalStateException("app.ml.internal-token must be at least 32 bytes long");
         }
@@ -60,9 +59,7 @@ public class MlServiceClient {
                 .method(HttpMethod.valueOf(request.method()))
                 .uri(buildUri(request))
                 .headers(headers -> applyIdentityHeaders(headers, request));
-        RestClient.RequestBodySpec prepared = request.body() == null
-                ? outbound
-                : outbound.body(request.body());
+        RestClient.RequestBodySpec prepared = request.body() == null ? outbound : outbound.body(request.body());
         try {
             return prepared.exchange((mlRequest, mlResponse) -> AiProxyResponse.builder()
                     .status(mlResponse.getStatusCode().value())
@@ -76,9 +73,10 @@ public class MlServiceClient {
         }
     }
 
-    public CompletableFuture<WebSocket> openChat(long userId, String userRole, String accessToken,
-                                                 WebSocket.Listener listener) {
-        return httpClient.newWebSocketBuilder()
+    public CompletableFuture<WebSocket> openChat(
+            long userId, String userRole, String accessToken, WebSocket.Listener listener) {
+        return httpClient
+                .newWebSocketBuilder()
                 .connectTimeout(CHAT_CONNECT_TIMEOUT)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                 .header(INTERNAL_TOKEN_HEADER, internalToken)
@@ -90,8 +88,7 @@ public class MlServiceClient {
     private URI buildUri(AiProxyRequest request) {
         StringBuilder uri = new StringBuilder(baseUrl).append(API_PREFIX).append(request.path());
         String query = request.queryParams().entrySet().stream()
-                .flatMap(entry -> entry.getValue().stream()
-                        .map(value -> encode(entry.getKey()) + "=" + encode(value)))
+                .flatMap(entry -> entry.getValue().stream().map(value -> encode(entry.getKey()) + "=" + encode(value)))
                 .collect(Collectors.joining("&"));
         if (!query.isEmpty()) {
             uri.append('?').append(query);

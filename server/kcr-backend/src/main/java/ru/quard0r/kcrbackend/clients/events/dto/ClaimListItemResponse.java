@@ -1,11 +1,10 @@
 package ru.quard0r.kcrbackend.clients.events.dto;
 
+import java.time.LocalDate;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.clients.events.Claim;
 import ru.quard0r.kcrbackend.clients.events.ClaimStatus;
 import ru.quard0r.kcrbackend.clients.model.Client;
-
-import java.time.LocalDate;
 
 @Builder
 public record ClaimListItemResponse(
@@ -17,8 +16,7 @@ public record ClaimListItemResponse(
         LocalDate claimDate,
         String incidentNumber,
         ClaimStatus status,
-        LocalDate receivedByClientAt
-) {
+        LocalDate receivedByClientAt) {
     public static ClaimListItemResponse from(Claim claim, Client client) {
         return ClaimListItemResponse.builder()
                 .claimId(claim.getId())

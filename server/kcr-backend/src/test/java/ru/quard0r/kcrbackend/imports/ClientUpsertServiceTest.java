@@ -1,5 +1,15 @@
 package ru.quard0r.kcrbackend.imports;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,17 +26,6 @@ import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
-
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ClientUpsertServiceTest {
@@ -46,14 +45,17 @@ class ClientUpsertServiceTest {
     private User author;
 
     @BeforeEach
-    void setUp()
-    {
-        author = User.builder().id(1L).username("admin").displayName("admin").role(Role.ADMIN).build();
+    void setUp() {
+        author = User.builder()
+                .id(1L)
+                .username("admin")
+                .displayName("admin")
+                .role(Role.ADMIN)
+                .build();
     }
 
     @Test
-    void applyCreatesClientWithTypesAndWorkStartDate()
-    {
+    void applyCreatesClientWithTypesAndWorkStartDate() {
         ClientUpsertCommand command = command("AAA11111")
                 .clientTypes(Set.of(ClientType.VIP, ClientType.NEWCOMER))
                 .workStartDate(LocalDate.of(2026, 1, 15))
@@ -71,8 +73,7 @@ class ClientUpsertServiceTest {
     }
 
     @Test
-    void applyPatchOverwritesTypesAndWorkStartDateOnlyWhenPresent()
-    {
+    void applyPatchOverwritesTypesAndWorkStartDateOnlyWhenPresent() {
         Client existing = Client.builder()
                 .id(5L)
                 .kcrCode("AAA11111")
@@ -93,15 +94,16 @@ class ClientUpsertServiceTest {
         assertEquals(Set.of(ClientType.TECH_PARTNER), existing.getTypes());
         assertEquals(LocalDate.of(2026, 2, 1), existing.getWorkStartDate());
 
-        clientUpsertService.apply(clientUpsertService.plan(List.of(command("AAA11111").build())), 6L, author);
+        clientUpsertService.apply(
+                clientUpsertService.plan(List.of(command("AAA11111").build())), 6L, author);
         assertEquals(Set.of(ClientType.TECH_PARTNER), existing.getTypes());
         assertEquals(LocalDate.of(2026, 2, 1), existing.getWorkStartDate());
     }
 
     @Test
-    void planSkipsNewClientWithoutRequiredCard()
-    {
-        ClientUpsertCommand command = ClientUpsertCommand.builder().kcrCode("AAA11111").build();
+    void planSkipsNewClientWithoutRequiredCard() {
+        ClientUpsertCommand command =
+                ClientUpsertCommand.builder().kcrCode("AAA11111").build();
 
         ClientUpsertService.ClientImportPlan plan = clientUpsertService.plan(List.of(command));
 
@@ -109,8 +111,7 @@ class ClientUpsertServiceTest {
         assertTrue(plan.rows().get(0).message().contains("INN"));
     }
 
-    private ClientUpsertCommand.ClientUpsertCommandBuilder command(String kcrCode)
-    {
+    private ClientUpsertCommand.ClientUpsertCommandBuilder command(String kcrCode) {
         return ClientUpsertCommand.builder()
                 .kcrCode(kcrCode)
                 .inn("123456789012")

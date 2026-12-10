@@ -1,5 +1,16 @@
 package ru.quard0r.kcrbackend.common.error;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,22 +22,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
-class ErrorContractIntegrationTest
-{
+class ErrorContractIntegrationTest {
 
     private static final Pattern FIELD_PATTERN = Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
 
@@ -40,8 +38,7 @@ class ErrorContractIntegrationTest
     private PasswordEncoder passwordEncoder;
 
     @Test
-    void operatorCallingAdminEndpointReceivesForbiddenWithAccessDeniedBody() throws Exception
-    {
+    void operatorCallingAdminEndpointReceivesForbiddenWithAccessDeniedBody() throws Exception {
         String operatorToken = registerAndLogin("iterr-op-" + uniqueSuffix(), false);
 
         mockMvc.perform(get("/api/v1/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + operatorToken))
@@ -51,8 +48,7 @@ class ErrorContractIntegrationTest
     }
 
     @Test
-    void unsupportedMethodOnExistingRouteReceivesMethodNotAllowedBody() throws Exception
-    {
+    void unsupportedMethodOnExistingRouteReceivesMethodNotAllowedBody() throws Exception {
         String operatorToken = registerAndLogin("iterr-mth-" + uniqueSuffix(), false);
 
         mockMvc.perform(put("/api/v1/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + operatorToken))
@@ -61,8 +57,7 @@ class ErrorContractIntegrationTest
     }
 
     @Test
-    void jsonBodyOnMultipartImportEndpointReceivesUnsupportedMediaTypeBody() throws Exception
-    {
+    void jsonBodyOnMultipartImportEndpointReceivesUnsupportedMediaTypeBody() throws Exception {
         String adminToken = registerAndLogin("iterr-med-" + uniqueSuffix(), true);
 
         mockMvc.perform(post("/api/v1/import/clients/preview")
@@ -74,8 +69,7 @@ class ErrorContractIntegrationTest
     }
 
     @Test
-    void multipartWithoutFilePartReceivesBadRequestWithImportFileRequired() throws Exception
-    {
+    void multipartWithoutFilePartReceivesBadRequestWithImportFileRequired() throws Exception {
         String adminToken = registerAndLogin("iterr-prt-" + uniqueSuffix(), true);
 
         mockMvc.perform(multipart("/api/v1/import/clients/preview")
@@ -85,23 +79,23 @@ class ErrorContractIntegrationTest
     }
 
     @Test
-    void requestWithoutTokenReceivesUnauthorizedWithWwwAuthenticateBearer() throws Exception
-    {
+    void requestWithoutTokenReceivesUnauthorizedWithWwwAuthenticateBearer() throws Exception {
         mockMvc.perform(get("/api/v1/users"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
 
-    private String uniqueSuffix()
-    {
+    private String uniqueSuffix() {
         return UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception
-    {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username,
+    private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
                 promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -111,8 +105,7 @@ class ErrorContractIntegrationTest
         return extractAccessToken(login.getResponse().getContentAsString());
     }
 
-    private String extractAccessToken(String json)
-    {
+    private String extractAccessToken(String json) {
         Matcher matcher = FIELD_PATTERN.matcher(json);
         return matcher.find() ? matcher.group(1) : "";
     }

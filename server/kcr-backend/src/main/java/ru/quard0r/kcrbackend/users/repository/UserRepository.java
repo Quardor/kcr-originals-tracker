@@ -1,15 +1,14 @@
 package ru.quard0r.kcrbackend.users.repository;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
@@ -28,9 +27,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
             + "u.lockedUntil = case when u.failedAttempts + 1 >= :maxFailedAttempts "
             + "then :lockedUntil else u.lockedUntil end "
             + "where u.username = :username")
-    int registerFailedLogin(@Param("username") String username,
-                            @Param("maxFailedAttempts") int maxFailedAttempts,
-                            @Param("lockedUntil") Instant lockedUntil);
+    int registerFailedLogin(
+            @Param("username") String username,
+            @Param("maxFailedAttempts") int maxFailedAttempts,
+            @Param("lockedUntil") Instant lockedUntil);
 
     @Modifying
     @Query("update User u set u.failedAttempts = 0, u.lockedUntil = null "

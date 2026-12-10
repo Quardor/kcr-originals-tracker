@@ -1,20 +1,28 @@
 package ru.quard0r.kcrbackend.imports.dto;
 
+import java.util.Map;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.imports.model.ImportRow;
 
-import java.util.Map;
-
 @Builder
 public record ImportRowResponse(
-        Long id, int rowNo, String action, String kcrCode, Long targetClientId,
-        String sheet, Integer excelRow, String excelColumn, String message,
-        String organizationName, Integer totalInFile, Integer totalResolved, Integer notTransferred,
-        ClientUpsertCommand clientCommand, SnapshotCreateCommand snapshotCommand,
-        Map<String, String> problemFields
-) {
-    public static ImportRowResponse from(ImportRow row)
-    {
+        Long id,
+        int rowNo,
+        String action,
+        String kcrCode,
+        Long targetClientId,
+        String sheet,
+        Integer excelRow,
+        String excelColumn,
+        String message,
+        String organizationName,
+        Integer totalInFile,
+        Integer totalResolved,
+        Integer notTransferred,
+        ClientUpsertCommand clientCommand,
+        SnapshotCreateCommand snapshotCommand,
+        Map<String, String> problemFields) {
+    public static ImportRowResponse from(ImportRow row) {
         return ImportRowResponse.builder()
                 .id(row.getId())
                 .rowNo(row.getRowNo())
@@ -28,14 +36,12 @@ public record ImportRowResponse(
                 .build();
     }
 
-    public static ImportRowResponse from(ImportRow row, ClientUpsertCommand command)
-    {
+    public static ImportRowResponse from(ImportRow row, ClientUpsertCommand command) {
         return from(row, command, null);
     }
 
-    public static ImportRowResponse from(ImportRow row, ClientUpsertCommand command,
-                                         Map<String, String> problemFields)
-    {
+    public static ImportRowResponse from(
+            ImportRow row, ClientUpsertCommand command, Map<String, String> problemFields) {
         return ImportRowResponse.builder()
                 .id(row.getId())
                 .rowNo(row.getRowNo())
@@ -52,14 +58,12 @@ public record ImportRowResponse(
                 .build();
     }
 
-    public static ImportRowResponse from(ImportRow row, SnapshotCreateCommand command)
-    {
+    public static ImportRowResponse from(ImportRow row, SnapshotCreateCommand command) {
         return from(row, command, null);
     }
 
-    public static ImportRowResponse from(ImportRow row, SnapshotCreateCommand command,
-                                         Map<String, String> problemFields)
-    {
+    public static ImportRowResponse from(
+            ImportRow row, SnapshotCreateCommand command, Map<String, String> problemFields) {
         return ImportRowResponse.builder()
                 .id(row.getId())
                 .rowNo(row.getRowNo())

@@ -1,5 +1,22 @@
 package ru.quard0r.kcrbackend.clients;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,24 +36,6 @@ import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
-
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.Collection;
-import java.util.List;
-import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class TakenInWorkServiceTest {
@@ -58,27 +57,33 @@ class TakenInWorkServiceTest {
     private TakenInWorkService takenInWorkService;
 
     @BeforeEach
-    void setUp()
-    {
-        takenInWorkService = new TakenInWorkService(eventRepository, clientRepository,
-                snapshotRepository, claimRepository, "Europe/Moscow");
+    void setUp() {
+        takenInWorkService = new TakenInWorkService(
+                eventRepository, clientRepository, snapshotRepository, claimRepository, "Europe/Moscow");
     }
 
-    private User user(long id, String displayName)
-    {
-        return User.builder().id(id).username("user-" + id).displayName(displayName)
-                .password("password123").role(Role.OPERATOR).build();
+    private User user(long id, String displayName) {
+        return User.builder()
+                .id(id)
+                .username("user-" + id)
+                .displayName(displayName)
+                .password("password123")
+                .role(Role.OPERATOR)
+                .build();
     }
 
-    private Client client(long id, String kcrCode, User assignee, WorkStage stage)
-    {
-        return Client.builder().id(id).kcrCode(kcrCode).inn("123456789012")
+    private Client client(long id, String kcrCode, User assignee, WorkStage stage) {
+        return Client.builder()
+                .id(id)
+                .kcrCode(kcrCode)
+                .inn("123456789012")
                 .organizationName("Организация " + kcrCode)
-                .assignee(assignee).stage(stage).build();
+                .assignee(assignee)
+                .stage(stage)
+                .build();
     }
 
-    private ClientEvent takeEvent(Client client, User author, Instant createdAt)
-    {
+    private ClientEvent takeEvent(Client client, User author, Instant createdAt) {
         return ClientEvent.builder()
                 .client(client)
                 .author(author)
@@ -88,9 +93,8 @@ class TakenInWorkServiceTest {
                 .build();
     }
 
-    private DocumentTransferSnapshot snapshot(Client client, long id, LocalDate snapshotDate,
-                                              Integer totalDocuments, Integer notTransferred)
-    {
+    private DocumentTransferSnapshot snapshot(
+            Client client, long id, LocalDate snapshotDate, Integer totalDocuments, Integer notTransferred) {
         return DocumentTransferSnapshot.builder()
                 .id(id)
                 .client(client)
@@ -102,14 +106,16 @@ class TakenInWorkServiceTest {
     }
 
     @Test
-    void findTakenInWork_usesLatestTakeEventPerClient()
-    {
+    void findTakenInWork_usesLatestTakeEventPerClient() {
         User operator = user(1, "Оператор Один");
         Client client = client(10, "AAA11111", operator, WorkStage.FIRST_CALL);
         Instant older = Instant.parse("2026-01-04T10:00:00Z");
         Instant latest = Instant.parse("2026-01-05T10:00:00Z");
-        when(eventRepository.findTakeEventsByCreatedAtRange(eq(ClientEventType.ASSIGNEE_CHANGED),
-                eq(ClientService.TAKE_COMMENT_PREFIX), isNull(), isNull()))
+        when(eventRepository.findTakeEventsByCreatedAtRange(
+                        eq(ClientEventType.ASSIGNEE_CHANGED),
+                        eq(ClientService.TAKE_COMMENT_PREFIX),
+                        isNull(),
+                        isNull()))
                 .thenReturn(List.of(takeEvent(client, operator, latest), takeEvent(client, operator, older)));
         when(clientRepository.findAllByIdWithAssignee(List.of(10L))).thenReturn(List.of(client));
         when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(10L)))
@@ -125,20 +131,21 @@ class TakenInWorkServiceTest {
     }
 
     @Test
-    void findTakenInWork_sortsItemsByTakenAtDescendingAndAppliesLimit()
-    {
+    void findTakenInWork_sortsItemsByTakenAtDescendingAndAppliesLimit() {
         User operator = user(1, "Оператор Один");
         Client first = client(10, "AAA11111", operator, WorkStage.FIRST_CALL);
         Client second = client(20, "BBB22222", operator, WorkStage.FIRST_CALL);
         Client third = client(30, "CCC33333", operator, WorkStage.FIRST_CALL);
-        when(eventRepository.findTakeEventsByCreatedAtRange(eq(ClientEventType.ASSIGNEE_CHANGED),
-                eq(ClientService.TAKE_COMMENT_PREFIX), isNull(), isNull()))
+        when(eventRepository.findTakeEventsByCreatedAtRange(
+                        eq(ClientEventType.ASSIGNEE_CHANGED),
+                        eq(ClientService.TAKE_COMMENT_PREFIX),
+                        isNull(),
+                        isNull()))
                 .thenReturn(List.of(
                         takeEvent(first, operator, Instant.parse("2026-03-03T10:00:00Z")),
                         takeEvent(second, operator, Instant.parse("2026-03-02T10:00:00Z")),
                         takeEvent(third, operator, Instant.parse("2026-03-01T10:00:00Z"))));
-        when(clientRepository.findAllByIdWithAssignee(List.of(10L, 20L)))
-                .thenReturn(List.of(first, second));
+        when(clientRepository.findAllByIdWithAssignee(List.of(10L, 20L))).thenReturn(List.of(first, second));
         when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(10L, 20L)))
                 .thenReturn(List.of());
         when(claimRepository.countByClientIdInAndStatusInGroupByClientId(eq(List.of(10L, 20L)), anyCollection()))
@@ -153,33 +160,34 @@ class TakenInWorkServiceTest {
     }
 
     @Test
-    void findTakenInWork_passesBusinessZoneDateWindow()
-    {
+    void findTakenInWork_passesBusinessZoneDateWindow() {
         when(eventRepository.findTakeEventsByCreatedAtRange(any(), any(), any(), any()))
                 .thenReturn(List.of());
 
         takenInWorkService.findTakenInWork(LocalDate.of(2026, 1, 10), LocalDate.of(2026, 1, 11), 200);
 
-        verify(eventRepository).findTakeEventsByCreatedAtRange(
-                eq(ClientEventType.ASSIGNEE_CHANGED),
-                eq(ClientService.TAKE_COMMENT_PREFIX),
-                eq(LocalDate.of(2026, 1, 10).atStartOfDay(BUSINESS_ZONE).toInstant()),
-                eq(LocalDate.of(2026, 1, 12).atStartOfDay(BUSINESS_ZONE).toInstant()));
+        verify(eventRepository)
+                .findTakeEventsByCreatedAtRange(
+                        eq(ClientEventType.ASSIGNEE_CHANGED),
+                        eq(ClientService.TAKE_COMMENT_PREFIX),
+                        eq(LocalDate.of(2026, 1, 10).atStartOfDay(BUSINESS_ZONE).toInstant()),
+                        eq(LocalDate.of(2026, 1, 12).atStartOfDay(BUSINESS_ZONE).toInstant()));
     }
 
     @Test
-    void findTakenInWork_listsReleasedClientWithCurrentState()
-    {
+    void findTakenInWork_listsReleasedClientWithCurrentState() {
         User operator = user(1, "Оператор Один");
         Client released = client(10, "AAA11111", null, WorkStage.FIRST_CALL);
         Client idle = client(20, "BBB22222", null, WorkStage.IN_POOL);
-        when(eventRepository.findTakeEventsByCreatedAtRange(eq(ClientEventType.ASSIGNEE_CHANGED),
-                eq(ClientService.TAKE_COMMENT_PREFIX), isNull(), isNull()))
+        when(eventRepository.findTakeEventsByCreatedAtRange(
+                        eq(ClientEventType.ASSIGNEE_CHANGED),
+                        eq(ClientService.TAKE_COMMENT_PREFIX),
+                        isNull(),
+                        isNull()))
                 .thenReturn(List.of(
                         takeEvent(released, operator, Instant.parse("2026-02-01T10:00:00Z")),
                         takeEvent(idle, operator, Instant.parse("2026-01-01T10:00:00Z"))));
-        when(clientRepository.findAllByIdWithAssignee(List.of(10L, 20L)))
-                .thenReturn(List.of(released, idle));
+        when(clientRepository.findAllByIdWithAssignee(List.of(10L, 20L))).thenReturn(List.of(released, idle));
         when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(10L, 20L)))
                 .thenReturn(List.of());
         when(claimRepository.countByClientIdInAndStatusInGroupByClientId(eq(List.of(10L, 20L)), anyCollection()))
@@ -195,13 +203,15 @@ class TakenInWorkServiceTest {
     }
 
     @Test
-    void findTakenInWork_computesPercentFromLatestSnapshotOnly()
-    {
+    void findTakenInWork_computesPercentFromLatestSnapshotOnly() {
         User operator = user(1, "Оператор Один");
         Client withHistory = client(10, "AAA11111", operator, WorkStage.FIRST_CALL);
         Client withoutSnapshots = client(20, "BBB22222", operator, WorkStage.FIRST_CALL);
-        when(eventRepository.findTakeEventsByCreatedAtRange(eq(ClientEventType.ASSIGNEE_CHANGED),
-                eq(ClientService.TAKE_COMMENT_PREFIX), isNull(), isNull()))
+        when(eventRepository.findTakeEventsByCreatedAtRange(
+                        eq(ClientEventType.ASSIGNEE_CHANGED),
+                        eq(ClientService.TAKE_COMMENT_PREFIX),
+                        isNull(),
+                        isNull()))
                 .thenReturn(List.of(
                         takeEvent(withHistory, operator, Instant.parse("2026-02-01T10:00:00Z")),
                         takeEvent(withoutSnapshots, operator, Instant.parse("2026-01-01T10:00:00Z"))));
@@ -221,13 +231,15 @@ class TakenInWorkServiceTest {
     }
 
     @Test
-    void findTakenInWork_countsOnlyOpenClaims()
-    {
+    void findTakenInWork_countsOnlyOpenClaims() {
         User operator = user(1, "Оператор Один");
         Client withClaims = client(10, "AAA11111", operator, WorkStage.FIRST_CALL);
         Client withoutClaims = client(20, "BBB22222", operator, WorkStage.FIRST_CALL);
-        when(eventRepository.findTakeEventsByCreatedAtRange(eq(ClientEventType.ASSIGNEE_CHANGED),
-                eq(ClientService.TAKE_COMMENT_PREFIX), isNull(), isNull()))
+        when(eventRepository.findTakeEventsByCreatedAtRange(
+                        eq(ClientEventType.ASSIGNEE_CHANGED),
+                        eq(ClientService.TAKE_COMMENT_PREFIX),
+                        isNull(),
+                        isNull()))
                 .thenReturn(List.of(
                         takeEvent(withClaims, operator, Instant.parse("2026-02-01T10:00:00Z")),
                         takeEvent(withoutClaims, operator, Instant.parse("2026-01-01T10:00:00Z"))));
@@ -236,15 +248,15 @@ class TakenInWorkServiceTest {
         when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(10L, 20L)))
                 .thenReturn(List.of());
         when(claimRepository.countByClientIdInAndStatusInGroupByClientId(eq(List.of(10L, 20L)), anyCollection()))
-                .thenReturn(List.<Object[]>of(new Object[]{10L, 2L}));
+                .thenReturn(List.<Object[]>of(new Object[] {10L, 2L}));
 
         TakenInWorkResponse response = takenInWorkService.findTakenInWork(null, null, 200);
 
         ArgumentCaptor<Collection<ClaimStatus>> statusesCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(claimRepository).countByClientIdInAndStatusInGroupByClientId(
-                eq(List.of(10L, 20L)), statusesCaptor.capture());
-        assertEquals(Set.of(ClaimStatus.NEW, ClaimStatus.SENT, ClaimStatus.RECEIVED),
-                Set.copyOf(statusesCaptor.getValue()));
+        verify(claimRepository)
+                .countByClientIdInAndStatusInGroupByClientId(eq(List.of(10L, 20L)), statusesCaptor.capture());
+        assertEquals(
+                Set.of(ClaimStatus.NEW, ClaimStatus.SENT, ClaimStatus.RECEIVED), Set.copyOf(statusesCaptor.getValue()));
         assertEquals(2, response.items().get(0).openClaimsCount());
         assertEquals(0, response.items().get(1).openClaimsCount());
     }

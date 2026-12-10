@@ -1,13 +1,12 @@
 package ru.quard0r.kcrbackend.emails.dto;
 
+import java.time.Instant;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.emails.model.EmailDraft;
 import ru.quard0r.kcrbackend.emails.model.EmailDraftStatus;
 
-import java.time.Instant;
-
 @Builder
-public record EmailDraftResponse (
+public record EmailDraftResponse(
         Long id,
         Long clientId,
         String templateCode,
@@ -17,8 +16,7 @@ public record EmailDraftResponse (
         String body,
         EmailDraftStatus status,
         Instant createdAt,
-        Instant sentAt
-){
+        Instant sentAt) {
     public static EmailDraftResponse from(EmailDraft draft, String templateName) {
         return EmailDraftResponse.builder()
                 .id(draft.getId())

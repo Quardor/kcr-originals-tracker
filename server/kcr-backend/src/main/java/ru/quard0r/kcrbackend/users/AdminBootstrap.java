@@ -35,12 +35,13 @@ public class AdminBootstrap implements ApplicationRunner {
 
     private final String adminPassword;
 
-    public AdminBootstrap(UserRepository userRepository,
-                          PasswordEncoder passwordEncoder,
-                          Environment environment,
-                          ApplicationContext applicationContext,
-                          @Value("${app.admin.username:}") String adminUsername,
-                          @Value("${app.admin.password:}") String adminPassword) {
+    public AdminBootstrap(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            Environment environment,
+            ApplicationContext applicationContext,
+            @Value("${app.admin.username:}") String adminUsername,
+            @Value("${app.admin.password:}") String adminPassword) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.environment = environment;
@@ -70,10 +71,9 @@ public class AdminBootstrap implements ApplicationRunner {
         }
         if (isBlank(adminUsername) || isBlank(adminPassword)) {
             if (environment.acceptsProfiles(Profiles.of("prod"))) {
-                throw new IllegalStateException(
-                        "No ADMIN user exists and ADMIN_USERNAME/ADMIN_PASSWORD are not set: "
-                                + "provide them via environment, the first administrator "
-                                + "cannot be created otherwise");
+                throw new IllegalStateException("No ADMIN user exists and ADMIN_USERNAME/ADMIN_PASSWORD are not set: "
+                        + "provide them via environment, the first administrator "
+                        + "cannot be created otherwise");
             }
             log.warn("No ADMIN user exists; ADMIN_USERNAME/ADMIN_PASSWORD not set, "
                     + "bootstrap skipped (dev profile)");
@@ -85,8 +85,7 @@ public class AdminBootstrap implements ApplicationRunner {
 
     private void createAdminForced() {
         if (isBlank(adminUsername) || isBlank(adminPassword)) {
-            throw new IllegalStateException(
-                    "--create-admin requires ADMIN_USERNAME and ADMIN_PASSWORD to be set");
+            throw new IllegalStateException("--create-admin requires ADMIN_USERNAME and ADMIN_PASSWORD to be set");
         }
         createAdmin(adminUsername, adminPassword);
         log.info("ADMIN account '{}' created (--create-admin)", adminUsername);
@@ -94,8 +93,8 @@ public class AdminBootstrap implements ApplicationRunner {
 
     private void createAdmin(String username, String rawPassword) {
         if (userRepository.existsByUsername(username)) {
-            throw new IllegalStateException("User '" + username + "' already exists: "
-                    + "choose another ADMIN_USERNAME");
+            throw new IllegalStateException(
+                    "User '" + username + "' already exists: " + "choose another ADMIN_USERNAME");
         }
         userRepository.save(User.builder()
                 .username(username)

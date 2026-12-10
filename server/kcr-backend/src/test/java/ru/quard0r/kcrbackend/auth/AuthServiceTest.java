@@ -1,5 +1,13 @@
 package ru.quard0r.kcrbackend.auth;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -11,24 +19,15 @@ import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import ru.quard0r.kcrbackend.auth.dto.LoginRequest;
 import ru.quard0r.kcrbackend.auth.dto.AuthResponse;
+import ru.quard0r.kcrbackend.auth.dto.LoginRequest;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
+import ru.quard0r.kcrbackend.security.CustomUserDetails;
+import ru.quard0r.kcrbackend.security.JwtService;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
-import ru.quard0r.kcrbackend.security.CustomUserDetails;
-import ru.quard0r.kcrbackend.security.JwtService;
-
-import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
@@ -94,8 +93,8 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(Authentication.class)))
                 .thenThrow(new UsernameNotFoundException("User not found: ghost"));
 
-        DomainException exception = assertThrows(DomainException.class,
-                () -> authService.login(new LoginRequest("ghost", RAW_PASSWORD)));
+        DomainException exception =
+                assertThrows(DomainException.class, () -> authService.login(new LoginRequest("ghost", RAW_PASSWORD)));
         assertEquals(ErrorCode.INVALID_CREDENTIALS, exception.getErrorCode());
         verify(accountLockoutService).registerFailedLogin("ghost");
         verifyNoInteractions(jwtService, refreshTokenService);
@@ -106,8 +105,7 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(Authentication.class)))
                 .thenThrow(new BadCredentialsException("Bad credentials"));
 
-        assertThrows(DomainException.class,
-                () -> authService.login(new LoginRequest("user", RAW_PASSWORD)));
+        assertThrows(DomainException.class, () -> authService.login(new LoginRequest("user", RAW_PASSWORD)));
         verify(accountLockoutService).registerFailedLogin("user");
         verifyNoInteractions(jwtService, refreshTokenService);
     }
@@ -117,8 +115,7 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(Authentication.class)))
                 .thenThrow(new LockedException("Account is locked"));
 
-        assertThrows(DomainException.class,
-                () -> authService.login(new LoginRequest("user", RAW_PASSWORD)));
+        assertThrows(DomainException.class, () -> authService.login(new LoginRequest("user", RAW_PASSWORD)));
 
         verify(accountLockoutService).registerFailedLogin("user");
         verifyNoInteractions(jwtService, refreshTokenService);
@@ -141,8 +138,7 @@ class AuthServiceTest {
     void refreshRejectsUnknownOrRevokedRefreshToken() {
         when(refreshTokenService.rotate("bad-refresh")).thenReturn(Optional.empty());
 
-        DomainException exception = assertThrows(DomainException.class,
-                () -> authService.refresh("bad-refresh"));
+        DomainException exception = assertThrows(DomainException.class, () -> authService.refresh("bad-refresh"));
         assertEquals(ErrorCode.INVALID_REFRESH_TOKEN, exception.getErrorCode());
         verifyNoInteractions(userRepository);
     }

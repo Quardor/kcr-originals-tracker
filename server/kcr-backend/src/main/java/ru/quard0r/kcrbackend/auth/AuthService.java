@@ -7,13 +7,13 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.quard0r.kcrbackend.auth.dto.LoginRequest;
 import ru.quard0r.kcrbackend.auth.dto.AuthResponse;
+import ru.quard0r.kcrbackend.auth.dto.LoginRequest;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
-import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 import ru.quard0r.kcrbackend.security.JwtService;
+import ru.quard0r.kcrbackend.users.model.User;
 
 @Service
 @RequiredArgsConstructor
@@ -41,7 +41,8 @@ public class AuthService {
     }
 
     public AuthResponse refresh(String refreshToken) {
-        RefreshTokenService.RotationResult rotation = refreshTokenService.rotate(refreshToken)
+        RefreshTokenService.RotationResult rotation = refreshTokenService
+                .rotate(refreshToken)
                 .orElseThrow(() -> new DomainException(ErrorCode.INVALID_REFRESH_TOKEN));
 
         return AuthResponse.builder()

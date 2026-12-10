@@ -11,5 +11,4 @@ public class KcrBackendApplication {
     public static void main(String[] args) {
         SpringApplication.run(KcrBackendApplication.class, args);
     }
-
 }

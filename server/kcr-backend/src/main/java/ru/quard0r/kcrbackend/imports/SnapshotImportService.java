@@ -1,5 +1,14 @@
 package ru.quard0r.kcrbackend.imports;
 
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,16 +32,6 @@ import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.io.IOException;
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.function.Function;
-import java.util.stream.Collectors;
-
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -44,7 +43,8 @@ public class SnapshotImportService {
     private final DynamicsService dynamicsService;
     private final SnapshotExcelParser parser = new SnapshotExcelParser();
 
-    public ParseResult<SnapshotCreateCommand> parse(MultipartFile file, LocalDate snapshotDate, String reportingPeriod) {
+    public ParseResult<SnapshotCreateCommand> parse(
+            MultipartFile file, LocalDate snapshotDate, String reportingPeriod) {
         if (file == null || file.isEmpty()) {
             throw new DomainException(ErrorCode.IMPORT_FILE_REQUIRED);
         }
@@ -83,10 +83,9 @@ public class SnapshotImportService {
                 rows.add(new SnapshotRowPlan(command, ImportRowAction.UNMATCHED, null, null));
                 continue;
             }
-            List<DocumentTransferSnapshot> existing =
-                    historyByClientId.getOrDefault(client.getId(), List.of());
-            rows.add(new SnapshotRowPlan(command, ImportRowAction.CREATE, client,
-                    resolveTotalFromHistory(existing, command)));
+            List<DocumentTransferSnapshot> existing = historyByClientId.getOrDefault(client.getId(), List.of());
+            rows.add(new SnapshotRowPlan(
+                    command, ImportRowAction.CREATE, client, resolveTotalFromHistory(existing, command)));
         }
         return new SnapshotImportPlan(rows);
     }
@@ -100,10 +99,8 @@ public class SnapshotImportService {
             return;
         }
 
-        List<Long> clientIds = createRows.stream()
-                .map(row -> row.target().getId())
-                .distinct()
-                .toList();
+        List<Long> clientIds =
+                createRows.stream().map(row -> row.target().getId()).distinct().toList();
         Map<Long, List<DocumentTransferSnapshot>> historyByClientId = loadHistory(clientIds);
 
         Map<Long, List<DocumentTransferSnapshot>> createdSnapshotsByClientId = new LinkedHashMap<>();
@@ -120,36 +117,39 @@ public class SnapshotImportService {
                     .notTransferredDocuments(command.notTransferredDocuments())
                     .build();
 
-            createdSnapshotsByClientId.computeIfAbsent(client.getId(), ignored -> new ArrayList<>()).add(snapshot);
+            createdSnapshotsByClientId
+                    .computeIfAbsent(client.getId(), ignored -> new ArrayList<>())
+                    .add(snapshot);
             toSave.add(snapshot);
             events.add(ClientEvent.builder()
                     .client(client)
                     .author(author)
                     .type(ClientEventType.IMPORT)
                     .comment("Импорт срезов (загрузка №%d, период «%s», срез %s): не передано %d"
-                            .formatted(sessionId, command.reportingPeriod(), command.snapshotDate(),
+                            .formatted(
+                                    sessionId,
+                                    command.reportingPeriod(),
+                                    command.snapshotDate(),
                                     command.notTransferredDocuments()))
                     .build());
         }
 
         List<DocumentTransferSnapshot> toUpdate = new ArrayList<>();
-        for (Map.Entry<Long, List<DocumentTransferSnapshot>> entry : createdSnapshotsByClientId.entrySet())
-        {
+        for (Map.Entry<Long, List<DocumentTransferSnapshot>> entry : createdSnapshotsByClientId.entrySet()) {
             Client client = entry.getValue().get(0).getClient();
-            List<DocumentTransferSnapshot> merged = mergedHistory(
-                    historyByClientId.getOrDefault(entry.getKey(), List.of()), entry.getValue());
-            for (DocumentTransferSnapshot snapshot : merged)
-            {
+            List<DocumentTransferSnapshot> merged =
+                    mergedHistory(historyByClientId.getOrDefault(entry.getKey(), List.of()), entry.getValue());
+            for (DocumentTransferSnapshot snapshot : merged) {
                 Integer previousNotTransferred = dynamicsService.previousNotTransferred(snapshot, merged);
-                DynamicsCategory category = dynamicsService.classifySnapshot(snapshot, merged,
+                DynamicsCategory category = dynamicsService.classifySnapshot(
+                        snapshot,
+                        merged,
                         NewcomerPolicy.startInstant(client.getWorkStartDate(), client.getCreatedAt()));
-                if (snapshot.getId() == null)
-                {
+                if (snapshot.getId() == null) {
                     snapshot.setPreviousNotTransferred(previousNotTransferred);
                     snapshot.setDynamicsCategory(category);
                 } else if (!Objects.equals(snapshot.getPreviousNotTransferred(), previousNotTransferred)
-                        || snapshot.getDynamicsCategory() != category)
-                {
+                        || snapshot.getDynamicsCategory() != category) {
                     snapshot.setPreviousNotTransferred(previousNotTransferred);
                     snapshot.setDynamicsCategory(category);
                     toUpdate.add(snapshot);
@@ -164,9 +164,8 @@ public class SnapshotImportService {
         eventRepository.saveAll(events);
     }
 
-    private List<DocumentTransferSnapshot> mergedHistory(List<DocumentTransferSnapshot> stored,
-                                                         List<DocumentTransferSnapshot> created)
-    {
+    private List<DocumentTransferSnapshot> mergedHistory(
+            List<DocumentTransferSnapshot> stored, List<DocumentTransferSnapshot> created) {
         List<DocumentTransferSnapshot> merged = new ArrayList<>(stored.size() + created.size());
         merged.addAll(stored);
         merged.addAll(created);
@@ -178,7 +177,9 @@ public class SnapshotImportService {
         if (commands.isEmpty()) {
             return Map.of();
         }
-        return clientRepository.findByKcrCodeIn(commands.stream().map(SnapshotCreateCommand::kcrCode).toList())
+        return clientRepository
+                .findByKcrCodeIn(
+                        commands.stream().map(SnapshotCreateCommand::kcrCode).toList())
                 .stream()
                 .collect(Collectors.toMap(Client::getKcrCode, Function.identity()));
     }
@@ -187,13 +188,11 @@ public class SnapshotImportService {
         if (clientIds.isEmpty()) {
             return Map.of();
         }
-        return snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(clientIds)
-                .stream()
+        return snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(clientIds).stream()
                 .collect(Collectors.groupingBy(snapshot -> snapshot.getClient().getId()));
     }
 
-    private Integer resolveTotalFromHistory(List<DocumentTransferSnapshot> history,
-                                            SnapshotCreateCommand command) {
+    private Integer resolveTotalFromHistory(List<DocumentTransferSnapshot> history, SnapshotCreateCommand command) {
         if (command.totalDocuments() != null) {
             return command.totalDocuments();
         }
@@ -206,9 +205,8 @@ public class SnapshotImportService {
         return null;
     }
 
-    record SnapshotImportPlan(List<SnapshotRowPlan> rows) {
-    }
+    record SnapshotImportPlan(List<SnapshotRowPlan> rows) {}
 
-    record SnapshotRowPlan(SnapshotCreateCommand command, ImportRowAction action, Client target, Integer resolvedTotal) {
-    }
+    record SnapshotRowPlan(
+            SnapshotCreateCommand command, ImportRowAction action, Client target, Integer resolvedTotal) {}
 }

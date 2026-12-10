@@ -14,31 +14,26 @@ import ru.quard0r.kcrbackend.analytics.dto.AnalyticsTopDebtResponse;
 @RestController
 @RequestMapping("/api/v1/analytics")
 @RequiredArgsConstructor
-public class AnalyticsController
-{
+public class AnalyticsController {
     private final AnalyticsService analyticsService;
 
     @GetMapping("/summary")
-    public ResponseEntity<AnalyticsSummaryResponse> summary()
-    {
+    public ResponseEntity<AnalyticsSummaryResponse> summary() {
         return ResponseEntity.ok(analyticsService.summary());
     }
 
     @GetMapping("/dynamics")
-    public ResponseEntity<AnalyticsDynamicsResponse> dynamics()
-    {
+    public ResponseEntity<AnalyticsDynamicsResponse> dynamics() {
         return ResponseEntity.ok(analyticsService.dynamics());
     }
 
     @GetMapping("/top-debt")
-    public ResponseEntity<AnalyticsTopDebtResponse> topDebt(@RequestParam(defaultValue = "10") int limit)
-    {
+    public ResponseEntity<AnalyticsTopDebtResponse> topDebt(@RequestParam(defaultValue = "10") int limit) {
         return ResponseEntity.ok(analyticsService.topDebt(limit));
     }
 
     @GetMapping("/operators")
-    public ResponseEntity<AnalyticsOperatorsResponse> operators()
-    {
+    public ResponseEntity<AnalyticsOperatorsResponse> operators() {
         return ResponseEntity.ok(analyticsService.operators());
     }
 }

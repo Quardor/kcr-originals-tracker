@@ -1,7 +1,6 @@
 package ru.quard0r.kcrbackend.snapshots.model;
 
-public enum DynamicsCategory
-{
+public enum DynamicsCategory {
     NO_DEBT,
 
     FIRST_OCCURRENCE,

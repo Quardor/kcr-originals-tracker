@@ -1,16 +1,15 @@
 package ru.quard0r.kcrbackend.imports.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import ru.quard0r.kcrbackend.clients.model.ClientType;
-import ru.quard0r.kcrbackend.common.validation.Inn;
-import ru.quard0r.kcrbackend.common.validation.KcrCode;
-import ru.quard0r.kcrbackend.common.validation.Kpp;
-
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import ru.quard0r.kcrbackend.clients.model.ClientType;
+import ru.quard0r.kcrbackend.common.validation.Inn;
+import ru.quard0r.kcrbackend.common.validation.KcrCode;
+import ru.quard0r.kcrbackend.common.validation.Kpp;
 
 public record ImportClientRowRequest(
         @NotBlank @KcrCode String kcrCode,
@@ -28,10 +27,8 @@ public record ImportClientRowRequest(
         String contactPerson,
         String contactPhone,
         String contactEmail,
-        LocalDate workStartDate
-) {
-    public ImportClientRowRequest
-    {
+        LocalDate workStartDate) {
+    public ImportClientRowRequest {
         kcrCode = normalizedUpper(kcrCode);
         inn = normalized(inn);
         kpp = normalized(kpp);
@@ -46,26 +43,21 @@ public record ImportClientRowRequest(
         flags = normalizedFlags(flags);
     }
 
-    private static String normalized(String value)
-    {
-        if (value == null)
-        {
+    private static String normalized(String value) {
+        if (value == null) {
             return null;
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private static String normalizedUpper(String value)
-    {
+    private static String normalizedUpper(String value) {
         String normalized = normalized(value);
         return normalized == null ? null : normalized.toUpperCase(Locale.ROOT);
     }
 
-    private static List<String> normalizedFlags(List<String> values)
-    {
-        if (values == null)
-        {
+    private static List<String> normalizedFlags(List<String> values) {
+        if (values == null) {
             return null;
         }
         List<String> normalized = values.stream()

@@ -1,12 +1,5 @@
 package ru.quard0r.kcrbackend.ai;
 
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.TextMessage;
-import org.springframework.web.socket.WebSocketMessage;
-import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
-
 import java.io.IOException;
 import java.net.http.WebSocket;
 import java.util.ArrayList;
@@ -16,6 +9,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 @Slf4j
 final class AiChatLink {
@@ -65,9 +64,8 @@ final class AiChatLink {
         if (mlSocket == null) {
             return;
         }
-        CompletableFuture<WebSocket> sent = pendingSend.updateAndGet(previous ->
-                previous.handle((webSocket, failure) -> null)
-                        .thenCompose(ignored -> send.apply(mlSocket)));
+        CompletableFuture<WebSocket> sent = pendingSend.updateAndGet(
+                previous -> previous.handle((webSocket, failure) -> null).thenCompose(ignored -> send.apply(mlSocket)));
         sent.exceptionally(failure -> {
             upstreamFailed("Chat frame was not delivered to kcr-ml: " + failure);
             return null;

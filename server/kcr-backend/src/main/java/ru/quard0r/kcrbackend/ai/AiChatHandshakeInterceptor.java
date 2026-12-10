@@ -1,6 +1,13 @@
 package ru.quard0r.kcrbackend.ai;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.net.http.WebSocketHandshakeException;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -18,14 +25,6 @@ import ru.quard0r.kcrbackend.common.error.ErrorResponse;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
-import java.net.http.WebSocketHandshakeException;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
 @Component
 @Slf4j
 @RequiredArgsConstructor
@@ -39,8 +38,11 @@ public class AiChatHandshakeInterceptor implements HandshakeInterceptor {
     private final ObjectMapper objectMapper;
 
     @Override
-    public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
-                                   WebSocketHandler wsHandler, Map<String, Object> attributes)
+    public boolean beforeHandshake(
+            ServerHttpRequest request,
+            ServerHttpResponse response,
+            WebSocketHandler wsHandler,
+            Map<String, Object> attributes)
             throws IOException {
         HttpServletRequest httpRequest = httpRequestOf(request);
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -62,10 +64,11 @@ public class AiChatHandshakeInterceptor implements HandshakeInterceptor {
     }
 
     @Override
-    public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
-                               WebSocketHandler wsHandler, Exception exception) {
+    public void afterHandshake(
+            ServerHttpRequest request, ServerHttpResponse response, WebSocketHandler wsHandler, Exception exception) {
         HttpServletRequest httpRequest = httpRequestOf(request);
-        if (exception != null && httpRequest != null
+        if (exception != null
+                && httpRequest != null
                 && httpRequest.getAttribute(UPSTREAM_REQUEST_ATTRIBUTE) instanceof AiChatLink upstream) {
             upstream.abortUpstream();
         }
@@ -75,7 +78,9 @@ public class AiChatHandshakeInterceptor implements HandshakeInterceptor {
         try {
             return connection.get(UPSTREAM_WAIT_MILLIS, TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {
-            log.warn("kcr-ml refused the chat connection: {}: {}", e.getCause().getClass().getSimpleName(),
+            log.warn(
+                    "kcr-ml refused the chat connection: {}: {}",
+                    e.getCause().getClass().getSimpleName(),
                     handshakeFailure(e.getCause()));
         } catch (TimeoutException e) {
             log.warn("kcr-ml did not accept the chat connection within {} ms", UPSTREAM_WAIT_MILLIS);
@@ -110,7 +115,8 @@ public class AiChatHandshakeInterceptor implements HandshakeInterceptor {
     }
 
     private static String accessTokenOf(Authentication authentication, HttpServletRequest httpRequest) {
-        boolean authenticated = authentication != null && authentication.isAuthenticated()
+        boolean authenticated = authentication != null
+                && authentication.isAuthenticated()
                 && authentication.getPrincipal() instanceof CustomUserDetails;
         if (!authenticated || httpRequest == null) {
             return null;

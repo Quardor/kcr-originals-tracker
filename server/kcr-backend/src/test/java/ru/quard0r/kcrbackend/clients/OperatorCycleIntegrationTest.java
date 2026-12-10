@@ -1,15 +1,14 @@
 package ru.quard0r.kcrbackend.clients;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -20,17 +19,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -52,8 +50,8 @@ class OperatorCycleIntegrationTest {
     void deleteCycleClients() {
         jdbcTemplate.update("DELETE FROM sanctions WHERE claim_id IN ("
                 + "SELECT c.id FROM claims c JOIN clients cl ON cl.id = c.client_id WHERE cl.kcr_code LIKE 'OPR%')");
-        jdbcTemplate.update("DELETE FROM claims WHERE client_id IN ("
-                + "SELECT id FROM clients WHERE kcr_code LIKE 'OPR%')");
+        jdbcTemplate.update(
+                "DELETE FROM claims WHERE client_id IN (" + "SELECT id FROM clients WHERE kcr_code LIKE 'OPR%')");
         jdbcTemplate.update("DELETE FROM client_events WHERE client_id IN ("
                 + "SELECT id FROM clients WHERE kcr_code LIKE 'OPR%')");
         jdbcTemplate.update("DELETE FROM clients WHERE kcr_code LIKE 'OPR%'");
@@ -85,8 +83,7 @@ class OperatorCycleIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("CLIENT_ALREADY_TAKEN")));
 
-        mockMvc.perform(post("/api/v1/clients/999999999/take")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(post("/api/v1/clients/999999999/take").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isNotFound());
 
         LocalDate nextContact = LocalDate.now().plusDays(2);
@@ -104,10 +101,13 @@ class OperatorCycleIntegrationTest {
                 .andExpect(content().string(containsString("\"callResult\":\"CONNECTED\"")))
                 .andExpect(content().string(containsString("\"authorDisplayName\":\"opr-a-" + suffix + "\"")));
 
-        assertEquals(nextContact, jdbcTemplate.queryForObject(
-                "SELECT next_contact_at FROM clients WHERE id = ?", LocalDate.class, clientId));
-        assertEquals("FIRST_CALL", jdbcTemplate.queryForObject(
-                "SELECT stage FROM clients WHERE id = ?", String.class, clientId));
+        assertEquals(
+                nextContact,
+                jdbcTemplate.queryForObject(
+                        "SELECT next_contact_at FROM clients WHERE id = ?", LocalDate.class, clientId));
+        assertEquals(
+                "FIRST_CALL",
+                jdbcTemplate.queryForObject("SELECT stage FROM clients WHERE id = ?", String.class, clientId));
 
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/events")
                         .header("Authorization", "Bearer " + otherOperatorToken))
@@ -120,7 +120,8 @@ class OperatorCycleIntegrationTest {
                 .andExpect(content().string(containsString("Этап: IN_POOL → FIRST_CALL")));
 
         mockMvc.perform(get("/api/v1/clients/" + clientId + "/events")
-                        .param("size", "2").param("page", "1")
+                        .param("size", "2")
+                        .param("page", "1")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
@@ -140,10 +141,12 @@ class OperatorCycleIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("CALL_RESULT_REQUIRED")));
 
-        mockMvc.perform(post("/api/v1/clients/" + clientId + "/events")
-                        .header("Authorization", "Bearer " + operatorToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"type\":\"COMMENT\",\"comment\":\"Ответил по почте\",\"agreement\":\"договорённость\"}"))
+        mockMvc.perform(
+                        post("/api/v1/clients/" + clientId + "/events")
+                                .header("Authorization", "Bearer " + operatorToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"type\":\"COMMENT\",\"comment\":\"Ответил по почте\",\"agreement\":\"договорённость\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("EVENT_FIELD_NOT_ALLOWED")));
 
@@ -181,40 +184,41 @@ class OperatorCycleIntegrationTest {
 
         jdbcTemplate.update("UPDATE clients SET next_contact_at = CURRENT_DATE WHERE id = ?", clientId);
 
-        mockMvc.perform(get("/api/v1/worklist/today")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/worklist/today").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/worklist/today")
-                        .header("Authorization", "Bearer " + otherOperatorToken))
+        mockMvc.perform(get("/api/v1/worklist/today").header("Authorization", "Bearer " + otherOperatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
 
-        mockMvc.perform(get("/api/v1/worklist/today")
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/worklist/today").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", kcrCode.substring(3))
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", kcrCode.substring(3))
                         .param("stage", "NOT_IN_WORK")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", kcrCode.substring(3))
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", kcrCode.substring(3))
                         .param("stage", "FIRST_CALL")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", kcrCode.substring(3))
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", kcrCode.substring(3))
                         .param("assigneeId", String.valueOf(operatorId))
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", kcrCode.substring(3))
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", kcrCode.substring(3))
                         .param("unassigned", "true")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -248,12 +252,10 @@ class OperatorCycleIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("\"assigneeDisplayName\":null")));
 
-        mockMvc.perform(get("/api/v1/users")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/users").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(get("/api/v1/users")
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/users").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("\"username\":\"opr-a-" + suffix + "\"")))
                 .andExpect(content().string(containsString("\"role\":\"OPERATOR\"")));
@@ -268,9 +270,8 @@ class OperatorCycleIntegrationTest {
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            List<Callable<Integer>> takes = List.of(
-                    () -> performTake(clientId, firstToken),
-                    () -> performTake(clientId, secondToken));
+            List<Callable<Integer>> takes =
+                    List.of(() -> performTake(clientId, firstToken), () -> performTake(clientId, secondToken));
             List<Future<Integer>> results = executor.invokeAll(takes);
             int ok = 0;
             int conflicts = 0;
@@ -295,8 +296,8 @@ class OperatorCycleIntegrationTest {
 
     private int performTake(Long clientId, String token) {
         try {
-            MvcResult result = mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
-                            .header("Authorization", "Bearer " + token))
+            MvcResult result = mockMvc.perform(
+                            post("/api/v1/clients/" + clientId + "/take").header("Authorization", "Bearer " + token))
                     .andReturn();
             return result.getResponse().getStatus();
         } catch (Exception e) {
@@ -305,8 +306,7 @@ class OperatorCycleIntegrationTest {
     }
 
     @Test
-    void takeKeepsStageForFreeClientInWorkingStage() throws Exception
-    {
+    void takeKeepsStageForFreeClientInWorkingStage() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         Long clientId = insertClient(oprCode(suffix), "SECOND_CALL");
         String operatorToken = registerAndLogin("opr-e-" + suffix, false);
@@ -317,14 +317,12 @@ class OperatorCycleIntegrationTest {
                 .andExpect(content().string(containsString("\"assigneeDisplayName\":\"opr-e-" + suffix + "\"")))
                 .andExpect(content().string(containsString("\"stage\":\"SECOND_CALL\"")));
 
-        String stage = jdbcTemplate.queryForObject(
-                "SELECT stage FROM clients WHERE id = ?", String.class, clientId);
+        String stage = jdbcTemplate.queryForObject("SELECT stage FROM clients WHERE id = ?", String.class, clientId);
         assertEquals("SECOND_CALL", stage);
     }
 
     @Test
-    void eventsRequireOwnershipForOperatorsAndAllowAdmin() throws Exception
-    {
+    void eventsRequireOwnershipForOperatorsAndAllowAdmin() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         Long clientId = insertClient(oprCode(suffix), "IN_POOL");
         String operatorToken = registerAndLogin("opr-f-" + suffix, false);
@@ -357,8 +355,7 @@ class OperatorCycleIntegrationTest {
     }
 
     @Test
-    void eventsForbiddenForOperatorOnUnassignedClient() throws Exception
-    {
+    void eventsForbiddenForOperatorOnUnassignedClient() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         Long clientId = insertClient(oprCode(suffix), "IN_POOL");
         String operatorToken = registerAndLogin("opr-h-" + suffix, false);
@@ -371,11 +368,13 @@ class OperatorCycleIntegrationTest {
                 .andExpect(content().string(containsString("ACCESS_DENIED")));
     }
 
-    private Long insertClient(String kcrCode, String stage)
-    {
+    private Long insertClient(String kcrCode, String stage) {
         jdbcTemplate.update(
                 "INSERT INTO clients (kcr_code, inn, organization_name, stage) VALUES (?, ?, ?, ?)",
-                kcrCode, "123456789012", "Cycle Organization", stage);
+                kcrCode,
+                "123456789012",
+                "Cycle Organization",
+                stage);
         return jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
     }
 
@@ -384,8 +383,11 @@ class OperatorCycleIntegrationTest {
     }
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username,
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
                 promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

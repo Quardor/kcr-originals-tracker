@@ -1,6 +1,7 @@
 package ru.quard0r.kcrbackend.emails;
 
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,20 +18,16 @@ import ru.quard0r.kcrbackend.emails.dto.EmailDraftResponse;
 import ru.quard0r.kcrbackend.emails.dto.EmailTemplatesResponse;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
-public class EmailController
-{
+public class EmailController {
 
     private final EmailService emailService;
 
     @GetMapping("/email-templates")
     @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
-    public ResponseEntity<EmailTemplatesResponse> findTemplates()
-    {
+    public ResponseEntity<EmailTemplatesResponse> findTemplates() {
         return ResponseEntity.ok(emailService.listTemplates());
     }
 
@@ -39,8 +36,7 @@ public class EmailController
     public ResponseEntity<EmailDraftResponse> createDraft(
             @PathVariable Long clientId,
             @Valid @RequestBody EmailDraftCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(emailService.createDraft(clientId, request, userDetails.user()));
     }
@@ -48,9 +44,7 @@ public class EmailController
     @GetMapping("/clients/{clientId}/emails/drafts")
     @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
     public ResponseEntity<List<EmailDraftResponse>> findDrafts(
-            @PathVariable Long clientId,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+            @PathVariable Long clientId, @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(emailService.listDrafts(clientId, userDetails.user()));
     }
 
@@ -59,8 +53,7 @@ public class EmailController
     public ResponseEntity<EmailDraftResponse> sendDraft(
             @PathVariable Long clientId,
             @PathVariable Long draftId,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(emailService.sendDraft(clientId, draftId, userDetails.user()));
     }
 }

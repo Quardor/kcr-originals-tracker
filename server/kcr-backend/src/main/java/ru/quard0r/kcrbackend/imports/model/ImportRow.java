@@ -7,7 +7,11 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "import_row")
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
 public class ImportRow {
 
     @Id

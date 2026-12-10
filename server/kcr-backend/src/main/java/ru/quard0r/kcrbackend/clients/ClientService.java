@@ -1,5 +1,11 @@
 package ru.quard0r.kcrbackend.clients;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -19,21 +25,14 @@ import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
 import ru.quard0r.kcrbackend.common.PageResponse;
-import ru.quard0r.kcrbackend.snapshots.dto.SnapshotResponse;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
+import ru.quard0r.kcrbackend.snapshots.dto.SnapshotResponse;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
+import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
-import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
-
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
 
 @Service
 public class ClientService {
@@ -46,12 +45,12 @@ public class ClientService {
     private final ClientEventService eventService;
     private final BusinessDateService businessDateService;
 
-    public ClientService(ClientRepository clientRepository,
-                         DocumentTransferSnapshotRepository snapshotRepository,
-                         UserRepository userRepository,
-                         ClientEventService eventService,
-                         BusinessDateService businessDateService)
-    {
+    public ClientService(
+            ClientRepository clientRepository,
+            DocumentTransferSnapshotRepository snapshotRepository,
+            UserRepository userRepository,
+            ClientEventService eventService,
+            BusinessDateService businessDateService) {
         this.clientRepository = clientRepository;
         this.snapshotRepository = snapshotRepository;
         this.userRepository = userRepository;
@@ -60,9 +59,16 @@ public class ClientService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<ClientResponse> findClients(String search, List<ClientType> clientTypes, Boolean kcrActive,
-                                                    Boolean kcrBlocked, String flag, WorkStage stage,
-                                                    Long assigneeId, Boolean unassigned, Pageable pageable) {
+    public PageResponse<ClientResponse> findClients(
+            String search,
+            List<ClientType> clientTypes,
+            Boolean kcrActive,
+            Boolean kcrBlocked,
+            String flag,
+            WorkStage stage,
+            Long assigneeId,
+            Boolean unassigned,
+            Pageable pageable) {
         Specification<Client> specification = Specification.allOf(
                 matchSearch(search),
                 ClientTypeFilters.anyOf(clientTypes, businessDateService.today()),
@@ -72,7 +78,8 @@ public class ClientService {
                 matchEquals("stage", stage),
                 matchAssignee(assigneeId, unassigned));
 
-        Page<ClientResponse> page = clientRepository.findAll(specification, pageable)
+        Page<ClientResponse> page = clientRepository
+                .findAll(specification, pageable)
                 .map(client -> ClientResponse.from(client, businessDateService.today()));
         return PageResponse.from(page);
     }
@@ -81,14 +88,14 @@ public class ClientService {
     public PageResponse<ClientResponse> findDueToday(User actor, Pageable pageable) {
         LocalDate businessToday = businessDateService.today();
         List<Specification<Client>> specifications = new ArrayList<>();
-        specifications.add((root, query, cb) ->
-                cb.lessThanOrEqualTo(root.get("nextContactAt"), businessToday));
+        specifications.add((root, query, cb) -> cb.lessThanOrEqualTo(root.get("nextContactAt"), businessToday));
         if (actor.getRole() == Role.OPERATOR) {
-            specifications.add((root, query, cb) ->
-                    cb.equal(root.get("assignee").get("id"), actor.getId()));
+            specifications.add(
+                    (root, query, cb) -> cb.equal(root.get("assignee").get("id"), actor.getId()));
         }
 
-        Page<ClientResponse> page = clientRepository.findAll(Specification.allOf(specifications), pageable)
+        Page<ClientResponse> page = clientRepository
+                .findAll(Specification.allOf(specifications), pageable)
                 .map(client -> ClientResponse.from(client, businessDateService.today()));
         return PageResponse.from(page);
     }
@@ -204,18 +211,17 @@ public class ClientService {
             throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
         }
         WorkStage previous = client.getStage();
-        WorkStage target = previous == WorkStage.NOT_IN_WORK || previous == WorkStage.IN_POOL
-                ? WorkStage.FIRST_CALL
-                : previous;
+        WorkStage target =
+                previous == WorkStage.NOT_IN_WORK || previous == WorkStage.IN_POOL ? WorkStage.FIRST_CALL : previous;
         if (clientRepository.takeIfFree(clientId, operator.getId(), target) == 0) {
             throw new DomainException(ErrorCode.CLIENT_ALREADY_TAKEN);
         }
         Client taken = getExistingClient(clientId);
-        eventService.record(taken, operator, ClientEventType.ASSIGNEE_CHANGED,
-                TAKE_COMMENT_PREFIX + operator.getDisplayName());
+        eventService.record(
+                taken, operator, ClientEventType.ASSIGNEE_CHANGED, TAKE_COMMENT_PREFIX + operator.getDisplayName());
         if (target != previous) {
-            eventService.record(taken, operator, ClientEventType.STAGE_CHANGED,
-                    "Этап: %s → %s".formatted(previous, target));
+            eventService.record(
+                    taken, operator, ClientEventType.STAGE_CHANGED, "Этап: %s → %s".formatted(previous, target));
         }
         return ClientResponse.from(taken, businessDateService.today());
     }
@@ -225,31 +231,37 @@ public class ClientService {
         Client client = getExistingClient(clientId);
         User target = null;
         if (request.assigneeId() != null) {
-            target = userRepository.findById(request.assigneeId())
+            target = userRepository
+                    .findById(request.assigneeId())
                     .orElseThrow(() -> new DomainException(ErrorCode.USER_NOT_FOUND));
         }
-        Long currentId = client.getAssignee() == null ? null : client.getAssignee().getId();
+        Long currentId =
+                client.getAssignee() == null ? null : client.getAssignee().getId();
         Long targetId = target == null ? null : target.getId();
         if (Objects.equals(currentId, targetId)) {
             return ClientResponse.from(client, businessDateService.today());
         }
-        String previous = client.getAssignee() == null ? "—"
-                : client.getAssignee().getDisplayName();
+        String previous =
+                client.getAssignee() == null ? "—" : client.getAssignee().getDisplayName();
         String next = target == null ? "освобождён" : target.getDisplayName();
         client.setAssignee(target);
-        eventService.record(client, admin, ClientEventType.ASSIGNEE_CHANGED,
-                "Ответственный: %s → %s".formatted(previous, next));
+        eventService.record(
+                client, admin, ClientEventType.ASSIGNEE_CHANGED, "Ответственный: %s → %s".formatted(previous, next));
         return ClientResponse.from(clientRepository.save(client), businessDateService.today());
     }
 
     @Transactional
     public ReleaseByUserResponse releaseByUser(ReleaseByUserRequest request, User admin) {
-        User releasedUser = userRepository.findById(request.userId())
+        User releasedUser = userRepository
+                .findById(request.userId())
                 .orElseThrow(() -> new DomainException(ErrorCode.USER_NOT_FOUND));
         List<Long> releasedIds = clientRepository.releaseAllFromUserReturningIds(request.userId());
         if (!releasedIds.isEmpty()) {
             for (Client client : clientRepository.findAllById(releasedIds)) {
-                eventService.record(client, admin, ClientEventType.ASSIGNEE_CHANGED,
+                eventService.record(
+                        client,
+                        admin,
+                        ClientEventType.ASSIGNEE_CHANGED,
                         "Ответственный: %s → освобождён".formatted(releasedUser.getDisplayName()));
             }
         }
@@ -286,8 +298,7 @@ public class ClientService {
     }
 
     private Client getExistingClient(Long id) {
-        return clientRepository.findById(id)
-                .orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
+        return clientRepository.findById(id).orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
     }
 
     private Specification<Client> matchSearch(String search) {
@@ -302,9 +313,9 @@ public class ClientService {
         };
     }
 
-    private String likePattern(String search)
-    {
-        String escaped = search.trim().toLowerCase(Locale.ROOT)
+    private String likePattern(String search) {
+        String escaped = search.trim()
+                .toLowerCase(Locale.ROOT)
                 .replace("\\", "\\\\")
                 .replace("%", "\\%")
                 .replace("_", "\\_");
@@ -332,8 +343,7 @@ public class ClientService {
             if (!isNotBlank(flag)) {
                 return cb.conjunction();
             }
-            return cb.isTrue(cb.function("array_contains", Boolean.class,
-                    root.get("flags"), cb.literal(flag.trim())));
+            return cb.isTrue(cb.function("array_contains", Boolean.class, root.get("flags"), cb.literal(flag.trim())));
         };
     }
 

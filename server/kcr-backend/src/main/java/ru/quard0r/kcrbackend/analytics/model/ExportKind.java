@@ -3,8 +3,7 @@ package ru.quard0r.kcrbackend.analytics.model;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 
-public enum ExportKind
-{
+public enum ExportKind {
     TABLE("table"),
 
     ANALYTICS_SUMMARY("analytics_summary"),
@@ -17,22 +16,17 @@ public enum ExportKind
 
     private final String value;
 
-    ExportKind(String value)
-    {
+    ExportKind(String value) {
         this.value = value;
     }
 
-    public String getValue()
-    {
+    public String getValue() {
         return value;
     }
 
-    public static ExportKind parse(String value)
-    {
-        for (ExportKind kind : values())
-        {
-            if (kind.value.equals(value))
-            {
+    public static ExportKind parse(String value) {
+        for (ExportKind kind : values()) {
+            if (kind.value.equals(value)) {
                 return kind;
             }
         }

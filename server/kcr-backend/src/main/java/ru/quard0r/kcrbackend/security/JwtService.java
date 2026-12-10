@@ -1,14 +1,13 @@
 package ru.quard0r.kcrbackend.security;
 
 import io.jsonwebtoken.Jwts;
+import java.util.Date;
+import java.util.UUID;
+import javax.crypto.SecretKey;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import ru.quard0r.kcrbackend.users.model.User;
-
-import javax.crypto.SecretKey;
-import java.util.Date;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor

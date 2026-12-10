@@ -1,12 +1,5 @@
 package ru.quard0r.kcrbackend.imports.parser;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
-import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -20,6 +13,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
 
 public class SnapshotExcelParser {
 
@@ -27,8 +26,8 @@ public class SnapshotExcelParser {
             .flatMap(field -> field.aliases.stream())
             .collect(Collectors.toUnmodifiableSet());
 
-    public ParseResult<SnapshotCreateCommand> parse(InputStream inputStream, LocalDate snapshotDate,
-                                                    String reportingPeriod) throws IOException {
+    public ParseResult<SnapshotCreateCommand> parse(
+            InputStream inputStream, LocalDate snapshotDate, String reportingPeriod) throws IOException {
         Objects.requireNonNull(snapshotDate, "snapshotDate must not be null");
         Objects.requireNonNull(reportingPeriod, "reportingPeriod must not be null");
         if (reportingPeriod.isBlank()) {
@@ -57,8 +56,12 @@ public class SnapshotExcelParser {
         return new ParseResult<>(commands, issues, skippedSheets);
     }
 
-    private void parseSheet(Sheet sheet, String reportingPeriod, LocalDate snapshotDate,
-                            List<RowCommand> rowCommands, List<ParseIssue> issues) {
+    private void parseSheet(
+            Sheet sheet,
+            String reportingPeriod,
+            LocalDate snapshotDate,
+            List<RowCommand> rowCommands,
+            List<ParseIssue> issues) {
         String sheetName = sheet.getSheetName();
         int headerIndex = ExcelCells.findHeaderRow(sheet, ALL_ALIASES);
         if (headerIndex == -1) {
@@ -70,7 +73,8 @@ public class SnapshotExcelParser {
         int codeColumn = ExcelCells.locateCodeColumn(sheet, headerIndex);
         Map<Field, ColumnBinding> columns = resolveColumns(sheet, headerIndex);
         if (codeColumn == -1 || !columns.containsKey(Field.NOT_TRANSFERRED)) {
-            String missing = codeColumn == -1 ? "KCR code column not found"
+            String missing = codeColumn == -1
+                    ? "KCR code column not found"
                     : "Column '%s' not found".formatted(String.join("'/'", Field.NOT_TRANSFERRED.aliases));
             issues.add(new ParseIssue(sheetName, null, null, missing));
             return;
@@ -80,15 +84,30 @@ public class SnapshotExcelParser {
         for (int i = headerIndex + 1; i <= sheet.getLastRowNum(); i++) {
             Row row = sheet.getRow(i);
             if (row != null) {
-                parseRow(sheetName, row, codeColumn, codeTitle, columns,
-                        reportingPeriod, snapshotDate, rowCommands, issues);
+                parseRow(
+                        sheetName,
+                        row,
+                        codeColumn,
+                        codeTitle,
+                        columns,
+                        reportingPeriod,
+                        snapshotDate,
+                        rowCommands,
+                        issues);
             }
         }
     }
 
-    private void parseRow(String sheetName, Row row, int codeColumn, String codeTitle,
-                          Map<Field, ColumnBinding> columns, String reportingPeriod,
-                          LocalDate snapshotDate, List<RowCommand> rows, List<ParseIssue> issues) {
+    private void parseRow(
+            String sheetName,
+            Row row,
+            int codeColumn,
+            String codeTitle,
+            Map<Field, ColumnBinding> columns,
+            String reportingPeriod,
+            LocalDate snapshotDate,
+            List<RowCommand> rows,
+            List<ParseIssue> issues) {
         if (ExcelCells.isBlankRow(row)) {
             return;
         }
@@ -102,21 +121,42 @@ public class SnapshotExcelParser {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle, "KCR code is missing"));
             problemFields.put("kcrCode", "");
         } else if (!ExcelCells.matchesKcrCode(code)) {
-            rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle,
-                    "Value '%s' does not look like a KCR code".formatted(code)));
+            rowIssues.add(new ParseIssue(
+                    sheetName, rowNumber, codeTitle, "Value '%s' does not look like a KCR code".formatted(code)));
             problemFields.put("kcrCode", code);
         } else {
             kcrCode = code.toUpperCase(Locale.ROOT);
         }
 
-        Integer totalDocuments = readCounter(sheetName, rowNumber, row, columns,
-                Field.TOTAL_DOCUMENTS, "totalDocuments", false, rowIssues, problemFields);
-        Integer notTransferredDocuments = readCounter(sheetName, rowNumber, row, columns,
-                Field.NOT_TRANSFERRED, "notTransferredDocuments", true, rowIssues, problemFields);
-        if (totalDocuments != null && notTransferredDocuments != null
-                && totalDocuments >= 0 && notTransferredDocuments >= 0
+        Integer totalDocuments = readCounter(
+                sheetName,
+                rowNumber,
+                row,
+                columns,
+                Field.TOTAL_DOCUMENTS,
+                "totalDocuments",
+                false,
+                rowIssues,
+                problemFields);
+        Integer notTransferredDocuments = readCounter(
+                sheetName,
+                rowNumber,
+                row,
+                columns,
+                Field.NOT_TRANSFERRED,
+                "notTransferredDocuments",
+                true,
+                rowIssues,
+                problemFields);
+        if (totalDocuments != null
+                && notTransferredDocuments != null
+                && totalDocuments >= 0
+                && notTransferredDocuments >= 0
                 && notTransferredDocuments > totalDocuments) {
-            rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, Field.NOT_TRANSFERRED),
+            rowIssues.add(new ParseIssue(
+                    sheetName,
+                    rowNumber,
+                    title(columns, Field.NOT_TRANSFERRED),
                     "Not transferred documents (%d) exceed total documents (%d)"
                             .formatted(notTransferredDocuments, totalDocuments)));
             problemFields.put("totalDocuments", String.valueOf(totalDocuments));
@@ -129,35 +169,39 @@ public class SnapshotExcelParser {
             rows.add(new RowCommand(sheetName, rowNumber, command));
         } else {
             for (ParseIssue issue : rowIssues) {
-                issues.add(new ParseIssue(issue.sheet(), issue.row(), issue.column(), issue.message(),
-                        command, problemFields));
+                issues.add(new ParseIssue(
+                        issue.sheet(), issue.row(), issue.column(), issue.message(), command, problemFields));
             }
         }
     }
 
-    private Integer readCounter(String sheetName, int rowNumber, Row row,
-                                Map<Field, ColumnBinding> columns, Field field, String fieldName,
-                                boolean required, List<ParseIssue> rowIssues,
-                                Map<String, String> problemFields) {
+    private Integer readCounter(
+            String sheetName,
+            int rowNumber,
+            Row row,
+            Map<Field, ColumnBinding> columns,
+            Field field,
+            String fieldName,
+            boolean required,
+            List<ParseIssue> rowIssues,
+            Map<String, String> problemFields) {
         String value = text(row, columns, field);
         if (value == null) {
             if (required) {
-                rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field),
-                        "Value is missing"));
+                rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field), "Value is missing"));
                 problemFields.put(fieldName, "");
             }
             return null;
         }
         Integer number = ExcelCells.toWholeNumber(value);
         if (number == null) {
-            rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field),
-                    "Value '%s' is not a whole number".formatted(value)));
+            rowIssues.add(new ParseIssue(
+                    sheetName, rowNumber, title(columns, field), "Value '%s' is not a whole number".formatted(value)));
             problemFields.put(fieldName, value);
             return null;
         }
         if (number < 0) {
-            rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field),
-                    "Value must not be negative"));
+            rowIssues.add(new ParseIssue(sheetName, rowNumber, title(columns, field), "Value must not be negative"));
             problemFields.put(fieldName, value);
             return null;
         }
@@ -166,7 +210,8 @@ public class SnapshotExcelParser {
 
     private void excludeDuplicateCodes(List<RowCommand> rows, List<ParseIssue> issues) {
         Map<String, List<RowCommand>> byCode = rows.stream()
-                .collect(Collectors.groupingBy(rowCommand -> rowCommand.command().kcrCode()));
+                .collect(
+                        Collectors.groupingBy(rowCommand -> rowCommand.command().kcrCode()));
         List<RowCommand> duplicates = new ArrayList<>();
         for (List<RowCommand> group : byCode.values()) {
             if (group.size() == 1) {
@@ -179,9 +224,13 @@ public class SnapshotExcelParser {
                                 ? "row " + other.rowNumber()
                                 : "'%s' row %d".formatted(other.sheetName(), other.rowNumber()))
                         .collect(Collectors.joining(", "));
-                issues.add(new ParseIssue(rowCommand.sheetName(), rowCommand.rowNumber(), null,
+                issues.add(new ParseIssue(
+                        rowCommand.sheetName(),
+                        rowCommand.rowNumber(),
+                        null,
                         "Duplicate KCR code, also present in %s".formatted(otherRows),
-                        rowCommand.command(), Map.of("kcrCode", rowCommand.command().kcrCode())));
+                        rowCommand.command(),
+                        Map.of("kcrCode", rowCommand.command().kcrCode())));
             }
             duplicates.addAll(group);
         }
@@ -222,17 +271,21 @@ public class SnapshotExcelParser {
         return binding == null ? field.name() : binding.title();
     }
 
-    private record ColumnBinding(int index, String title) {
-    }
+    private record ColumnBinding(int index, String title) {}
 
-    private record RowCommand(String sheetName, int rowNumber, SnapshotCreateCommand command) {
-    }
+    private record RowCommand(String sheetName, int rowNumber, SnapshotCreateCommand command) {}
 
     private enum Field {
         KCR_CODE(ExcelCells.KCR_CODE_ALIASES),
         TOTAL_DOCUMENTS("документов всего", "всего документов", "всего документов по клиенту"),
-        NOT_TRANSFERRED("всего не отправлено документов", "всего не отправлено", "не отправлено документов",
-                "всего не передано документов", "не передано документов", "непередано документов", "не передано");
+        NOT_TRANSFERRED(
+                "всего не отправлено документов",
+                "всего не отправлено",
+                "не отправлено документов",
+                "всего не передано документов",
+                "не передано документов",
+                "непередано документов",
+                "не передано");
 
         final List<String> aliases;
 

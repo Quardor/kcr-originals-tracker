@@ -1,18 +1,21 @@
 package ru.quard0r.kcrbackend.imports.model;
 
 import jakarta.persistence.*;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
-
 @Entity
 @Table(name = "import_session")
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
 public class ImportSession {
 
     @Id

@@ -3,19 +3,17 @@ package ru.quard0r.kcrbackend.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import ru.quard0r.kcrbackend.auth.dto.AuthResponse;
 import ru.quard0r.kcrbackend.auth.dto.LoginRequest;
 import ru.quard0r.kcrbackend.auth.dto.RefreshRequest;
-import ru.quard0r.kcrbackend.auth.dto.AuthResponse;
 import ru.quard0r.kcrbackend.security.AuthRateLimiter;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
-import ru.quard0r.kcrbackend.auth.AuthService;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -29,22 +27,19 @@ public class AuthController {
     private final AuthRateLimiter authRateLimiter;
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,
-                                              HttpServletRequest httpRequest)
-    {
+    public ResponseEntity<AuthResponse> login(
+            @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         authRateLimiter.check(request.username(), clientIp(httpRequest));
         return ResponseEntity.ok(authService.login(request));
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshRequest request)
-    {
+    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshRequest request) {
         return ResponseEntity.ok(authService.refresh(request.refreshToken()));
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal CustomUserDetails userDetails) {
         authService.logout(userDetails.user());
         return ResponseEntity.noContent().build();
     }

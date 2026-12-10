@@ -1,5 +1,12 @@
 package ru.quard0r.kcrbackend.clients.events;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -20,14 +27,6 @@ import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
-
 @Service
 @RequiredArgsConstructor
 public class ClaimService {
@@ -40,8 +39,8 @@ public class ClaimService {
     @Transactional(readOnly = true)
     public ClaimListResponse findClaims(String status, int limit) {
         Collection<ClaimStatus> statuses = parseStatuses(status);
-        PageRequest pageRequest = PageRequest.of(0, limit,
-                Sort.by(Sort.Order.desc("claimDate"), Sort.Order.desc("id")));
+        PageRequest pageRequest =
+                PageRequest.of(0, limit, Sort.by(Sort.Order.desc("claimDate"), Sort.Order.desc("id")));
         Page<Claim> page = statuses.isEmpty()
                 ? claimRepository.findAll(pageRequest)
                 : claimRepository.findByStatusIn(statuses, pageRequest);
@@ -53,7 +52,8 @@ public class ClaimService {
                 .stream()
                 .collect(Collectors.toMap(Client::getId, Function.identity()));
         List<ClaimListItemResponse> items = page.getContent().stream()
-                .map(claim -> ClaimListItemResponse.from(claim, clientsById.get(claim.getClient().getId())))
+                .map(claim -> ClaimListItemResponse.from(
+                        claim, clientsById.get(claim.getClient().getId())))
                 .toList();
         return ClaimListResponse.builder()
                 .total(page.getTotalElements())
@@ -84,18 +84,18 @@ public class ClaimService {
         List<Claim> claims = claimRepository.findByClientIdOrderByIdAsc(clientId);
         Map<Long, List<Sanction>> sanctionsByClaim = loadSanctions(claims);
         return claims.stream()
-                .map(claim -> ClaimResponse.from(claim, sanctionsByClaim
-                        .getOrDefault(claim.getId(), List.of())
-                        .stream()
-                        .map(SanctionResponse::from)
-                        .toList()))
+                .map(claim -> ClaimResponse.from(
+                        claim,
+                        sanctionsByClaim.getOrDefault(claim.getId(), List.of()).stream()
+                                .map(SanctionResponse::from)
+                                .toList()))
                 .toList();
     }
 
     @Transactional
     public ClaimResponse create(Long clientId, ClaimCreateRequest request, User admin) {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
+        Client client =
+                clientRepository.findById(clientId).orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
         Claim claim = claimRepository.save(Claim.builder()
                 .client(client)
                 .number(request.number())
@@ -105,9 +105,11 @@ public class ClaimService {
                 .status(request.status() == null ? ClaimStatus.NEW : request.status())
                 .comment(request.comment())
                 .build());
-        eventService.record(client, admin, ClientEventType.CLAIM,
-                "Претензия №%s зарегистрирована (статус %s)"
-                        .formatted(claim.getNumber(), claim.getStatus()));
+        eventService.record(
+                client,
+                admin,
+                ClientEventType.CLAIM,
+                "Претензия №%s зарегистрирована (статус %s)".formatted(claim.getNumber(), claim.getStatus()));
         return toResponse(claim, List.of());
     }
 
@@ -134,7 +136,10 @@ public class ClaimService {
             claim.setComment(request.comment());
         }
         if (!changes.isEmpty()) {
-            eventService.record(claim.getClient(), admin, ClientEventType.CLAIM,
+            eventService.record(
+                    claim.getClient(),
+                    admin,
+                    ClientEventType.CLAIM,
                     "Претензия №%s: %s".formatted(claim.getNumber(), String.join(", ", changes)));
         }
         return toResponse(claim, sanctionsOf(claim));
@@ -148,7 +153,10 @@ public class ClaimService {
                 .name(request.name())
                 .status(request.status() == null ? SanctionStatus.PLANNED : request.status())
                 .build());
-        eventService.record(claim.getClient(), admin, ClientEventType.SANCTION,
+        eventService.record(
+                claim.getClient(),
+                admin,
+                ClientEventType.SANCTION,
                 "Санкция «%s» по претензии №%s: %s"
                         .formatted(sanction.getName(), claim.getNumber(), sanction.getStatus()));
         return toResponse(claim, sanctionsOf(claim));
@@ -156,7 +164,8 @@ public class ClaimService {
 
     @Transactional
     public ClaimResponse updateSanction(Long sanctionId, SanctionUpdateRequest request, User admin) {
-        Sanction sanction = sanctionRepository.findById(sanctionId)
+        Sanction sanction = sanctionRepository
+                .findById(sanctionId)
                 .orElseThrow(() -> new DomainException(ErrorCode.SANCTION_NOT_FOUND));
         List<String> changes = new ArrayList<>();
         if (request.status() != null && request.status() != sanction.getStatus()) {
@@ -170,37 +179,34 @@ public class ClaimService {
         }
         Claim claim = sanction.getClaim();
         if (!changes.isEmpty()) {
-            eventService.record(claim.getClient(), admin, ClientEventType.SANCTION,
+            eventService.record(
+                    claim.getClient(),
+                    admin,
+                    ClientEventType.SANCTION,
                     "Санкция «%s» по претензии №%s: %s"
                             .formatted(sanction.getName(), claim.getNumber(), String.join(", ", changes)));
         }
         return toResponse(claim, sanctionsOf(claim));
     }
 
-    private void assertClaimTransitionAllowed(ClaimStatus current, ClaimStatus target)
-    {
-        boolean allowed = switch (current)
-        {
+    private void assertClaimTransitionAllowed(ClaimStatus current, ClaimStatus target) {
+        boolean allowed = switch (current) {
             case NEW -> target == ClaimStatus.SENT;
             case SENT -> target == ClaimStatus.RECEIVED;
             case RECEIVED -> target == ClaimStatus.SATISFIED || target == ClaimStatus.CANCELLED;
             case SATISFIED, CANCELLED -> false;
         };
-        if (!allowed)
-        {
+        if (!allowed) {
             throw new DomainException(ErrorCode.VALIDATION_FAILED);
         }
     }
 
-    private void assertSanctionTransitionAllowed(SanctionStatus current, SanctionStatus target)
-    {
-        boolean allowed = switch (current)
-        {
+    private void assertSanctionTransitionAllowed(SanctionStatus current, SanctionStatus target) {
+        boolean allowed = switch (current) {
             case PLANNED -> target == SanctionStatus.APPLIED || target == SanctionStatus.CANCELLED;
             case APPLIED, CANCELLED -> false;
         };
-        if (!allowed)
-        {
+        if (!allowed) {
             throw new DomainException(ErrorCode.VALIDATION_FAILED);
         }
     }
@@ -216,8 +222,7 @@ public class ClaimService {
     }
 
     private List<SanctionResponse> sanctionsOf(Claim claim) {
-        return sanctionRepository.findByClaimIdInOrderByIdAsc(List.of(claim.getId()))
-                .stream()
+        return sanctionRepository.findByClaimIdInOrderByIdAsc(List.of(claim.getId())).stream()
                 .map(SanctionResponse::from)
                 .toList();
     }
@@ -227,7 +232,6 @@ public class ClaimService {
     }
 
     private Claim getClaim(Long claimId) {
-        return claimRepository.findById(claimId)
-                .orElseThrow(() -> new DomainException(ErrorCode.CLAIM_NOT_FOUND));
+        return claimRepository.findById(claimId).orElseThrow(() -> new DomainException(ErrorCode.CLAIM_NOT_FOUND));
     }
 }

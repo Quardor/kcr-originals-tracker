@@ -1,5 +1,6 @@
 package ru.quard0r.kcrbackend.users;
 
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -10,8 +11,6 @@ import ru.quard0r.kcrbackend.users.dto.UserCreateRequest;
 import ru.quard0r.kcrbackend.users.dto.UserResponse;
 import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
-
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor

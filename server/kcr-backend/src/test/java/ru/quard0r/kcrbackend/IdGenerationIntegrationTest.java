@@ -1,7 +1,17 @@
 package ru.quard0r.kcrbackend;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.IntFunction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,21 +25,9 @@ import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.IntFunction;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 @SpringBootTest
 @Transactional
-class IdGenerationIntegrationTest
-{
+class IdGenerationIntegrationTest {
     private static final int HIBERNATE_POOL_SIZE = 50;
 
     @PersistenceContext
@@ -43,8 +41,7 @@ class IdGenerationIntegrationTest
     private Client anchor;
 
     @BeforeEach
-    void createReferences()
-    {
+    void createReferences() {
         author = User.builder()
                 .username("idgen-author")
                 .displayName("idgen-author")
@@ -62,16 +59,14 @@ class IdGenerationIntegrationTest
     }
 
     @Test
-    void idColumnsAreFedByTheirSequencesOnly()
-    {
+    void idColumnsAreFedByTheirSequencesOnly() {
         List<Map<String, Object>> columns = jdbcTemplate.queryForList(
                 "SELECT table_name, is_identity, column_default FROM information_schema.columns "
                         + "WHERE table_schema = current_schema() AND column_name = 'id' "
                         + "AND table_name IN ('clients', 'client_events', 'document_transfer_snapshots')");
 
         assertEquals(3, columns.size());
-        for (Map<String, Object> column : columns)
-        {
+        for (Map<String, Object> column : columns) {
             String table = (String) column.get("table_name");
             assertEquals("NO", column.get("is_identity"), table);
             assertTrue(((String) column.get("column_default")).startsWith("nextval("), table);
@@ -79,11 +74,10 @@ class IdGenerationIntegrationTest
     }
 
     @Test
-    void clientIdsOfRawInsertsAndHibernateNeverCollide()
-    {
+    void clientIdsOfRawInsertsAndHibernateNeverCollide() {
         assertSingleIdGenerator(
-                raw -> "INSERT INTO clients (kcr_code, inn, organization_name) "
-                        + "VALUES ('IDG9000" + raw + "', '123456789012', 'Id generation')",
+                raw -> "INSERT INTO clients (kcr_code, inn, organization_name) " + "VALUES ('IDG9000" + raw
+                        + "', '123456789012', 'Id generation')",
                 row -> Client.builder()
                         .kcrCode("IDG" + String.format("%05d", row))
                         .inn("123456789012")
@@ -92,11 +86,10 @@ class IdGenerationIntegrationTest
     }
 
     @Test
-    void clientEventIdsOfRawInsertsAndHibernateNeverCollide()
-    {
+    void clientEventIdsOfRawInsertsAndHibernateNeverCollide() {
         assertSingleIdGenerator(
-                raw -> "INSERT INTO client_events (client_id, author_id, created_at, type) "
-                        + "VALUES (" + anchor.getId() + ", " + author.getId() + ", now(), 'COMMENT')",
+                raw -> "INSERT INTO client_events (client_id, author_id, created_at, type) " + "VALUES ("
+                        + anchor.getId() + ", " + author.getId() + ", now(), 'COMMENT')",
                 row -> ClientEvent.builder()
                         .client(anchor)
                         .author(author)
@@ -106,8 +99,7 @@ class IdGenerationIntegrationTest
     }
 
     @Test
-    void snapshotIdsOfRawInsertsAndHibernateNeverCollide()
-    {
+    void snapshotIdsOfRawInsertsAndHibernateNeverCollide() {
         assertSingleIdGenerator(
                 raw -> "INSERT INTO document_transfer_snapshots "
                         + "(client_id, reporting_period, snapshot_date, not_transferred_documents) "
@@ -120,8 +112,7 @@ class IdGenerationIntegrationTest
                         .build());
     }
 
-    private void assertSingleIdGenerator(IntFunction<String> rawInsertSql, IntFunction<?> rowFactory)
-    {
+    private void assertSingleIdGenerator(IntFunction<String> rawInsertSql, IntFunction<?> rowFactory) {
         Set<Long> ids = new HashSet<>();
 
         ids.add(insertRaw(rawInsertSql.apply(0)));
@@ -133,16 +124,13 @@ class IdGenerationIntegrationTest
         assertEquals(3 + 2 * (HIBERNATE_POOL_SIZE + 1), ids.size());
     }
 
-    private Long insertRaw(String sql)
-    {
+    private Long insertRaw(String sql) {
         return jdbcTemplate.queryForObject(sql + " RETURNING id", Long.class);
     }
 
-    private List<Long> persistThroughHibernate(IntFunction<?> rowFactory, int fromInclusive, int toExclusive)
-    {
+    private List<Long> persistThroughHibernate(IntFunction<?> rowFactory, int fromInclusive, int toExclusive) {
         List<Object> entities = new ArrayList<>();
-        for (int row = fromInclusive; row < toExclusive; row++)
-        {
+        for (int row = fromInclusive; row < toExclusive; row++) {
             Object entity = rowFactory.apply(row);
             entityManager.persist(entity);
             entities.add(entity);
@@ -150,9 +138,9 @@ class IdGenerationIntegrationTest
         entityManager.flush();
 
         List<Long> ids = new ArrayList<>();
-        for (Object entity : entities)
-        {
-            ids.add((Long) entityManager.getEntityManagerFactory()
+        for (Object entity : entities) {
+            ids.add((Long) entityManager
+                    .getEntityManagerFactory()
                     .getPersistenceUnitUtil()
                     .getIdentifier(entity));
         }

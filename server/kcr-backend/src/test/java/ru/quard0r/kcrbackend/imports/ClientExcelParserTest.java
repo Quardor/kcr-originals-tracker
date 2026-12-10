@@ -1,16 +1,8 @@
 package ru.quard0r.kcrbackend.imports;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.junit.jupiter.api.Test;
-import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
-import ru.quard0r.kcrbackend.clients.model.ClientType;
-import ru.quard0r.kcrbackend.imports.parser.ClientExcelParser;
-import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
-import ru.quard0r.kcrbackend.imports.parser.ParseResult;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -19,10 +11,17 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Test;
+import ru.quard0r.kcrbackend.clients.model.ClientType;
+import ru.quard0r.kcrbackend.imports.dto.ClientUpsertCommand;
+import ru.quard0r.kcrbackend.imports.parser.ClientExcelParser;
+import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
+import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 
 class ClientExcelParserTest {
 
@@ -30,8 +29,7 @@ class ClientExcelParserTest {
 
     @Test
     void parsesRealExportLayoutWithCodesInHeaderlessColumn() throws IOException {
-        ParseResult<ClientUpsertCommand> result = parser.parse(
-                new ByteArrayInputStream(realExportWorkbook()));
+        ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(realExportWorkbook()));
 
         assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
         assertEquals(6, result.getCommands().size());
@@ -55,8 +53,7 @@ class ClientExcelParserTest {
 
     @Test
     void parsesTemplateLayoutWithFullCard() throws IOException {
-        ParseResult<ClientUpsertCommand> result = parser.parse(
-                new ByteArrayInputStream(templateWorkbook()));
+        ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(templateWorkbook()));
 
         assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
         assertEquals(1, result.getCommands().size());
@@ -78,7 +75,8 @@ class ClientExcelParserTest {
 
     @Test
     void uppercasesKcrCode() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -95,7 +93,8 @@ class ClientExcelParserTest {
 
     @Test
     void reportsDuplicateCodesWithRowNumbers() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -106,7 +105,8 @@ class ClientExcelParserTest {
 
             ParseResult<ClientUpsertCommand> result = parser.parse(new ByteArrayInputStream(out.toByteArray()));
 
-            assertTrue(result.getCommands().stream().noneMatch(command -> command.kcrCode().equals("SSO90976")));
+            assertTrue(result.getCommands().stream()
+                    .noneMatch(command -> command.kcrCode().equals("SSO90976")));
             assertEquals(1, result.getCommands().size());
             assertEquals(2, result.getIssues().size());
             assertEquals(3, result.getIssues().get(0).row());
@@ -117,7 +117,8 @@ class ClientExcelParserTest {
 
     @Test
     void reportsMissingAndMalformedCodes() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -138,7 +139,8 @@ class ClientExcelParserTest {
 
     @Test
     void validatesInnAndKpp() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -171,7 +173,8 @@ class ClientExcelParserTest {
 
     @Test
     void reportsUnknownClientTypeAndStatuses() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -198,17 +201,22 @@ class ClientExcelParserTest {
             assertTrue(result.getIssues().get(0).message().contains("Unknown KCR status"));
             assertTrue(result.getIssues().get(1).message().contains("Unknown blockage value"));
             assertTrue(result.getIssues().get(2).message().contains("Unknown client type"));
-            assertEquals(Map.of("kcrActive", "вроде бы", "kcrBlocked", "наверное"),
+            assertEquals(
+                    Map.of("kcrActive", "вроде бы", "kcrBlocked", "наверное"),
                     result.getIssues().get(0).problemFields());
-            assertEquals(Map.of("kcrActive", "вроде бы", "kcrBlocked", "наверное"),
+            assertEquals(
+                    Map.of("kcrActive", "вроде бы", "kcrBlocked", "наверное"),
                     result.getIssues().get(1).problemFields());
-            assertEquals(Map.of("clientTypes", "Непонятный"), result.getIssues().get(2).problemFields());
+            assertEquals(
+                    Map.of("clientTypes", "Непонятный"),
+                    result.getIssues().get(2).problemFields());
         }
     }
 
     @Test
     void parsesSeveralClientTypesSeparatedByCommaAndSemicolon() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -225,16 +233,19 @@ class ClientExcelParserTest {
 
             assertTrue(result.getIssues().isEmpty());
             assertEquals(2, result.getCommands().size());
-            assertEquals(Set.of(ClientType.VIP, ClientType.TECH_PARTNER),
+            assertEquals(
+                    Set.of(ClientType.VIP, ClientType.TECH_PARTNER),
                     result.getCommands().get(0).clientTypes());
-            assertEquals(Set.of(ClientType.WORKS_VIA_MP, ClientType.NEWCOMER),
+            assertEquals(
+                    Set.of(ClientType.WORKS_VIA_MP, ClientType.NEWCOMER),
                     result.getCommands().get(1).clientTypes());
         }
     }
 
     @Test
     void unknownTypePartRaisesIssueAndKnownPartsAreKept() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -250,16 +261,19 @@ class ClientExcelParserTest {
             assertEquals(1, result.getIssues().size());
             assertEquals(3, result.getIssues().get(0).row());
             assertTrue(result.getIssues().get(0).message().contains("Unknown client type 'Непонятный'"));
-            assertEquals(Map.of("clientTypes", "VIP, Непонятный"),
+            assertEquals(
+                    Map.of("clientTypes", "VIP, Непонятный"),
                     result.getIssues().get(0).problemFields());
-            ClientUpsertCommand partial = (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
+            ClientUpsertCommand partial =
+                    (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
             assertEquals(Set.of(ClientType.VIP), partial.clientTypes());
         }
     }
 
     @Test
     void emptyTypeCellYieldsNoClientTypes() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -277,7 +291,8 @@ class ClientExcelParserTest {
 
     @Test
     void reportsMissingCodeColumnAndHeaderRow() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(2).setCellValue("Название");
@@ -302,7 +317,8 @@ class ClientExcelParserTest {
 
     @Test
     void reportsInvalidCodesUnderAliasedCodeHeader() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -328,7 +344,8 @@ class ClientExcelParserTest {
 
     @Test
     void reportsEmptyFile() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             workbook.createSheet("Пусто");
             workbook.write(out);
 
@@ -343,7 +360,8 @@ class ClientExcelParserTest {
 
     @Test
     void parsesWorkStartDateFromExcelDateCell() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -367,7 +385,8 @@ class ClientExcelParserTest {
 
     @Test
     void parsesWorkStartDateFromText() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -392,7 +411,8 @@ class ClientExcelParserTest {
 
     @Test
     void workStartDateIsOptional() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -409,7 +429,8 @@ class ClientExcelParserTest {
             assertNull(result.getCommands().get(0).workStartDate());
         }
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -427,7 +448,8 @@ class ClientExcelParserTest {
 
     @Test
     void rejectsInvalidWorkStartDate() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -451,14 +473,17 @@ class ClientExcelParserTest {
             for (int i = 0; i < result.getIssues().size(); i++) {
                 assertEquals("Дата начала работы", result.getIssues().get(i).column());
                 assertTrue(result.getIssues().get(i).message().startsWith("Work start date '"));
-                assertEquals(Map.of("workStartDate", rawDates[i]), result.getIssues().get(i).problemFields());
+                assertEquals(
+                        Map.of("workStartDate", rawDates[i]),
+                        result.getIssues().get(i).problemFields());
             }
         }
     }
 
     @Test
     void recognizesWorkStartDateHeaderAliases() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet first = workbook.createSheet("Все КЦР");
             Row firstHeader = first.createRow(1);
             firstHeader.createCell(1).setCellValue("Код КЦР");
@@ -486,7 +511,8 @@ class ClientExcelParserTest {
 
     @Test
     void keepsRowValuesInIssueWhenCodeIsInvalid() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -504,18 +530,21 @@ class ClientExcelParserTest {
 
             assertTrue(result.getCommands().isEmpty());
             assertEquals(1, result.getIssues().size());
-            ClientUpsertCommand partial = (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
+            ClientUpsertCommand partial =
+                    (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
             assertNull(partial.kcrCode());
             assertEquals("ООО Ромашка", partial.organizationName());
             assertEquals("7705401234", partial.inn());
             assertEquals("Иванов И.", partial.manager());
-            assertEquals(Map.of("kcrCode", "AB-12345"), result.getIssues().get(0).problemFields());
+            assertEquals(
+                    Map.of("kcrCode", "AB-12345"), result.getIssues().get(0).problemFields());
         }
     }
 
     @Test
     void keepsRowValuesInIssueWhenInnIsInvalid() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -539,12 +568,14 @@ class ClientExcelParserTest {
 
             assertTrue(result.getCommands().isEmpty());
             assertEquals(2, result.getIssues().size());
-            ClientUpsertCommand innPartial = (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
+            ClientUpsertCommand innPartial =
+                    (ClientUpsertCommand) result.getIssues().get(0).partialCommand();
             assertEquals("SSO90976", innPartial.kcrCode());
             assertNull(innPartial.inn());
             assertEquals("ООО Ромашка", innPartial.organizationName());
             assertEquals("Иванов И.", innPartial.manager());
-            ClientUpsertCommand kppPartial = (ClientUpsertCommand) result.getIssues().get(1).partialCommand();
+            ClientUpsertCommand kppPartial =
+                    (ClientUpsertCommand) result.getIssues().get(1).partialCommand();
             assertEquals("JXC41156", kppPartial.kcrCode());
             assertNull(kppPartial.kpp());
             assertEquals("ООО Берёза", kppPartial.organizationName());
@@ -556,7 +587,8 @@ class ClientExcelParserTest {
 
     @Test
     void duplicateCodeIssuesCarryFullCommands() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -578,7 +610,8 @@ class ClientExcelParserTest {
 
     @Test
     void sheetLevelIssuesCarryNoCommand() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             workbook.createSheet("Пусто");
             workbook.write(out);
 
@@ -590,7 +623,8 @@ class ClientExcelParserTest {
             assertNull(result.getIssues().get(0).problemFields());
         }
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(2).setCellValue("Название");
@@ -614,7 +648,8 @@ class ClientExcelParserTest {
 
     @Test
     void listsEveryRejectedFieldOfTheRow() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -638,7 +673,8 @@ class ClientExcelParserTest {
 
     @Test
     void reportsMissingCodeWithEmptyValue() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -662,7 +698,8 @@ class ClientExcelParserTest {
     }
 
     private byte[] realExportWorkbook() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             sheet.createRow(0);
             Row header = sheet.createRow(1);
@@ -685,7 +722,8 @@ class ClientExcelParserTest {
     }
 
     private byte[] templateWorkbook() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");

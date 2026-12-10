@@ -1,24 +1,5 @@
 package ru.quard0r.kcrbackend.clients;
 
-import com.jayway.jsonpath.JsonPath;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.ResultMatcher;
-
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,6 +12,24 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultMatcher;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -52,8 +51,8 @@ class TakenInWorkIntegrationTest {
     void deleteTakenInWorkClients() {
         jdbcTemplate.update("DELETE FROM document_transfer_snapshots WHERE client_id IN ("
                 + "SELECT id FROM clients WHERE kcr_code LIKE 'TIW%')");
-        jdbcTemplate.update("DELETE FROM claims WHERE client_id IN ("
-                + "SELECT id FROM clients WHERE kcr_code LIKE 'TIW%')");
+        jdbcTemplate.update(
+                "DELETE FROM claims WHERE client_id IN (" + "SELECT id FROM clients WHERE kcr_code LIKE 'TIW%')");
         jdbcTemplate.update("DELETE FROM client_events WHERE client_id IN ("
                 + "SELECT id FROM clients WHERE kcr_code LIKE 'TIW%')");
         jdbcTemplate.update("DELETE FROM clients WHERE kcr_code LIKE 'TIW%'");
@@ -77,22 +76,28 @@ class TakenInWorkIntegrationTest {
                         .content("{\"assigneeId\":" + adminId + "}"))
                 .andExpect(status().isOk());
 
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-03-10 07:00:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Взят в работу: %'", clientId);
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-03-10 12:00:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Ответственный: %'", clientId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-03-10 07:00:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Взят в работу: %'",
+                clientId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-03-10 12:00:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Ответственный: %'",
+                clientId);
 
         String response = performTakenInWork("2030-03-10", "2030-03-10", adminToken, status().isOk());
 
-        assertEquals(1, jdbcTemplate.queryForObject(
-                "SELECT COUNT(DISTINCT ce.client_id) FROM client_events ce "
-                        + "JOIN clients c ON c.id = ce.client_id WHERE c.kcr_code LIKE 'TIW%' "
-                        + "AND ce.created_at >= '2030-03-10 00:00:00+03' "
-                        + "AND ce.created_at < '2030-03-11 00:00:00+03' "
-                        + "AND ce.type = 'ASSIGNEE_CHANGED' AND ce.comment LIKE 'Взят в работу: %'",
-                Integer.class));
+        assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(DISTINCT ce.client_id) FROM client_events ce "
+                                + "JOIN clients c ON c.id = ce.client_id WHERE c.kcr_code LIKE 'TIW%' "
+                                + "AND ce.created_at >= '2030-03-10 00:00:00+03' "
+                                + "AND ce.created_at < '2030-03-11 00:00:00+03' "
+                                + "AND ce.type = 'ASSIGNEE_CHANGED' AND ce.comment LIKE 'Взят в работу: %'",
+                        Integer.class));
 
         Map<String, Object> item = itemByKcrCode(response, kcrCode);
         assertNotNull(item);
@@ -122,12 +127,16 @@ class TakenInWorkIntegrationTest {
                         .content("{\"userId\":" + operatorId + "}"))
                 .andExpect(status().isOk());
 
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-04-01 09:00:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Взят в работу: %'", clientId);
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-04-02 09:00:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Ответственный: %'", clientId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-04-01 09:00:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Взят в работу: %'",
+                clientId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-04-02 09:00:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Ответственный: %'",
+                clientId);
 
         String response = performTakenInWork("2030-04-01", "2030-04-02", adminToken, status().isOk());
 
@@ -152,12 +161,16 @@ class TakenInWorkIntegrationTest {
         take(firstId, adminToken);
         resetToPool(firstId);
         take(secondId, adminToken);
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-01-10 23:30:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Взят в работу: %'", firstId);
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-01-11 00:30:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Взят в работу: %'", secondId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-01-10 23:30:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Взят в работу: %'",
+                firstId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-01-11 00:30:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Взят в работу: %'",
+                secondId);
 
         String firstDayOnly = performTakenInWork("2030-01-10", "2030-01-10", adminToken, status().isOk());
         assertNotNull(itemByKcrCode(firstDayOnly, firstCode));
@@ -188,9 +201,11 @@ class TakenInWorkIntegrationTest {
         take(secondId, adminToken);
         resetToPool(secondId);
         take(thirdId, adminToken);
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-02-01 10:00:00+03' "
-                + "WHERE client_id IN (?, ?, ?) AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Взят в работу: %'", firstId, secondId, thirdId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-02-01 10:00:00+03' "
+                        + "WHERE client_id IN (?, ?, ?) AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Взят в работу: %'",
+                firstId, secondId, thirdId);
 
         mockMvc.perform(get("/api/v1/clients/taken-in-work")
                         .param("from", "2030-02-01")
@@ -213,15 +228,19 @@ class TakenInWorkIntegrationTest {
 
         take(earlierId, adminToken);
         take(laterId, adminToken);
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-06-01 10:00:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Взят в работу: %'", earlierId);
-        jdbcTemplate.update("UPDATE client_events SET created_at = '2030-06-03 10:00:00+03' "
-                + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
-                + "AND comment LIKE 'Взят в работу: %'", laterId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-06-01 10:00:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Взят в работу: %'",
+                earlierId);
+        jdbcTemplate.update(
+                "UPDATE client_events SET created_at = '2030-06-03 10:00:00+03' "
+                        + "WHERE client_id = ? AND type = 'ASSIGNEE_CHANGED' "
+                        + "AND comment LIKE 'Взят в работу: %'",
+                laterId);
 
-        String unbounded = mockMvc.perform(get("/api/v1/clients/taken-in-work")
-                        .header("Authorization", "Bearer " + adminToken))
+        String unbounded = mockMvc.perform(
+                        get("/api/v1/clients/taken-in-work").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(greaterThanOrEqualTo(1)))
                 .andReturn()
@@ -253,8 +272,8 @@ class TakenInWorkIntegrationTest {
 
     @Test
     void takenInWorkRejectsLimitAboveMaximum() throws Exception {
-        String adminToken = registerAndLogin(
-                "tiw-adm-" + UUID.randomUUID().toString().substring(0, 8), true);
+        String adminToken =
+                registerAndLogin("tiw-adm-" + UUID.randomUUID().toString().substring(0, 8), true);
         mockMvc.perform(get("/api/v1/clients/taken-in-work")
                         .param("limit", "501")
                         .header("Authorization", "Bearer " + adminToken))
@@ -278,8 +297,7 @@ class TakenInWorkIntegrationTest {
     }
 
     private void take(Long clientId, String token) throws Exception {
-        mockMvc.perform(post("/api/v1/clients/" + clientId + "/take")
-                        .header("Authorization", "Bearer " + token))
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/take").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
     }
 
@@ -288,8 +306,7 @@ class TakenInWorkIntegrationTest {
     }
 
     private Map<String, Object> itemByKcrCode(String json, String kcrCode) {
-        List<Map<String, Object>> matches = JsonPath.read(json,
-                "$.items[?(@.kcrCode == '" + kcrCode + "')]");
+        List<Map<String, Object>> matches = JsonPath.read(json, "$.items[?(@.kcrCode == '" + kcrCode + "')]");
         return matches.isEmpty() ? null : matches.get(0);
     }
 
@@ -304,7 +321,9 @@ class TakenInWorkIntegrationTest {
     private Long insertClient(String kcrCode) {
         jdbcTemplate.update(
                 "INSERT INTO clients (kcr_code, inn, organization_name, stage) VALUES (?, ?, ?, 'IN_POOL')",
-                kcrCode, "123456789012", "Taken In Work Organization");
+                kcrCode,
+                "123456789012",
+                "Taken In Work Organization");
         return jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
     }
 
@@ -313,8 +332,11 @@ class TakenInWorkIntegrationTest {
     }
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username,
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
                 promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -1,5 +1,17 @@
 package ru.quard0r.kcrbackend.snapshots;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -10,23 +22,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.time.LocalDate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.LongStream;
-
-import static org.hamcrest.Matchers.containsString;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
-class SnapshotBulkQueryIntegrationTest
-{
+class SnapshotBulkQueryIntegrationTest {
 
     private static final Pattern FIELD_PATTERN =
             Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"|\"refreshToken\"\\s*:\\s*\"([^\"]+)\"");
@@ -41,8 +39,7 @@ class SnapshotBulkQueryIntegrationTest
     private PasswordEncoder passwordEncoder;
 
     @Test
-    void bulkSnapshotsGroupedByClientWithinPeriod() throws Exception
-    {
+    void bulkSnapshotsGroupedByClientWithinPeriod() throws Exception {
         String digits = String.format("%05d", System.currentTimeMillis() % 100000);
         Long clientA = insertClient("BQA" + digits, "1111111111", "Bulk Org A");
         Long clientB = insertClient("BQB" + digits, "2222222222", "Bulk Org B");
@@ -105,13 +102,11 @@ class SnapshotBulkQueryIntegrationTest
     }
 
     @Test
-    void bulkSnapshotsWithMoreThanFiveHundredClientIdsIsRejected() throws Exception
-    {
+    void bulkSnapshotsWithMoreThanFiveHundredClientIdsIsRejected() throws Exception {
         String digits = String.format("%05d", System.currentTimeMillis() % 100000);
         String operatorToken = registerAndLogin("itblk-many-" + digits, false);
-        String clientIds = LongStream.rangeClosed(1, 501)
-                .mapToObj(Long::toString)
-                .collect(Collectors.joining(","));
+        String clientIds =
+                LongStream.rangeClosed(1, 501).mapToObj(Long::toString).collect(Collectors.joining(","));
 
         mockMvc.perform(get("/api/v1/snapshots")
                         .param("clientIds", clientIds)
@@ -121,35 +116,42 @@ class SnapshotBulkQueryIntegrationTest
     }
 
     @Test
-    void bulkSnapshotsWithoutTokenIsUnauthorized() throws Exception
-    {
-        mockMvc.perform(get("/api/v1/snapshots")
-                        .param("clientIds", "1"))
-                .andExpect(status().isUnauthorized());
+    void bulkSnapshotsWithoutTokenIsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/v1/snapshots").param("clientIds", "1")).andExpect(status().isUnauthorized());
     }
 
-    private Long insertClient(String kcrCode, String inn, String organizationName)
-    {
+    private Long insertClient(String kcrCode, String inn, String organizationName) {
         jdbcTemplate.update(
                 "INSERT INTO clients (kcr_code, inn, organization_name) VALUES (?, ?, ?)",
-                kcrCode, inn, organizationName);
+                kcrCode,
+                inn,
+                organizationName);
         return jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
     }
 
-    private void insertSnapshot(Long clientId, String reportingPeriod, LocalDate snapshotDate,
-                                Integer totalDocuments, int notTransferredDocuments)
-    {
+    private void insertSnapshot(
+            Long clientId,
+            String reportingPeriod,
+            LocalDate snapshotDate,
+            Integer totalDocuments,
+            int notTransferredDocuments) {
         jdbcTemplate.update(
                 "INSERT INTO document_transfer_snapshots "
                         + "(client_id, reporting_period, snapshot_date, total_documents, not_transferred_documents) "
                         + "VALUES (?, ?, ?, ?, ?)",
-                clientId, reportingPeriod, snapshotDate, totalDocuments, notTransferredDocuments);
+                clientId,
+                reportingPeriod,
+                snapshotDate,
+                totalDocuments,
+                notTransferredDocuments);
     }
 
-    private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception
-    {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username,
+    private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
                 promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -159,13 +161,10 @@ class SnapshotBulkQueryIntegrationTest
         return extractAccessToken(login.getResponse().getContentAsString());
     }
 
-    private String extractAccessToken(String json)
-    {
+    private String extractAccessToken(String json) {
         Matcher matcher = FIELD_PATTERN.matcher(json);
-        while (matcher.find())
-        {
-            if (json.startsWith("\"accessToken\"", matcher.start()))
-            {
+        while (matcher.find()) {
+            if (json.startsWith("\"accessToken\"", matcher.start())) {
                 return matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
             }
         }

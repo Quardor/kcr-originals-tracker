@@ -2,21 +2,18 @@ package ru.quard0r.kcrbackend.clients.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.common.EmailNormalizer;
 import ru.quard0r.kcrbackend.common.validation.Inn;
 import ru.quard0r.kcrbackend.common.validation.Kpp;
 
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Set;
+public record ClientUpdateRequest(
+        @Inn String inn,
 
-public record ClientUpdateRequest (
-        @Inn
-        String inn,
-
-        @Kpp
-        String kpp,
+        @Kpp String kpp,
 
         @Size(max = 255, message = "Organization name must be up to 255 characters")
         String organizationName,
@@ -51,8 +48,7 @@ public record ClientUpdateRequest (
         @Size(max = 255, message = "Contact email must be up to 255 characters")
         String contactEmail,
 
-        LocalDate workStartDate
-) {
+        LocalDate workStartDate) {
 
     public ClientUpdateRequest {
         contactEmail = EmailNormalizer.normalize(contactEmail);

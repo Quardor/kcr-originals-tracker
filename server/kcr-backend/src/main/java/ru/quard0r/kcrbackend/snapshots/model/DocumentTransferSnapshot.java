@@ -1,22 +1,30 @@
 package ru.quard0r.kcrbackend.snapshots.model;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import lombok.*;
 import ru.quard0r.kcrbackend.clients.model.Client;
 
-import java.time.LocalDate;
-
 @Entity
-@Table(name = "document_transfer_snapshots", indexes = @Index(
-        name = "idx_document_transfer_snapshots_client_period_date",
-        columnList = "client_id, reporting_period, snapshot_date"))
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
+@Table(
+        name = "document_transfer_snapshots",
+        indexes =
+                @Index(
+                        name = "idx_document_transfer_snapshots_client_period_date",
+                        columnList = "client_id, reporting_period, snapshot_date"))
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
 public class DocumentTransferSnapshot {
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "document_transfer_snapshots_seq")
-    @SequenceGenerator(name = "document_transfer_snapshots_seq",
-            sequenceName = "document_transfer_snapshots_seq", allocationSize = 50)
+    @SequenceGenerator(
+            name = "document_transfer_snapshots_seq",
+            sequenceName = "document_transfer_snapshots_seq",
+            allocationSize = 50)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)

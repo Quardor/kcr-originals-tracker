@@ -1,5 +1,16 @@
 package ru.quard0r.kcrbackend.imports;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -9,18 +20,6 @@ import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
 import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 import ru.quard0r.kcrbackend.imports.parser.SnapshotExcelParser;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class SnapshotExcelParserTest {
 
     private final SnapshotExcelParser parser = new SnapshotExcelParser();
@@ -28,8 +27,8 @@ class SnapshotExcelParserTest {
 
     @Test
     void parsesTheOnlySheetOfTheFile() throws IOException {
-        ParseResult<SnapshotCreateCommand> result = parser.parse(
-                new ByteArrayInputStream(snapshotWorkbook()), snapshotDate, "1 кв 2026");
+        ParseResult<SnapshotCreateCommand> result =
+                parser.parse(new ByteArrayInputStream(snapshotWorkbook()), snapshotDate, "1 кв 2026");
 
         assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
         assertEquals(2, result.getCommands().size());
@@ -45,14 +44,15 @@ class SnapshotExcelParserTest {
 
     @Test
     void takesReportingPeriodFromRequestNotFromSheetName() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Произвольный лист");
             header(sheet);
             row(sheet, 2, "BTT76330", 96, 25);
             workbook.write(out);
 
-            ParseResult<SnapshotCreateCommand> result = parser.parse(
-                    new ByteArrayInputStream(out.toByteArray()), snapshotDate, "  1 кв 2026  ");
+            ParseResult<SnapshotCreateCommand> result =
+                    parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "  1 кв 2026  ");
 
             assertEquals(1, result.getCommands().size());
             assertEquals("1 кв 2026", result.getCommands().get(0).reportingPeriod());
@@ -61,8 +61,8 @@ class SnapshotExcelParserTest {
 
     @Test
     void reportsEverySheetAsSkippedWhenWorkbookHasSeveralSheets() throws IOException {
-        ParseResult<SnapshotCreateCommand> result = parser.parse(
-                new ByteArrayInputStream(severalSheetsWorkbook()), snapshotDate, "1 кв 2026");
+        ParseResult<SnapshotCreateCommand> result =
+                parser.parse(new ByteArrayInputStream(severalSheetsWorkbook()), snapshotDate, "1 кв 2026");
 
         assertEquals(0, result.getCommands().size());
         assertTrue(result.getIssues().isEmpty(), () -> result.getIssues().toString());
@@ -71,7 +71,8 @@ class SnapshotExcelParserTest {
 
     @Test
     void reportsDuplicatesWithinTheSheet() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "ISE83063", 100, 10);
@@ -91,7 +92,8 @@ class SnapshotExcelParserTest {
 
     @Test
     void validatesCounters() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "BTT76330", 100, 101);
@@ -116,7 +118,8 @@ class SnapshotExcelParserTest {
 
     @Test
     void allowsMissingTotalColumn() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             Row header = sheet.createRow(1);
             header.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
@@ -138,7 +141,8 @@ class SnapshotExcelParserTest {
 
     @Test
     void reportsSheetWithoutCounterColumn() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet broken = workbook.createSheet("1 кв 2026");
             Row brokenHeader = broken.createRow(1);
             brokenHeader.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
@@ -159,7 +163,8 @@ class SnapshotExcelParserTest {
 
     @Test
     void reportsMissingAndMalformedCodes() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "#N/A", 100, 10);
@@ -179,35 +184,41 @@ class SnapshotExcelParserTest {
 
     @Test
     void requiresSnapshotDate() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "BTT76330", 100, 10);
             workbook.write(out);
 
-            assertThrows(NullPointerException.class, () -> parser.parse(
-                    new ByteArrayInputStream(out.toByteArray()), null, "1 кв 2026"));
+            assertThrows(
+                    NullPointerException.class,
+                    () -> parser.parse(new ByteArrayInputStream(out.toByteArray()), null, "1 кв 2026"));
         }
     }
 
     @Test
     void requiresReportingPeriod() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "BTT76330", 100, 10);
             workbook.write(out);
 
-            assertThrows(NullPointerException.class, () -> parser.parse(
-                    new ByteArrayInputStream(out.toByteArray()), snapshotDate, null));
-            assertThrows(IllegalArgumentException.class, () -> parser.parse(
-                    new ByteArrayInputStream(out.toByteArray()), snapshotDate, "  "));
+            assertThrows(
+                    NullPointerException.class,
+                    () -> parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, null));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "  "));
         }
     }
 
     @Test
     void keepsRowValuesInIssueWhenCounterIsInvalid() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             Row data = sheet.createRow(2);
@@ -221,19 +232,23 @@ class SnapshotExcelParserTest {
 
             assertTrue(result.getCommands().isEmpty());
             assertEquals(1, result.getIssues().size());
-            SnapshotCreateCommand partial = (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
+            SnapshotCreateCommand partial =
+                    (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
             assertEquals("AAA11111", partial.kcrCode());
             assertEquals("1 кв 2026", partial.reportingPeriod());
             assertEquals(snapshotDate, partial.snapshotDate());
             assertEquals(100, partial.totalDocuments());
             assertNull(partial.notTransferredDocuments());
-            assertEquals(Map.of("notTransferredDocuments", "abc"), result.getIssues().get(0).problemFields());
+            assertEquals(
+                    Map.of("notTransferredDocuments", "abc"),
+                    result.getIssues().get(0).problemFields());
         }
     }
 
     @Test
     void nullsOnlyTheRejectedCounter() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "AAA11111", 100, -5);
@@ -245,25 +260,34 @@ class SnapshotExcelParserTest {
                     parser.parse(new ByteArrayInputStream(out.toByteArray()), snapshotDate, "1 кв 2026");
 
             assertEquals(3, result.getIssues().size());
-            SnapshotCreateCommand negative = (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
+            SnapshotCreateCommand negative =
+                    (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
             assertNull(negative.notTransferredDocuments());
             assertEquals(100, negative.totalDocuments());
-            SnapshotCreateCommand missing = (SnapshotCreateCommand) result.getIssues().get(1).partialCommand();
+            SnapshotCreateCommand missing =
+                    (SnapshotCreateCommand) result.getIssues().get(1).partialCommand();
             assertNull(missing.notTransferredDocuments());
             assertEquals(100, missing.totalDocuments());
-            SnapshotCreateCommand exceeding = (SnapshotCreateCommand) result.getIssues().get(2).partialCommand();
+            SnapshotCreateCommand exceeding =
+                    (SnapshotCreateCommand) result.getIssues().get(2).partialCommand();
             assertEquals(50, exceeding.totalDocuments());
             assertEquals(60, exceeding.notTransferredDocuments());
-            assertEquals(Map.of("notTransferredDocuments", "-5"), result.getIssues().get(0).problemFields());
-            assertEquals(Map.of("notTransferredDocuments", ""), result.getIssues().get(1).problemFields());
-            assertEquals(Map.of("totalDocuments", "50", "notTransferredDocuments", "60"),
+            assertEquals(
+                    Map.of("notTransferredDocuments", "-5"),
+                    result.getIssues().get(0).problemFields());
+            assertEquals(
+                    Map.of("notTransferredDocuments", ""),
+                    result.getIssues().get(1).problemFields());
+            assertEquals(
+                    Map.of("totalDocuments", "50", "notTransferredDocuments", "60"),
                     result.getIssues().get(2).problemFields());
         }
     }
 
     @Test
     void duplicateCodeIssuesCarryFullCommands() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "ISE83063", 100, 10);
@@ -275,20 +299,25 @@ class SnapshotExcelParserTest {
 
             assertEquals(0, result.getCommands().size());
             assertEquals(2, result.getIssues().size());
-            SnapshotCreateCommand first = (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
-            SnapshotCreateCommand second = (SnapshotCreateCommand) result.getIssues().get(1).partialCommand();
+            SnapshotCreateCommand first =
+                    (SnapshotCreateCommand) result.getIssues().get(0).partialCommand();
+            SnapshotCreateCommand second =
+                    (SnapshotCreateCommand) result.getIssues().get(1).partialCommand();
             assertEquals("ISE83063", first.kcrCode());
             assertEquals(10, first.notTransferredDocuments());
             assertEquals("ISE83063", second.kcrCode());
             assertEquals(12, second.notTransferredDocuments());
-            assertEquals(Map.of("kcrCode", "ISE83063"), result.getIssues().get(0).problemFields());
-            assertEquals(Map.of("kcrCode", "ISE83063"), result.getIssues().get(1).problemFields());
+            assertEquals(
+                    Map.of("kcrCode", "ISE83063"), result.getIssues().get(0).problemFields());
+            assertEquals(
+                    Map.of("kcrCode", "ISE83063"), result.getIssues().get(1).problemFields());
         }
     }
 
     @Test
     void listsEveryRejectedFieldOfTheRow() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             Row data = sheet.createRow(2);
@@ -309,7 +338,8 @@ class SnapshotExcelParserTest {
     }
 
     private byte[] snapshotWorkbook() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("1 кв 2026");
             header(sheet);
             row(sheet, 2, "BTT76330", 96, 25);
@@ -320,7 +350,8 @@ class SnapshotExcelParserTest {
     }
 
     private byte[] severalSheetsWorkbook() throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet first = workbook.createSheet("1 кв 2026");
             header(first);
             row(first, 2, "BTT76330", 96, 25);

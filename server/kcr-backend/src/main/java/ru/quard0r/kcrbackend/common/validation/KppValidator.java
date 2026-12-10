@@ -2,7 +2,6 @@ package ru.quard0r.kcrbackend.common.validation;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
-
 import java.util.regex.Pattern;
 
 public class KppValidator implements ConstraintValidator<Kpp, String> {

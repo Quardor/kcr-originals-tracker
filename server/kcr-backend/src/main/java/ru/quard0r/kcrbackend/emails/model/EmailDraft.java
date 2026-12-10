@@ -1,15 +1,18 @@
 package ru.quard0r.kcrbackend.emails.model;
 
 import jakarta.persistence.*;
+import java.time.Instant;
 import lombok.*;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.Instant;
-
 @Entity
 @Table(name = "email_drafts")
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
 public class EmailDraft {
 
     @Id

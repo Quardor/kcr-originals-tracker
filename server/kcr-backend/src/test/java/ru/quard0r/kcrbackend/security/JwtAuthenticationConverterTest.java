@@ -1,5 +1,16 @@
 package ru.quard0r.kcrbackend.security;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -12,18 +23,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
-
-import java.time.Instant;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class JwtAuthenticationConverterTest {
@@ -64,8 +63,7 @@ class JwtAuthenticationConverterTest {
                 .map(GrantedAuthority::getAuthority)
                 .toList();
         assertEquals(List.of("ROLE_ADMIN"), authorities);
-        CustomUserDetails principal = assertInstanceOf(CustomUserDetails.class,
-                authentication.getPrincipal());
+        CustomUserDetails principal = assertInstanceOf(CustomUserDetails.class, authentication.getPrincipal());
         assertEquals(42L, principal.user().getId());
     }
 
@@ -77,8 +75,7 @@ class JwtAuthenticationConverterTest {
 
     @Test
     void unknownUserIsRejected() {
-        when(userDetailsService.loadUserById(42L))
-                .thenThrow(new UsernameNotFoundException("User not found: 42"));
+        when(userDetailsService.loadUserById(42L)).thenThrow(new UsernameNotFoundException("User not found: 42"));
 
         assertThrows(InvalidBearerTokenException.class, () -> converter.convert(jwt("42")));
     }

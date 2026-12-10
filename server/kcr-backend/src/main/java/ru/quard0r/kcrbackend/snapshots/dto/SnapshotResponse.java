@@ -1,16 +1,14 @@
 package ru.quard0r.kcrbackend.snapshots.dto;
 
-import lombok.Builder;
-import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
-
-import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import lombok.Builder;
+import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
+import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 
 @Builder
-public record SnapshotResponse (
+public record SnapshotResponse(
         Long id,
         Long clientId,
         String reportingPeriod,
@@ -19,8 +17,7 @@ public record SnapshotResponse (
         Integer notTransferredDocuments,
         Double percentNotTransferred,
         DynamicsCategory dynamicsCategory,
-        Integer previousNotTransferred
-){
+        Integer previousNotTransferred) {
     public static SnapshotResponse from(DocumentTransferSnapshot snapshot, Long clientId) {
         Double percentNotTransferred = null;
         if (snapshot.getTotalDocuments() != null && snapshot.getTotalDocuments() > 0) {

@@ -5,7 +5,11 @@ import lombok.*;
 
 @Entity
 @Table(name = "email_templates")
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
 public class EmailTemplate {
 
     @Id

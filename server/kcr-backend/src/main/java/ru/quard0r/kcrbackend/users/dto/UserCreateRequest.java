@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Size;
 import ru.quard0r.kcrbackend.common.UserIdentityNormalizer;
 import ru.quard0r.kcrbackend.users.model.Role;
 
-public record UserCreateRequest (
+public record UserCreateRequest(
         @NotBlank(message = "Username must not be blank")
         @Size(min = 3, max = 50, message = "Username must be between 3 and 50 characters")
         String username,
@@ -19,11 +19,9 @@ public record UserCreateRequest (
         @Size(max = 100, message = "Display name must be at most 100 characters")
         String displayName,
 
-        @Email(message = "Email must be valid")
-        String email,
+        @Email(message = "Email must be valid") String email,
 
-        Role role
-) {
+        Role role) {
 
     public UserCreateRequest {
         username = UserIdentityNormalizer.username(username);

@@ -1,25 +1,39 @@
 package ru.quard0r.kcrbackend.imports.dto;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.imports.model.ImportSession;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
-
 @Builder
 public record ImportSessionResponse(
-        Long id, String importType, String status, String fileName, long fileSizeBytes,
-        LocalDate snapshotDate, String reportingPeriod, List<String> skippedSheets,
-        int rowsTotal, int createCount, int updateCount, int unchangedCount, int unmatchedCount, int issueCount,
+        Long id,
+        String importType,
+        String status,
+        String fileName,
+        long fileSizeBytes,
+        LocalDate snapshotDate,
+        String reportingPeriod,
+        List<String> skippedSheets,
+        int rowsTotal,
+        int createCount,
+        int updateCount,
+        int unchangedCount,
+        int unmatchedCount,
+        int issueCount,
         Long duplicateSessionId,
-        Long createdById, String createdByDisplayName, Instant createdAt,
-        Long appliedById, String appliedByDisplayName, Instant appliedAt,
-        Long rejectedById, String rejectedByDisplayName, Instant rejectedAt
-) {
-    public static ImportSessionResponse from(ImportSession session)
-    {
+        Long createdById,
+        String createdByDisplayName,
+        Instant createdAt,
+        Long appliedById,
+        String appliedByDisplayName,
+        Instant appliedAt,
+        Long rejectedById,
+        String rejectedByDisplayName,
+        Instant rejectedAt) {
+    public static ImportSessionResponse from(ImportSession session) {
         return ImportSessionResponse.builder()
                 .id(session.getId())
                 .importType(session.getImportType().name())
@@ -35,8 +49,10 @@ public record ImportSessionResponse(
                 .unchangedCount(session.getUnchangedCount())
                 .unmatchedCount(session.getUnmatchedCount())
                 .issueCount(session.getIssueCount())
-                .duplicateSessionId(session.getDuplicateSession() == null
-                        ? null : session.getDuplicateSession().getId())
+                .duplicateSessionId(
+                        session.getDuplicateSession() == null
+                                ? null
+                                : session.getDuplicateSession().getId())
                 .createdById(userId(session.getCreatedBy()))
                 .createdByDisplayName(displayName(session.getCreatedBy()))
                 .createdAt(session.getCreatedAt())
@@ -49,13 +65,11 @@ public record ImportSessionResponse(
                 .build();
     }
 
-    private static Long userId(User user)
-    {
+    private static Long userId(User user) {
         return user == null ? null : user.getId();
     }
 
-    private static String displayName(User user)
-    {
+    private static String displayName(User user) {
         return user == null ? null : user.getDisplayName();
     }
 }

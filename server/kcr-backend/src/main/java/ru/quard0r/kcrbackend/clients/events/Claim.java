@@ -13,6 +13,8 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.Instant;
+import java.time.LocalDate;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -22,13 +24,14 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import ru.quard0r.kcrbackend.clients.model.Client;
 
-import java.time.Instant;
-import java.time.LocalDate;
-
 @Entity
 @EntityListeners(AuditingEntityListener.class)
 @Table(name = "claims", indexes = @Index(name = "idx_claims_client_id", columnList = "client_id"))
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
 public class Claim {
 
     @Id

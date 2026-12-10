@@ -1,18 +1,17 @@
 package ru.quard0r.kcrbackend.clients.dto;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.snapshots.NewcomerPolicy;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Set;
-
 @Builder
-public record ClientResponse (
+public record ClientResponse(
         Long id,
         String kcrCode,
         String inn,
@@ -35,8 +34,7 @@ public record ClientResponse (
         Long assigneeId,
         String assigneeDisplayName,
         LocalDate nextContactAt,
-        Instant createdAt
-){
+        Instant createdAt) {
     public static ClientResponse from(Client client, LocalDate today) {
         return ClientResponse.builder()
                 .id(client.getId())
@@ -58,8 +56,14 @@ public record ClientResponse (
                 .workStartDate(client.getWorkStartDate())
                 .isNewcomer(NewcomerPolicy.isAutoNewcomer(client.getWorkStartDate(), today))
                 .stage(client.getStage())
-                .assigneeId(client.getAssignee() == null ? null : client.getAssignee().getId())
-                .assigneeDisplayName(client.getAssignee() == null ? null : client.getAssignee().getDisplayName())
+                .assigneeId(
+                        client.getAssignee() == null
+                                ? null
+                                : client.getAssignee().getId())
+                .assigneeDisplayName(
+                        client.getAssignee() == null
+                                ? null
+                                : client.getAssignee().getDisplayName())
                 .nextContactAt(client.getNextContactAt())
                 .createdAt(client.getCreatedAt())
                 .build();

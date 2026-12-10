@@ -1,5 +1,18 @@
 package ru.quard0r.kcrbackend.emails;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,23 +39,8 @@ import ru.quard0r.kcrbackend.security.CustomUserDetails;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-
-import static org.hamcrest.Matchers.containsString;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @ExtendWith(MockitoExtension.class)
-class EmailControllerTest
-{
+class EmailControllerTest {
 
     @Mock
     private EmailService emailService;
@@ -55,13 +53,18 @@ class EmailControllerTest
     private MockMvc mockMvc;
 
     @BeforeEach
-    void setUp()
-    {
-        operator = User.builder().id(7L).username("operator").displayName("Оператор Оп")
-                .password("password123").role(Role.OPERATOR).build();
+    void setUp() {
+        operator = User.builder()
+                .id(7L)
+                .username("operator")
+                .displayName("Оператор Оп")
+                .password("password123")
+                .role(Role.OPERATOR)
+                .build();
         userDetails = new CustomUserDetails(operator);
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(userDetails, "N/A", userDetails.getAuthorities()));
+        SecurityContextHolder.getContext()
+                .setAuthentication(
+                        new UsernamePasswordAuthenticationToken(userDetails, "N/A", userDetails.getAuthorities()));
         mockMvc = MockMvcBuilders.standaloneSetup(emailController)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
@@ -70,24 +73,26 @@ class EmailControllerTest
     }
 
     @AfterEach
-    void clearSecurityContext()
-    {
+    void clearSecurityContext() {
         SecurityContextHolder.clearContext();
     }
 
     @Test
-    void findTemplates_returnsTemplatesWithExtrasWithoutDefaults() throws Exception
-    {
+    void findTemplates_returnsTemplatesWithExtrasWithoutDefaults() throws Exception {
         EmailTemplatesResponse response = new EmailTemplatesResponse(List.of(
                 EmailTemplateResponse.from(
                         ru.quard0r.kcrbackend.emails.model.EmailTemplate.builder()
-                                .code("CALL_MISSED").name("Если не дозвонились")
-                                .subject("Сертификаты {{organizationName}}").build(),
+                                .code("CALL_MISSED")
+                                .name("Если не дозвонились")
+                                .subject("Сертификаты {{organizationName}}")
+                                .build(),
                         List.of()),
                 EmailTemplateResponse.from(
                         ru.quard0r.kcrbackend.emails.model.EmailTemplate.builder()
-                                .code("CALL_SUMMARY").name("После звонка")
-                                .subject("Сертификаты {{organizationName}}").build(),
+                                .code("CALL_SUMMARY")
+                                .name("После звонка")
+                                .subject("Сертификаты {{organizationName}}")
+                                .build(),
                         List.of(new EmailExtraResponse("deadline", "Срок передачи документов", true)))));
 
         when(emailService.listTemplates()).thenReturn(response);
@@ -103,44 +108,59 @@ class EmailControllerTest
     }
 
     @Test
-    void createDraft_passesRequestAndPrincipal_returns201() throws Exception
-    {
-        EmailDraftResponse draft = EmailDraftResponse.builder().id(10L).clientId(3L)
-                .templateCode("CALL_MISSED").templateName("Если не дозвонились")
-                .recipientEmail("client@example.ru").subject("Тема").body("Текст")
-                .status(EmailDraftStatus.PENDING).createdAt(Instant.parse("2026-12-06T09:00:00Z"))
+    void createDraft_passesRequestAndPrincipal_returns201() throws Exception {
+        EmailDraftResponse draft = EmailDraftResponse.builder()
+                .id(10L)
+                .clientId(3L)
+                .templateCode("CALL_MISSED")
+                .templateName("Если не дозвонились")
+                .recipientEmail("client@example.ru")
+                .subject("Тема")
+                .body("Текст")
+                .status(EmailDraftStatus.PENDING)
+                .createdAt(Instant.parse("2026-12-06T09:00:00Z"))
                 .build();
-        when(emailService.createDraft(org.mockito.ArgumentMatchers.eq(3L),
-                org.mockito.ArgumentMatchers.any(EmailDraftCreateRequest.class),
-                org.mockito.ArgumentMatchers.eq(operator))).thenReturn(draft);
+        when(emailService.createDraft(
+                        org.mockito.ArgumentMatchers.eq(3L),
+                        org.mockito.ArgumentMatchers.any(EmailDraftCreateRequest.class),
+                        org.mockito.ArgumentMatchers.eq(operator)))
+                .thenReturn(draft);
 
         mockMvc.perform(post("/api/v1/clients/3/emails/drafts")
-                        
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"templateCode":"CALL_MISSED","recipientEmail":"client@example.ru",
-                                 "extras":{"period":"за 3 квартал 2026 года"}}""")
-                )
+                                 "extras":{"period":"за 3 квартал 2026 года"}}"""))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(10))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.templateName").value("Если не дозвонились"));
 
         ArgumentCaptor<EmailDraftCreateRequest> requestCaptor = ArgumentCaptor.forClass(EmailDraftCreateRequest.class);
-        verify(emailService).createDraft(org.mockito.ArgumentMatchers.eq(3L),
-                requestCaptor.capture(), org.mockito.ArgumentMatchers.eq(operator));
+        verify(emailService)
+                .createDraft(
+                        org.mockito.ArgumentMatchers.eq(3L),
+                        requestCaptor.capture(),
+                        org.mockito.ArgumentMatchers.eq(operator));
         assertEquals("CALL_MISSED", requestCaptor.getValue().templateCode());
         assertEquals("client@example.ru", requestCaptor.getValue().recipientEmail());
-        assertEquals(Map.of("period", "за 3 квартал 2026 года"), requestCaptor.getValue().extras());
+        assertEquals(
+                Map.of("period", "за 3 квартал 2026 года"),
+                requestCaptor.getValue().extras());
     }
 
     @Test
-    void findDrafts_returnsDraftList() throws Exception
-    {
-        EmailDraftResponse draft = EmailDraftResponse.builder().id(10L).clientId(3L)
-                .templateCode("CALL_MISSED").templateName("Если не дозвонились")
-                .recipientEmail("client@example.ru").subject("Тема").body("Текст")
-                .status(EmailDraftStatus.PENDING).createdAt(Instant.parse("2026-12-06T09:00:00Z"))
+    void findDrafts_returnsDraftList() throws Exception {
+        EmailDraftResponse draft = EmailDraftResponse.builder()
+                .id(10L)
+                .clientId(3L)
+                .templateCode("CALL_MISSED")
+                .templateName("Если не дозвонились")
+                .recipientEmail("client@example.ru")
+                .subject("Тема")
+                .body("Текст")
+                .status(EmailDraftStatus.PENDING)
+                .createdAt(Instant.parse("2026-12-06T09:00:00Z"))
                 .build();
         when(emailService.listDrafts(3L, operator)).thenReturn(List.of(draft));
 
@@ -151,13 +171,19 @@ class EmailControllerTest
     }
 
     @Test
-    void sendDraft_returnsSentDraft() throws Exception
-    {
-        EmailDraftResponse sent = EmailDraftResponse.builder().id(10L).clientId(3L)
-                .templateCode("CALL_MISSED").templateName("Если не дозвонились")
-                .recipientEmail("client@example.ru").subject("Тема").body("Текст")
-                .status(EmailDraftStatus.SENT).createdAt(Instant.parse("2026-12-06T09:00:00Z"))
-                .sentAt(Instant.parse("2026-12-06T09:05:00Z")).build();
+    void sendDraft_returnsSentDraft() throws Exception {
+        EmailDraftResponse sent = EmailDraftResponse.builder()
+                .id(10L)
+                .clientId(3L)
+                .templateCode("CALL_MISSED")
+                .templateName("Если не дозвонились")
+                .recipientEmail("client@example.ru")
+                .subject("Тема")
+                .body("Текст")
+                .status(EmailDraftStatus.SENT)
+                .createdAt(Instant.parse("2026-12-06T09:00:00Z"))
+                .sentAt(Instant.parse("2026-12-06T09:05:00Z"))
+                .build();
         when(emailService.sendDraft(3L, 10L, operator)).thenReturn(sent);
 
         mockMvc.perform(post("/api/v1/clients/3/emails/drafts/10/send"))
@@ -167,8 +193,7 @@ class EmailControllerTest
     }
 
     @Test
-    void sendDraft_mapsMailNotConfiguredTo503() throws Exception
-    {
+    void sendDraft_mapsMailNotConfiguredTo503() throws Exception {
         when(emailService.sendDraft(3L, 10L, operator))
                 .thenThrow(new ru.quard0r.kcrbackend.common.error.DomainException(
                         ru.quard0r.kcrbackend.common.error.ErrorCode.MAIL_NOT_CONFIGURED));
@@ -179,8 +204,7 @@ class EmailControllerTest
     }
 
     @Test
-    void sendDraft_mapsAlreadySentTo409() throws Exception
-    {
+    void sendDraft_mapsAlreadySentTo409() throws Exception {
         when(emailService.sendDraft(3L, 10L, operator))
                 .thenThrow(new ru.quard0r.kcrbackend.common.error.DomainException(
                         ru.quard0r.kcrbackend.common.error.ErrorCode.EMAIL_DRAFT_ALREADY_SENT));
