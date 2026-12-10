@@ -1,5 +1,12 @@
 package ru.quard0r.kcrbackend.imports;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,14 +24,6 @@ import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.imports.parser.ClientExcelParser;
 import ru.quard0r.kcrbackend.imports.parser.ParseResult;
 import ru.quard0r.kcrbackend.users.model.User;
-
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -83,11 +82,14 @@ public class ClientUpsertService {
 
         List<ClientEvent> events = new ArrayList<>(savedNew.size() + savedUpdated.size());
         for (Client c : savedNew) {
-            events.add(buildEvent(c, author, ClientEventType.IMPORT,
-                    "Импорт клиентов (загрузка №%d): создан".formatted(sessionId)));
+            events.add(buildEvent(
+                    c, author, ClientEventType.IMPORT, "Импорт клиентов (загрузка №%d): создан".formatted(sessionId)));
         }
         for (Client c : savedUpdated) {
-            events.add(buildEvent(c, author, ClientEventType.IMPORT,
+            events.add(buildEvent(
+                    c,
+                    author,
+                    ClientEventType.IMPORT,
                     "Импорт клиентов (загрузка №%d): обновлён".formatted(sessionId)));
         }
         eventRepository.saveAll(events);
@@ -97,7 +99,9 @@ public class ClientUpsertService {
         if (commands.isEmpty()) {
             return Map.of();
         }
-        return clientRepository.findByKcrCodeIn(commands.stream().map(ClientUpsertCommand::kcrCode).toList())
+        return clientRepository
+                .findByKcrCodeIn(
+                        commands.stream().map(ClientUpsertCommand::kcrCode).toList())
                 .stream()
                 .collect(Collectors.toMap(Client::getKcrCode, Function.identity()));
     }
@@ -114,8 +118,7 @@ public class ClientUpsertService {
         if (isBlank(command.organizationName())) {
             missing.add("organization name");
         }
-        return "New client %s cannot be created: missing %s"
-                .formatted(command.kcrCode(), String.join(", ", missing));
+        return "New client %s cannot be created: missing %s".formatted(command.kcrCode(), String.join(", ", missing));
     }
 
     private Client toNewClient(ClientUpsertCommand command) {
@@ -201,9 +204,7 @@ public class ClientUpsertService {
         return value == null || value.isBlank();
     }
 
-    record ClientImportPlan(List<ClientRowPlan> rows) {
-    }
+    record ClientImportPlan(List<ClientRowPlan> rows) {}
 
-    record ClientRowPlan(ClientUpsertCommand command, ImportRowAction action, Client target, String message) {
-    }
+    record ClientRowPlan(ClientUpsertCommand command, ImportRowAction action, Client target, String message) {}
 }

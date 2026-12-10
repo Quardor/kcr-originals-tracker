@@ -1,5 +1,12 @@
 package ru.quard0r.kcrbackend.common.error;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import java.io.IOException;
+import java.sql.SQLException;
+import java.util.List;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -12,14 +19,6 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
-
-import java.io.IOException;
-import java.sql.SQLException;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class GlobalExceptionHandlerTest {
 
@@ -38,31 +37,37 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void integrityViolationMapsKnownUniqueConstraintsToSpecificCodes() {
-        assertEquals("USERNAME_ALREADY_TAKEN", handleIntegrityViolation("uk_users_username").code());
-        assertEquals("EMAIL_ALREADY_TAKEN", handleIntegrityViolation("uk_users_email").code());
-        assertEquals("CLIENT_ALREADY_EXISTS", handleIntegrityViolation("uk_clients_kcr_code").code());
+        assertEquals(
+                "USERNAME_ALREADY_TAKEN",
+                handleIntegrityViolation("uk_users_username").code());
+        assertEquals(
+                "EMAIL_ALREADY_TAKEN",
+                handleIntegrityViolation("uk_users_email").code());
+        assertEquals(
+                "CLIENT_ALREADY_EXISTS",
+                handleIntegrityViolation("uk_clients_kcr_code").code());
     }
 
     @Test
     void integrityViolationMapsCaseInsensitiveUniqueIndexesToSpecificCodes() {
-        assertEquals("USERNAME_ALREADY_TAKEN",
+        assertEquals(
+                "USERNAME_ALREADY_TAKEN",
                 handleIntegrityViolation("idx_users_username_lower").code());
-        assertEquals("EMAIL_ALREADY_TAKEN",
+        assertEquals(
+                "EMAIL_ALREADY_TAKEN",
                 handleIntegrityViolation("idx_users_email_lower").code());
     }
 
     @Test
     void integrityViolationMapsKnownConstraintsToConflictStatus() {
-        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(
-                integrityViolation("uk_users_username"));
+        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(integrityViolation("uk_users_username"));
 
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
     }
 
     @Test
     void integrityViolationWithUnknownConstraintFallsBackToDataConflict() {
-        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(
-                integrityViolation("clients_stage_check"));
+        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(integrityViolation("clients_stage_check"));
 
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
         assertEquals("DATA_CONFLICT", response.getBody().code());
@@ -81,10 +86,9 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void integrityViolationParsesConstraintNameFromDriverMessage() {
-        SQLException driver = new SQLException(
-                "ERROR: duplicate key value violates unique constraint \"idx_users_username_lower\"");
-        DataIntegrityViolationException e =
-                new DataIntegrityViolationException("insert failed", driver);
+        SQLException driver =
+                new SQLException("ERROR: duplicate key value violates unique constraint \"idx_users_username_lower\"");
+        DataIntegrityViolationException e = new DataIntegrityViolationException("insert failed", driver);
 
         ResponseEntity<ErrorResponse> response = handler.exceptionHandler(e);
 
@@ -103,10 +107,8 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void accessDeniedMapsToForbiddenWithAccessDeniedCode()
-    {
-        ResponseEntity<ErrorResponse> response =
-                handler.exceptionHandler(new AccessDeniedException("denied"));
+    void accessDeniedMapsToForbiddenWithAccessDeniedCode() {
+        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(new AccessDeniedException("denied"));
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         assertEquals("ACCESS_DENIED", response.getBody().code());
@@ -114,19 +116,19 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void methodNotSupportedMapsToMethodNotAllowed()
-    {
+    void methodNotSupportedMapsToMethodNotAllowed() {
         ResponseEntity<ErrorResponse> response =
                 handler.exceptionHandler(new HttpRequestMethodNotSupportedException("PUT"));
 
         assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
         assertEquals("METHOD_NOT_ALLOWED", response.getBody().code());
-        assertEquals("HTTP method is not allowed for this endpoint", response.getBody().message());
+        assertEquals(
+                "HTTP method is not allowed for this endpoint",
+                response.getBody().message());
     }
 
     @Test
-    void unsupportedMediaTypeMapsToUnsupportedMediaType()
-    {
+    void unsupportedMediaTypeMapsToUnsupportedMediaType() {
         ResponseEntity<ErrorResponse> response = handler.exceptionHandler(
                 new HttpMediaTypeNotSupportedException(MediaType.TEXT_PLAIN, List.of(MediaType.MULTIPART_FORM_DATA)));
 
@@ -135,8 +137,7 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void missingFilePartMapsToImportFileRequired()
-    {
+    void missingFilePartMapsToImportFileRequired() {
         ResponseEntity<ErrorResponse> response =
                 handler.exceptionHandler(new MissingServletRequestPartException("file"));
 
@@ -146,8 +147,7 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void missingNonFilePartMapsToValidationFailed()
-    {
+    void missingNonFilePartMapsToValidationFailed() {
         ResponseEntity<ErrorResponse> response =
                 handler.exceptionHandler(new MissingServletRequestPartException("snapshotDate"));
 
@@ -158,8 +158,8 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void domainExceptionIsNotCaughtByCatchAll() {
-        ResponseEntity<ErrorResponse> response = assertDoesNotThrow(() ->
-                handler.exceptionHandler(new DomainException(ErrorCode.INVALID_CREDENTIALS)));
+        ResponseEntity<ErrorResponse> response =
+                assertDoesNotThrow(() -> handler.exceptionHandler(new DomainException(ErrorCode.INVALID_CREDENTIALS)));
 
         assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
         assertEquals("INVALID_CREDENTIALS", response.getBody().code());
@@ -167,16 +167,14 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void maxUploadSizeExceededMapsToValidationFailed() {
-        ResponseEntity<ErrorResponse> response =
-                handler.exceptionHandler(new MaxUploadSizeExceededException(10485760));
+        ResponseEntity<ErrorResponse> response = handler.exceptionHandler(new MaxUploadSizeExceededException(10485760));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertEquals("VALIDATION_FAILED", response.getBody().code());
     }
 
     @Test
-    void multipartExpectedMapsToUnsupportedMediaType()
-    {
+    void multipartExpectedMapsToUnsupportedMediaType() {
         ResponseEntity<ErrorResponse> response =
                 handler.exceptionHandler(new MultipartException("Current request is not a multipart request"));
 
@@ -185,8 +183,7 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void multipartFailureCausedByIoErrorMapsToInternalError()
-    {
+    void multipartFailureCausedByIoErrorMapsToInternalError() {
         ResponseEntity<ErrorResponse> response = handler.exceptionHandler(
                 new MultipartException("Failed to parse multipart servlet request", new IOException("boom")));
 
@@ -195,8 +192,8 @@ class GlobalExceptionHandlerTest {
     }
 
     private DataIntegrityViolationException integrityViolation(String constraintName) {
-        SQLException driver = new SQLException(
-                "ERROR: duplicate key value violates unique constraint \"" + constraintName + "\"");
+        SQLException driver =
+                new SQLException("ERROR: duplicate key value violates unique constraint \"" + constraintName + "\"");
         ConstraintViolationException hibernate =
                 new ConstraintViolationException("could not execute statement", driver, constraintName);
         return new DataIntegrityViolationException("insert failed", hibernate);

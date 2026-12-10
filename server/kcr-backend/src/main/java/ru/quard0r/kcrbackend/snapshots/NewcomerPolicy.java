@@ -8,8 +8,7 @@ public final class NewcomerPolicy {
 
     public static final int NEWCOMER_MONTHS = 6;
 
-    private NewcomerPolicy() {
-    }
+    private NewcomerPolicy() {}
 
     public static boolean isNewcomer(LocalDate startDate, LocalDate referenceDate) {
         if (startDate == null || referenceDate == null) {

@@ -1,25 +1,9 @@
 package ru.quard0r.kcrbackend.ai;
 
-import okhttp3.Headers;
-import okhttp3.Response;
-import okhttp3.mockwebserver.Dispatcher;
-import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
-import okhttp3.mockwebserver.RecordedRequest;
-import okhttp3.mockwebserver.SocketPolicy;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.env.Environment;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
@@ -41,11 +25,26 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import okhttp3.Headers;
+import okhttp3.Response;
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import okhttp3.mockwebserver.SocketPolicy;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AiChatRelayIntegrationTest {
@@ -56,8 +55,7 @@ class AiChatRelayIntegrationTest {
     private static final int FORBIDDEN = 403;
     private static final String ALLOWED_ORIGIN = "http://localhost:5173";
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final AtomicReference<Function<RecordedRequest, MockResponse>> mlBehaviour =
-            new AtomicReference<>();
+    private static final AtomicReference<Function<RecordedRequest, MockResponse>> mlBehaviour = new AtomicReference<>();
     private static final BlockingQueue<Headers> mlHandshakes = new LinkedBlockingQueue<>();
     private static final Set<okhttp3.WebSocket> openChatSockets = ConcurrentHashMap.newKeySet();
     private static final MockWebServer ml = new MockWebServer();
@@ -96,8 +94,7 @@ class AiChatRelayIntegrationTest {
 
     @AfterAll
     static void stopMl() throws Exception {
-        while (ml.takeRequest(100, TimeUnit.MILLISECONDS) != null) {
-        }
+        while (ml.takeRequest(100, TimeUnit.MILLISECONDS) != null) {}
         ml.shutdown();
     }
 
@@ -126,8 +123,7 @@ class AiChatRelayIntegrationTest {
         echoChat();
         ChatClient chat = new ChatClient();
 
-        WebSocket session = openChat("ticket=" + ticket, null, chat)
-                .get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        WebSocket session = openChat("ticket=" + ticket, null, chat).get(WAIT.toSeconds(), TimeUnit.SECONDS);
 
         session.sendText("привет", true).get(WAIT.toSeconds(), TimeUnit.SECONDS);
         assertEquals("echo:привет", chat.frames.poll(WAIT.toSeconds(), TimeUnit.SECONDS));
@@ -152,8 +148,7 @@ class AiChatRelayIntegrationTest {
         String ticket = issueTicket(registerAndLogin("ai-once-" + suffix()));
         echoChat();
 
-        WebSocket first = openChat("ticket=" + ticket, null, new ChatClient())
-                .get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        WebSocket first = openChat("ticket=" + ticket, null, new ChatClient()).get(WAIT.toSeconds(), TimeUnit.SECONDS);
         first.abort();
         assertNotNull(mlHandshakes.poll(WAIT.toSeconds(), TimeUnit.SECONDS));
 
@@ -270,25 +265,30 @@ class AiChatRelayIntegrationTest {
     }
 
     private String registerAndLogin(String username) throws Exception {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, 'OPERATOR')",
-                username, passwordEncoder.encode("password123"), username);
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, 'OPERATOR')",
+                username,
+                passwordEncoder.encode("password123"),
+                username);
         Map<String, Object> credentials = Map.of("username", username, "password", "password123");
-        JsonNode login = JSON.readTree(post("/api/v1/auth/login", null, credentials).body());
+        JsonNode login =
+                JSON.readTree(post("/api/v1/auth/login", null, credentials).body());
         return login.get("accessToken").asString();
     }
 
     private String issueTicket(String accessToken) throws Exception {
-        JsonNode issued = JSON.readTree(post("/api/v1/ai/chat/ticket", accessToken, null).body());
+        JsonNode issued =
+                JSON.readTree(post("/api/v1/ai/chat/ticket", accessToken, null).body());
         return issued.get("ticket").asString();
     }
 
-    private HttpResponse<String> post(String path, String accessToken, Map<String, Object> body)
-            throws Exception {
+    private HttpResponse<String> post(String path, String accessToken, Map<String, Object> body) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port() + path))
                 .header("Content-Type", "application/json")
-                .POST(body == null
-                        ? HttpRequest.BodyPublishers.noBody()
-                        : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+                .POST(
+                        body == null
+                                ? HttpRequest.BodyPublishers.noBody()
+                                : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
         if (accessToken != null) {
             request.header("Authorization", "Bearer " + accessToken);
         }

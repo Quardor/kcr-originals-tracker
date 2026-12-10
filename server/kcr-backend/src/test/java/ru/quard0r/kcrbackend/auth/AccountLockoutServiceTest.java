@@ -1,5 +1,13 @@
 package ru.quard0r.kcrbackend.auth;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,15 +19,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
-
-import java.time.Duration;
-import java.time.Instant;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class AccountLockoutServiceTest {
@@ -63,8 +62,11 @@ class AccountLockoutServiceTest {
     void registerFailedLoginPassesUsernameVerbatim() {
         accountLockoutService.registerFailedLogin("ghost");
 
-        verify(userRepository).registerFailedLogin(eq("ghost"), eq(MAX_FAILED_ATTEMPTS),
-                ArgumentCaptor.forClass(Instant.class).capture());
+        verify(userRepository)
+                .registerFailedLogin(
+                        eq("ghost"),
+                        eq(MAX_FAILED_ATTEMPTS),
+                        ArgumentCaptor.forClass(Instant.class).capture());
         verifyNoMoreInteractions(userRepository);
     }
 

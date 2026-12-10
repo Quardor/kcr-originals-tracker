@@ -1,6 +1,9 @@
 package ru.quard0r.kcrbackend.ai;
 
 import jakarta.websocket.Session;
+import java.io.IOException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -11,10 +14,6 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.adapter.standard.StandardWebSocketSession;
-
-import java.io.IOException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 @Slf4j
@@ -33,7 +32,8 @@ public class AiChatRelayHandler implements WebSocketHandler {
 
     CompletableFuture<AiChatLink> openUpstream(long userId, String userRole, String accessToken) {
         AiChatLink link = new AiChatLink();
-        return mlServiceClient.openChat(userId, userRole, accessToken, link.upstreamListener())
+        return mlServiceClient
+                .openChat(userId, userRole, accessToken, link.upstreamListener())
                 .thenApply(webSocket -> {
                     link.connected(webSocket);
                     return link;

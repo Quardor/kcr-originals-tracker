@@ -1,13 +1,7 @@
 package ru.quard0r.kcrbackend.analytics.dto;
 
+import java.util.List;
 import lombok.Builder;
 
-import java.util.List;
-
 @Builder
-public record SheetSpec(
-        String title,
-        List<String> columns,
-        List<List<Object>> rows)
-{
-}
+public record SheetSpec(String title, List<String> columns, List<List<Object>> rows) {}

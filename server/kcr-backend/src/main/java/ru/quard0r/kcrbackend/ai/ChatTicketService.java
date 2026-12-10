@@ -2,9 +2,6 @@ package ru.quard0r.kcrbackend.ai;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import org.springframework.stereotype.Service;
-import ru.quard0r.kcrbackend.ai.dto.ChatTicketResponse;
-
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -12,6 +9,8 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.springframework.stereotype.Service;
+import ru.quard0r.kcrbackend.ai.dto.ChatTicketResponse;
 
 @Service
 public class ChatTicketService {

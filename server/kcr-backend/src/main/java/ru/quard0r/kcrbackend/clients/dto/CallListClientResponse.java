@@ -1,15 +1,14 @@
 package ru.quard0r.kcrbackend.clients.dto;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Set;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.snapshots.dto.ClientDebtInfo;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
-
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.Set;
 
 @Builder
 public record CallListClientResponse(
@@ -31,11 +30,9 @@ public record CallListClientResponse(
         String reportingPeriod,
         LocalDate snapshotDate,
         Instant addedAt,
-        String addedByDisplayName
-) {
-    public static CallListClientResponse from(Client client, ClientDebtInfo debtInfo,
-                                              Instant addedAt, String addedByDisplayName)
-    {
+        String addedByDisplayName) {
+    public static CallListClientResponse from(
+            Client client, ClientDebtInfo debtInfo, Instant addedAt, String addedByDisplayName) {
         return CallListClientResponse.builder()
                 .clientId(client.getId())
                 .kcrCode(client.getKcrCode())
@@ -45,7 +42,8 @@ public record CallListClientResponse(
                 .clientTypes(Set.copyOf(client.getTypes()))
                 .stage(client.getStage())
                 .assigneeId(client.getAssignee() != null ? client.getAssignee().getId() : null)
-                .assigneeDisplayName(client.getAssignee() != null ? client.getAssignee().getDisplayName() : null)
+                .assigneeDisplayName(
+                        client.getAssignee() != null ? client.getAssignee().getDisplayName() : null)
                 .nextContactAt(client.getNextContactAt())
                 .totalDocuments(debtInfo != null ? debtInfo.totalDocuments() : null)
                 .notTransferredDocuments(debtInfo != null ? debtInfo.notTransferredDocuments() : 0)

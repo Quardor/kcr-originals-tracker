@@ -10,8 +10,7 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Invalid refresh token"),
     USERNAME_ALREADY_TAKEN(HttpStatus.CONFLICT, "Username already taken"),
     EMAIL_ALREADY_TAKEN(HttpStatus.CONFLICT, "Email already taken"),
-    TOO_MANY_AUTH_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS,
-            "Too many authentication attempts, please try again later"),
+    TOO_MANY_AUTH_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "Too many authentication attempts, please try again later"),
 
     CLIENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Client not found"),
     CLIENT_ALREADY_EXISTS(HttpStatus.CONFLICT, "Client with this KCR code already exists"),

@@ -1,15 +1,14 @@
 package ru.quard0r.kcrbackend.clients.events.dto;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.clients.events.Claim;
 import ru.quard0r.kcrbackend.clients.events.ClaimStatus;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
-
 @Builder
-public record ClaimResponse (
+public record ClaimResponse(
         Long id,
         Long clientId,
         String number,
@@ -19,8 +18,7 @@ public record ClaimResponse (
         ClaimStatus status,
         String comment,
         Instant createdAt,
-        List<SanctionResponse> sanctions
-){
+        List<SanctionResponse> sanctions) {
     public static ClaimResponse from(Claim claim, List<SanctionResponse> sanctions) {
         return ClaimResponse.builder()
                 .id(claim.getId())

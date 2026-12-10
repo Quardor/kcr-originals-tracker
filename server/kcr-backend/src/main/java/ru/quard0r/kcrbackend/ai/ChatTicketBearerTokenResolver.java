@@ -1,20 +1,18 @@
 package ru.quard0r.kcrbackend.ai;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Optional;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.stereotype.Component;
-
-import java.util.Optional;
 
 @Component
 public class ChatTicketBearerTokenResolver implements BearerTokenResolver {
 
     static final String CHAT_PATH = AiChatRelayHandler.PATH;
     static final String TICKET_PARAMETER = "ticket";
-    static final String ACCESS_TOKEN_REQUEST_ATTRIBUTE =
-            ChatTicketBearerTokenResolver.class.getName() + ".accessToken";
+    static final String ACCESS_TOKEN_REQUEST_ATTRIBUTE = ChatTicketBearerTokenResolver.class.getName() + ".accessToken";
 
     private final BearerTokenResolver headerResolver = new DefaultBearerTokenResolver();
     private final ChatTicketService chatTicketService;

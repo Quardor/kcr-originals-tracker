@@ -28,8 +28,8 @@ public class ClientEventService {
     @Transactional(readOnly = true)
     public PageResponse<EventResponse> getEvents(Long clientId, Pageable pageable) {
         requireClient(clientId);
-        Page<EventResponse> page = eventRepository.findByClientId(clientId, pageable)
-                .map(EventResponse::from);
+        Page<EventResponse> page =
+                eventRepository.findByClientId(clientId, pageable).map(EventResponse::from);
         return PageResponse.from(page);
     }
 
@@ -81,14 +81,12 @@ public class ClientEventService {
                 .build());
     }
 
-    private void assertAuthorMayCreateEvent(Client client, User author)
-    {
-        if (author.getRole() == Role.ADMIN)
-        {
+    private void assertAuthorMayCreateEvent(Client client, User author) {
+        if (author.getRole() == Role.ADMIN) {
             return;
         }
-        if (client.getAssignee() == null || author.getId() != client.getAssignee().getId())
-        {
+        if (client.getAssignee() == null
+                || author.getId() != client.getAssignee().getId()) {
             throw new AccessDeniedException("Client events are allowed only for the assigned operator");
         }
     }
@@ -100,21 +98,21 @@ public class ClientEventService {
         StagePolicy.assertChangeAllowed(author, client, target);
         WorkStage previous = client.getStage();
         client.setStage(target);
-        record(client, author, ClientEventType.STAGE_CHANGED,
-                "Этап: %s → %s".formatted(previous, target));
+        record(client, author, ClientEventType.STAGE_CHANGED, "Этап: %s → %s".formatted(previous, target));
     }
 
     private void requireCallOnlyFieldsAbsent(EventCreateRequest request) {
-        if (request.callResult() != null || request.agreement() != null
-                || request.clientDeadline() != null || request.nextContactAt() != null
+        if (request.callResult() != null
+                || request.agreement() != null
+                || request.clientDeadline() != null
+                || request.nextContactAt() != null
                 || request.recordUrl() != null) {
             throw new DomainException(ErrorCode.EVENT_FIELD_NOT_ALLOWED);
         }
     }
 
     private Client getClient(Long clientId) {
-        return clientRepository.findById(clientId)
-                .orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
+        return clientRepository.findById(clientId).orElseThrow(() -> new DomainException(ErrorCode.CLIENT_NOT_FOUND));
     }
 
     private void requireClient(Long clientId) {

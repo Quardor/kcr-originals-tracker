@@ -8,10 +8,8 @@ public record ParseIssue(
         String column,
         String message,
         Object partialCommand,
-        Map<String, String> problemFields
-) {
-    public ParseIssue(String sheet, Integer row, String column, String message)
-    {
+        Map<String, String> problemFields) {
+    public ParseIssue(String sheet, Integer row, String column, String message) {
         this(sheet, row, column, message, null, null);
     }
 }

@@ -1,16 +1,5 @@
 package ru.quard0r.kcrbackend.auth;
 
-import lombok.RequiredArgsConstructor;
-import org.hibernate.Hibernate;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import ru.quard0r.kcrbackend.common.error.DomainException;
-import ru.quard0r.kcrbackend.common.error.ErrorCode;
-import ru.quard0r.kcrbackend.auth.model.RefreshToken;
-import ru.quard0r.kcrbackend.users.model.User;
-import ru.quard0r.kcrbackend.auth.repository.RefreshTokenRepository;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,6 +7,16 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.hibernate.Hibernate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.quard0r.kcrbackend.auth.model.RefreshToken;
+import ru.quard0r.kcrbackend.auth.repository.RefreshTokenRepository;
+import ru.quard0r.kcrbackend.common.error.DomainException;
+import ru.quard0r.kcrbackend.common.error.ErrorCode;
+import ru.quard0r.kcrbackend.users.model.User;
 
 @Service
 @RequiredArgsConstructor
@@ -28,8 +27,7 @@ public class RefreshTokenService {
 
     private final RefreshTokenRepository refreshTokenRepository;
 
-    public record RotationResult(User user, String refreshToken) {
-    }
+    public record RotationResult(User user, String refreshToken) {}
 
     @Transactional
     public String createRefreshToken(User user) {
@@ -48,8 +46,7 @@ public class RefreshTokenService {
 
     @Transactional
     public Optional<RotationResult> rotate(String rawRefreshToken) {
-        Optional<RefreshToken> found = refreshTokenRepository
-                .findByTokenHashForUpdate(sha256Hex(rawRefreshToken));
+        Optional<RefreshToken> found = refreshTokenRepository.findByTokenHashForUpdate(sha256Hex(rawRefreshToken));
         if (found.isEmpty()) {
             return Optional.empty();
         }

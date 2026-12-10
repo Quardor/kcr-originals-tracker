@@ -1,14 +1,13 @@
 package ru.quard0r.kcrbackend.config;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.ForkJoinPool;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
-
-import java.net.http.HttpClient;
-import java.time.Duration;
-import java.util.concurrent.ForkJoinPool;
 
 @Configuration
 public class AiConfig {
@@ -16,8 +15,9 @@ public class AiConfig {
     private final long connectTimeoutMillis;
     private final long readTimeoutMillis;
 
-    public AiConfig(@Value("${app.ml.connect-timeout-ms}") long connectTimeoutMillis,
-                    @Value("${app.ml.read-timeout-ms}") long readTimeoutMillis) {
+    public AiConfig(
+            @Value("${app.ml.connect-timeout-ms}") long connectTimeoutMillis,
+            @Value("${app.ml.read-timeout-ms}") long readTimeoutMillis) {
         this.connectTimeoutMillis = connectTimeoutMillis;
         this.readTimeoutMillis = readTimeoutMillis;
     }

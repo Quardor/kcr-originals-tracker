@@ -1,7 +1,12 @@
+import com.diffplug.spotless.LineEnding
+import net.ltgt.gradle.errorprone.errorprone
+
 plugins {
     java
     id("org.springframework.boot") version "4.1.1"
     id("io.spring.dependency-management") version "1.1.7"
+    id("com.diffplug.spotless") version "8.12.0"
+    id("net.ltgt.errorprone") version "5.2.0"
 }
 
 group = "ru.quard0r"
@@ -50,6 +55,28 @@ dependencies {
     testCompileOnly("org.projectlombok:lombok")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testAnnotationProcessor("org.projectlombok:lombok")
+
+    errorprone("com.google.errorprone:error_prone_core:2.42.0")
+}
+
+spotless {
+    encoding("UTF-8")
+    lineEndings = LineEnding.GIT_ATTRIBUTES_FAST_ALLSAME
+    java {
+        palantirJavaFormat()
+        removeUnusedImports()
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.errorprone.disableWarningsInGeneratedCode = true
+    options.errorprone.disable(
+        // error-prone 2.42.0 (the newest JDK 17-compatible release; 2.43+ requires JDK 21)
+        // crashes with an unhandled NoSuchElementException on valid string concatenation in
+        // code compiled with Lombok @NonNull parameters; known upstream issues
+        // google/error-prone#4918 and #5578, fixed only in JDK 21-only releases.
+        "StringConcatToTextBlock",
+    )
 }
 
 tasks.withType<Test> {

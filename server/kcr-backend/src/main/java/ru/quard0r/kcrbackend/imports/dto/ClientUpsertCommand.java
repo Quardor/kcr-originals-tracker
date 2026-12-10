@@ -1,11 +1,10 @@
 package ru.quard0r.kcrbackend.imports.dto;
 
-import lombok.Builder;
-import ru.quard0r.kcrbackend.clients.model.ClientType;
-
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import lombok.Builder;
+import ru.quard0r.kcrbackend.clients.model.ClientType;
 
 @Builder
 public record ClientUpsertCommand(
@@ -24,8 +23,7 @@ public record ClientUpsertCommand(
         String contactPerson,
         String contactPhone,
         String contactEmail,
-        LocalDate workStartDate
-) {
+        LocalDate workStartDate) {
 
     public ClientUpsertCommand {
         clientTypes = clientTypes == null ? Set.of() : clientTypes;

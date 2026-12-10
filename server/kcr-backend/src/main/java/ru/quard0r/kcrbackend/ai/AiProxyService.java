@@ -27,9 +27,11 @@ public class AiProxyService {
     public AiProxyResponse forward(AiProxyRequest request) {
         AiProxyResponse response = mlServiceClient.exchange(request);
         if (response.status() == HTTP_UNAUTHORIZED && isInternalTokenRejected(response.body())) {
-            log.error("kcr-ml rejected the internal service token on {} {}: "
-                    + "check that ML_INTERNAL_TOKEN and AUTH_INTERNAL_TOKEN hold the same value",
-                    request.method(), request.path());
+            log.error(
+                    "kcr-ml rejected the internal service token on {} {}: "
+                            + "check that ML_INTERNAL_TOKEN and AUTH_INTERNAL_TOKEN hold the same value",
+                    request.method(),
+                    request.path());
             throw new DomainException(ErrorCode.AI_SERVICE_UNAVAILABLE);
         }
         return response;
@@ -42,7 +44,8 @@ public class AiProxyService {
     private boolean isInternalTokenRejected(byte[] body) {
         try {
             return body != null
-                    && ML_INTERNAL_TOKEN_REJECTED_CODE.equals(objectMapper.readTree(body).path("code").asString());
+                    && ML_INTERNAL_TOKEN_REJECTED_CODE.equals(
+                            objectMapper.readTree(body).path("code").asString());
         } catch (JacksonException e) {
             return false;
         }

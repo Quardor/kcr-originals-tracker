@@ -1,20 +1,23 @@
 package ru.quard0r.kcrbackend.clients.model;
 
 import jakarta.persistence.*;
+import java.time.Instant;
 import lombok.*;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.Instant;
-
-
 @Entity
-@Table(name = "call_list_items", indexes = {
-        @Index(name = "idx_call_list_items_position", columnList = "position"),
-        @Index(name = "idx_call_list_items_created_at", columnList = "created_at")
-})
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
-public class CallListItem
-{
+@Table(
+        name = "call_list_items",
+        indexes = {
+            @Index(name = "idx_call_list_items_position", columnList = "position"),
+            @Index(name = "idx_call_list_items_created_at", columnList = "created_at")
+        })
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class CallListItem {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

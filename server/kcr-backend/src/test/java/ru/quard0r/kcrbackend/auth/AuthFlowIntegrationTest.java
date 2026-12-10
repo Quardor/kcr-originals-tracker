@@ -1,15 +1,12 @@
 package ru.quard0r.kcrbackend.auth;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,20 +18,23 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import static org.hamcrest.Matchers.containsString;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class AuthFlowIntegrationTest {
 
-    private static final Pattern FIELD_PATTERN = Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"|\"refreshToken\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern FIELD_PATTERN =
+            Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"|\"refreshToken\"\\s*:\\s*\"([^\"]+)\"");
 
     @Autowired
     private MockMvc mockMvc;
@@ -87,8 +87,7 @@ class AuthFlowIntegrationTest {
         mockMvc.perform(get("/api/persons").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNotFound());
 
-        mockMvc.perform(get("/api/persons"))
-                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/persons")).andExpect(status().isUnauthorized());
 
         MvcResult refreshed = mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -192,11 +191,9 @@ class AuthFlowIntegrationTest {
                 .andReturn();
         String loginRefreshToken = extractField(secondLogin.getResponse().getContentAsString(), "refreshToken");
 
-        mockMvc.perform(post("/api/v1/auth/logout"))
-                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/logout")).andExpect(status().isUnauthorized());
 
-        mockMvc.perform(post("/api/v1/auth/logout")
-                        .header("Authorization", "Bearer " + accessToken))
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(post("/api/v1/auth/refresh")
@@ -234,8 +231,7 @@ class AuthFlowIntegrationTest {
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isUnauthorized());
 
-        jdbcTemplate.update(
-                "UPDATE users SET locked_until = now() - interval '1 second' WHERE username = ?", username);
+        jdbcTemplate.update("UPDATE users SET locked_until = now() - interval '1 second' WHERE username = ?", username);
 
         MvcResult recovered = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -283,8 +279,7 @@ class AuthFlowIntegrationTest {
         String accessToken = extractField(login.getResponse().getContentAsString(), "accessToken");
 
         jdbcTemplate.update(
-                "DELETE FROM refresh_tokens WHERE user_id = (SELECT id FROM users WHERE username = ?)",
-                username);
+                "DELETE FROM refresh_tokens WHERE user_id = (SELECT id FROM users WHERE username = ?)", username);
         jdbcTemplate.update("DELETE FROM users WHERE username = ?", username);
 
         mockMvc.perform(get("/api/persons").header("Authorization", "Bearer " + accessToken))
@@ -308,29 +303,31 @@ class AuthFlowIntegrationTest {
 
         seedUser(username, password);
 
-        assertEquals(username, jdbcTemplate.queryForObject(
-                "SELECT username FROM users WHERE lower(username) = ?", String.class, username));
+        assertEquals(
+                username,
+                jdbcTemplate.queryForObject(
+                        "SELECT username FROM users WHERE lower(username) = ?", String.class, username));
 
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"CASEUSER-" + suffix.toUpperCase() + "\",\"password\":\"" + password + "\"}"))
+                        .content("{\"username\":\"CASEUSER-" + suffix.toUpperCase() + "\",\"password\":\"" + password
+                                + "\"}"))
                 .andExpect(status().isOk());
     }
 
     private void seedUser(String username, String password) {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) "
-                        + "VALUES (?, ?, ?, 'OPERATOR')",
-                username, passwordEncoder.encode(password), username);
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) " + "VALUES (?, ?, ?, 'OPERATOR')",
+                username,
+                passwordEncoder.encode(password),
+                username);
     }
 
-    private record RefreshResponse(int status, String body) {
-    }
+    private record RefreshResponse(int status, String body) {}
 
     private int countByTokenHash(String tokenHash) {
         return jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM refresh_tokens WHERE token_hash = ?",
-                Integer.class,
-                tokenHash);
+                "SELECT COUNT(*) FROM refresh_tokens WHERE token_hash = ?", Integer.class, tokenHash);
     }
 
     private String extractField(String json, String field) {

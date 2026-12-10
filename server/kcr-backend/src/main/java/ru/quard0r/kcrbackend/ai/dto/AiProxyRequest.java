@@ -10,6 +10,4 @@ public record AiProxyRequest(
         byte[] body,
         long callerId,
         String callerRole,
-        String authorization
-) {
-}
+        String authorization) {}

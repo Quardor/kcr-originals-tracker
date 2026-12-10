@@ -1,5 +1,16 @@
 package ru.quard0r.kcrbackend.imports;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -19,24 +30,10 @@ import ru.quard0r.kcrbackend.imports.model.ImportType;
 import ru.quard0r.kcrbackend.imports.parser.ParseIssue;
 import ru.quard0r.kcrbackend.imports.repository.ImportRowRepository;
 import ru.quard0r.kcrbackend.imports.repository.ImportSessionFileRepository;
-
 import tools.jackson.databind.ObjectMapper;
 
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.verify;
-
 @ExtendWith(MockitoExtension.class)
-class ImportRowServiceTest
-{
+class ImportRowServiceTest {
 
     @Mock
     private ImportRowRepository rowRepository;
@@ -51,8 +48,7 @@ class ImportRowServiceTest
     private ImportRowService rowService;
 
     @Test
-    void clientPayloadRoundTripPreservesEveryFieldAndNulls()
-    {
+    void clientPayloadRoundTripPreservesEveryFieldAndNulls() {
         ClientUpsertCommand full = ClientUpsertCommand.builder()
                 .kcrCode("AAA11111")
                 .inn("123456789012")
@@ -71,7 +67,8 @@ class ImportRowServiceTest
                 .contactEmail("mail@example.com")
                 .workStartDate(LocalDate.of(2026, 2, 1))
                 .build();
-        ClientUpsertCommand blank = ClientUpsertCommand.builder().kcrCode("BBB22222").build();
+        ClientUpsertCommand blank =
+                ClientUpsertCommand.builder().kcrCode("BBB22222").build();
         ClientUpsertService.ClientImportPlan plan = new ClientUpsertService.ClientImportPlan(List.of(
                 new ClientUpsertService.ClientRowPlan(full, ImportRowAction.CREATE, null, null),
                 new ClientUpsertService.ClientRowPlan(blank, ImportRowAction.UPDATE, client(5L), null)));
@@ -82,12 +79,11 @@ class ImportRowServiceTest
     }
 
     @Test
-    void snapshotPayloadRoundTripPreservesEveryFieldAndNulls()
-    {
-        SnapshotCreateCommand withTotal = new SnapshotCreateCommand(
-                "AAA11111", "1 кв 2026", LocalDate.of(2026, 10, 20), 3400, 12);
-        SnapshotCreateCommand withoutTotal = new SnapshotCreateCommand(
-                "BBB22222", "1 кв 2026", LocalDate.of(2026, 10, 20), null, 7);
+    void snapshotPayloadRoundTripPreservesEveryFieldAndNulls() {
+        SnapshotCreateCommand withTotal =
+                new SnapshotCreateCommand("AAA11111", "1 кв 2026", LocalDate.of(2026, 10, 20), 3400, 12);
+        SnapshotCreateCommand withoutTotal =
+                new SnapshotCreateCommand("BBB22222", "1 кв 2026", LocalDate.of(2026, 10, 20), null, 7);
         SnapshotImportService.SnapshotImportPlan plan = new SnapshotImportService.SnapshotImportPlan(List.of(
                 new SnapshotImportService.SnapshotRowPlan(withTotal, ImportRowAction.CREATE, client(5L), 3400),
                 new SnapshotImportService.SnapshotRowPlan(withoutTotal, ImportRowAction.UNMATCHED, null, null)));
@@ -100,8 +96,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void clientPlanIsStaleWhenRowActionDiffers()
-    {
+    void clientPlanIsStaleWhenRowActionDiffers() {
         ClientUpsertCommand command = command("AAA11111");
 
         List<ImportRow> rows = clientRows(command, ImportRowAction.CREATE, null, null);
@@ -110,8 +105,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void clientPlanIsStaleWhenTargetClientIdDiffers()
-    {
+    void clientPlanIsStaleWhenTargetClientIdDiffers() {
         ClientUpsertCommand command = command("AAA11111");
 
         List<ImportRow> rows = clientRows(command, ImportRowAction.UPDATE, client(5L), null);
@@ -121,8 +115,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void clientPlanIsStaleWhenSkippedMessageDiffers()
-    {
+    void clientPlanIsStaleWhenSkippedMessageDiffers() {
         ClientUpsertCommand command = command("AAA11111");
 
         List<ImportRow> rows = clientRows(command, ImportRowAction.SKIPPED, null, "first reason");
@@ -132,8 +125,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void clientPlanIsStaleWhenCommandRowCountDiffers()
-    {
+    void clientPlanIsStaleWhenCommandRowCountDiffers() {
         ClientUpsertCommand first = command("AAA11111");
         ClientUpsertCommand second = command("BBB22222");
         List<ImportRow> rows = clientRows(first, ImportRowAction.CREATE, null, null);
@@ -145,8 +137,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void clientPlanIsNotStaleWhenIssueRowsPresentAndNonSkippedMessageDiffers()
-    {
+    void clientPlanIsNotStaleWhenIssueRowsPresentAndNonSkippedMessageDiffers() {
         ClientUpsertCommand command = command("AAA11111");
         List<ImportRow> rows = clientRows(command, ImportRowAction.UPDATE, client(5L), "leftover note");
         rows.add(ImportRow.builder()
@@ -159,13 +150,11 @@ class ImportRowServiceTest
                 .message("KCR code is missing")
                 .build());
 
-        assertFalse(rowService.isStale(rows,
-                clientPlan(command, ImportRowAction.UPDATE, client(5L), null)));
+        assertFalse(rowService.isStale(rows, clientPlan(command, ImportRowAction.UPDATE, client(5L), null)));
     }
 
     @Test
-    void snapshotPlanIsStaleWhenResolvedTotalDiffers()
-    {
+    void snapshotPlanIsStaleWhenResolvedTotalDiffers() {
         SnapshotCreateCommand command = snapshotCommand();
         List<ImportRow> rows = snapshotRows(command, ImportRowAction.CREATE, client(5L), 80);
 
@@ -174,8 +163,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void snapshotPlanIsStaleWhenActionOrTargetDiffers()
-    {
+    void snapshotPlanIsStaleWhenActionOrTargetDiffers() {
         SnapshotCreateCommand command = snapshotCommand();
         List<ImportRow> rows = snapshotRows(command, ImportRowAction.CREATE, client(5L), 80);
 
@@ -184,8 +172,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void updateCountersCountsIssueAndSkippedTogether()
-    {
+    void updateCountersCountsIssueAndSkippedTogether() {
         ImportSession session = session();
         List<ImportRow> rows = List.of(
                 row(ImportRowAction.CREATE),
@@ -206,8 +193,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void createRowsNumberCommandsFirstThenIssuesFromOneAndSaveRowsSavesThem()
-    {
+    void createRowsNumberCommandsFirstThenIssuesFromOneAndSaveRowsSavesThem() {
         ClientUpsertCommand first = command("AAA11111");
         ClientUpsertCommand second = command("BBB22222");
         ClientUpsertService.ClientImportPlan plan = new ClientUpsertService.ClientImportPlan(List.of(
@@ -235,8 +221,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void rewriteRowReclassifiesClientRowAndClearsParseIssueAddress()
-    {
+    void rewriteRowReclassifiesClientRowAndClearsParseIssueAddress() {
         ClientUpsertCommand command = command("AAA11111");
         ImportRow issueRow = ImportRow.builder()
                 .session(session())
@@ -248,8 +233,8 @@ class ImportRowServiceTest
                 .message("Value 'bad12345' does not look like a KCR code")
                 .build();
 
-        rowService.rewriteRow(issueRow,
-                new ClientUpsertService.ClientRowPlan(command, ImportRowAction.CREATE, null, null), command);
+        rowService.rewriteRow(
+                issueRow, new ClientUpsertService.ClientRowPlan(command, ImportRowAction.CREATE, null, null), command);
 
         assertEquals(ImportRowAction.CREATE, issueRow.getAction());
         assertEquals("AAA11111", issueRow.getKcrCode());
@@ -261,7 +246,8 @@ class ImportRowServiceTest
         assertNull(issueRow.getExcelColumn());
         assertEquals(List.of(command), rowService.readClientCommands(List.of(issueRow)));
 
-        rowService.rewriteRow(issueRow,
+        rowService.rewriteRow(
+                issueRow,
                 new ClientUpsertService.ClientRowPlan(command, ImportRowAction.SKIPPED, null, "missing card"),
                 command);
 
@@ -270,8 +256,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void rewriteRowReclassifiesSnapshotRowAndClearsParseIssueAddress()
-    {
+    void rewriteRowReclassifiesSnapshotRowAndClearsParseIssueAddress() {
         SnapshotCreateCommand command = snapshotCommand();
         ImportRow issueRow = ImportRow.builder()
                 .session(session())
@@ -284,8 +269,10 @@ class ImportRowServiceTest
                 .resolvedTotal(99)
                 .build();
 
-        rowService.rewriteRow(issueRow,
-                new SnapshotImportService.SnapshotRowPlan(command, ImportRowAction.CREATE, client(5L), 7), command);
+        rowService.rewriteRow(
+                issueRow,
+                new SnapshotImportService.SnapshotRowPlan(command, ImportRowAction.CREATE, client(5L), 7),
+                command);
 
         assertEquals(ImportRowAction.CREATE, issueRow.getAction());
         assertEquals("AAA11111", issueRow.getKcrCode());
@@ -299,8 +286,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void toResponsesExposeRowIdAndStoredCommands()
-    {
+    void toResponsesExposeRowIdAndStoredCommands() {
         ClientUpsertCommand clientCommand = command("AAA11111");
         SnapshotCreateCommand snapshotCommand = snapshotCommand();
         ImportRow clientRow = ImportRow.builder()
@@ -309,7 +295,8 @@ class ImportRowServiceTest
                 .rowNo(1)
                 .action(ImportRowAction.CREATE)
                 .build();
-        rowService.rewriteRow(clientRow,
+        rowService.rewriteRow(
+                clientRow,
                 new ClientUpsertService.ClientRowPlan(clientCommand, ImportRowAction.CREATE, null, null),
                 clientCommand);
         ImportRow snapshotRow = ImportRow.builder()
@@ -318,7 +305,8 @@ class ImportRowServiceTest
                 .rowNo(2)
                 .action(ImportRowAction.UNMATCHED)
                 .build();
-        rowService.rewriteRow(snapshotRow,
+        rowService.rewriteRow(
+                snapshotRow,
                 new SnapshotImportService.SnapshotRowPlan(snapshotCommand, ImportRowAction.UNMATCHED, null, null),
                 snapshotCommand);
         ImportRow issueRow = ImportRow.builder()
@@ -350,14 +338,20 @@ class ImportRowServiceTest
     }
 
     @Test
-    void createRowsStoresPartialCommandOnIssueRows()
-    {
+    void createRowsStoresPartialCommandOnIssueRows() {
         ClientUpsertCommand command = command("AAA11111");
-        ClientUpsertService.ClientImportPlan plan = new ClientUpsertService.ClientImportPlan(List.of(
-                new ClientUpsertService.ClientRowPlan(command, ImportRowAction.CREATE, null, null)));
+        ClientUpsertService.ClientImportPlan plan = new ClientUpsertService.ClientImportPlan(
+                List.of(new ClientUpsertService.ClientRowPlan(command, ImportRowAction.CREATE, null, null)));
         List<ParseIssue> issues = List.of(
-                new ParseIssue("Все КЦР", 15, "ИНН", "INN must consist of 10 or 12 digits",
-                        ClientUpsertCommand.builder().kcrCode("BBB22222").organizationName("Вторая").build(),
+                new ParseIssue(
+                        "Все КЦР",
+                        15,
+                        "ИНН",
+                        "INN must consist of 10 or 12 digits",
+                        ClientUpsertCommand.builder()
+                                .kcrCode("BBB22222")
+                                .organizationName("Вторая")
+                                .build(),
                         Map.of("inn", "12ab")),
                 new ParseIssue("Все КЦР", 16, null, "Header row not found"));
 
@@ -378,11 +372,14 @@ class ImportRowServiceTest
     }
 
     @Test
-    void snapshotIssueRowKeepsNullCounterInPayload()
-    {
-        List<ImportRow> rows = rowService.createRows(session(),
+    void snapshotIssueRowKeepsNullCounterInPayload() {
+        List<ImportRow> rows = rowService.createRows(
+                session(),
                 new SnapshotImportService.SnapshotImportPlan(List.of()),
-                List.of(new ParseIssue("1 кв 2026", 4, "Всего не отправлено документов",
+                List.of(new ParseIssue(
+                        "1 кв 2026",
+                        4,
+                        "Всего не отправлено документов",
                         "Value 'abc' is not a whole number",
                         new SnapshotCreateCommand("CCC33333", "1 кв 2026", LocalDate.of(2026, 10, 20), 100, null),
                         Map.of("notTransferredDocuments", "abc"))));
@@ -394,22 +391,28 @@ class ImportRowServiceTest
         assertTrue(rows.get(0).getPayload().contains("\"notTransferredDocuments\":null"));
         assertTrue(rows.get(0).getPayload().contains("\"problemFields\":{\"notTransferredDocuments\":\"abc\"}"));
         assertEquals(List.of(), rowService.readSnapshotCommands(rows));
-        ImportRowResponse response = rowService.toResponses(rows, ImportType.SNAPSHOTS).get(0);
+        ImportRowResponse response =
+                rowService.toResponses(rows, ImportType.SNAPSHOTS).get(0);
         assertNull(response.snapshotCommand().notTransferredDocuments());
         assertEquals(Map.of("notTransferredDocuments", "abc"), response.problemFields());
     }
 
     @Test
-    void issueRowsWithPayloadAreIgnoredByStalenessAndRefresh()
-    {
+    void issueRowsWithPayloadAreIgnoredByStalenessAndRefresh() {
         ClientUpsertService.ClientImportPlan plan = clientPlan(command("AAA11111"), ImportRowAction.CREATE, null, null);
         List<ImportRow> rows = rowService.createRows(session(), plan, List.of());
-        List<ParseIssue> issues = List.of(
-                new ParseIssue("Все КЦР", 15, "ИНН", "INN must consist of 10 or 12 digits",
-                        ClientUpsertCommand.builder().kcrCode("BBB22222").organizationName("Вторая").build(),
-                        null));
-        List<ImportRow> issueRows = rowService.createRows(session(),
-                new ClientUpsertService.ClientImportPlan(List.of()), issues);
+        List<ParseIssue> issues = List.of(new ParseIssue(
+                "Все КЦР",
+                15,
+                "ИНН",
+                "INN must consist of 10 or 12 digits",
+                ClientUpsertCommand.builder()
+                        .kcrCode("BBB22222")
+                        .organizationName("Вторая")
+                        .build(),
+                null));
+        List<ImportRow> issueRows =
+                rowService.createRows(session(), new ClientUpsertService.ClientImportPlan(List.of()), issues);
         rows.add(issueRows.get(0));
         String payloadBefore = issueRows.get(0).getPayload();
 
@@ -423,16 +426,22 @@ class ImportRowServiceTest
     }
 
     @Test
-    void toResponsesExposePartialCommandOfIssueRow()
-    {
-        List<ParseIssue> issues = List.of(
-                new ParseIssue("Все КЦР", 15, "ИНН", "INN must consist of 10 or 12 digits",
-                        ClientUpsertCommand.builder().kcrCode("BBB22222").organizationName("Вторая").build(),
-                        Map.of("inn", "12ab")));
-        List<ImportRow> rows = rowService.createRows(session(),
-                new ClientUpsertService.ClientImportPlan(List.of()), issues);
+    void toResponsesExposePartialCommandOfIssueRow() {
+        List<ParseIssue> issues = List.of(new ParseIssue(
+                "Все КЦР",
+                15,
+                "ИНН",
+                "INN must consist of 10 or 12 digits",
+                ClientUpsertCommand.builder()
+                        .kcrCode("BBB22222")
+                        .organizationName("Вторая")
+                        .build(),
+                Map.of("inn", "12ab")));
+        List<ImportRow> rows =
+                rowService.createRows(session(), new ClientUpsertService.ClientImportPlan(List.of()), issues);
 
-        ImportRowResponse response = rowService.toResponses(rows, ImportType.CLIENTS).get(0);
+        ImportRowResponse response =
+                rowService.toResponses(rows, ImportType.CLIENTS).get(0);
 
         assertEquals("ISSUE", response.action());
         assertEquals("BBB22222", response.kcrCode());
@@ -443,8 +452,7 @@ class ImportRowServiceTest
     }
 
     @Test
-    void issuePayloadWithoutEnvelopeIsReadAsPlainCommand()
-    {
+    void issuePayloadWithoutEnvelopeIsReadAsPlainCommand() {
         ClientUpsertCommand clientCommand = command("AAA11111");
         SnapshotCreateCommand snapshotCommand = snapshotCommand();
         ImportRow clientRow = ImportRow.builder()
@@ -462,9 +470,11 @@ class ImportRowServiceTest
                 .payload(objectMapper.writeValueAsString(snapshotCommand))
                 .build();
 
-        ImportRowResponse clientResponse = rowService.toResponses(List.of(clientRow), ImportType.CLIENTS).get(0);
-        ImportRowResponse snapshotResponse =
-                rowService.toResponses(List.of(snapshotRow), ImportType.SNAPSHOTS).get(0);
+        ImportRowResponse clientResponse =
+                rowService.toResponses(List.of(clientRow), ImportType.CLIENTS).get(0);
+        ImportRowResponse snapshotResponse = rowService
+                .toResponses(List.of(snapshotRow), ImportType.SNAPSHOTS)
+                .get(0);
 
         assertEquals(clientCommand, clientResponse.clientCommand());
         assertNull(clientResponse.problemFields());
@@ -472,35 +482,29 @@ class ImportRowServiceTest
         assertNull(snapshotResponse.problemFields());
     }
 
-    private List<ImportRow> clientRows(ClientUpsertCommand command, ImportRowAction action,
-                                       Client target, String message)
-    {
+    private List<ImportRow> clientRows(
+            ClientUpsertCommand command, ImportRowAction action, Client target, String message) {
         return rowService.createRows(session(), clientPlan(command, action, target, message), List.of());
     }
 
-    private ClientUpsertService.ClientImportPlan clientPlan(ClientUpsertCommand command, ImportRowAction action,
-                                                            Client target, String message)
-    {
+    private ClientUpsertService.ClientImportPlan clientPlan(
+            ClientUpsertCommand command, ImportRowAction action, Client target, String message) {
         return new ClientUpsertService.ClientImportPlan(
                 List.of(new ClientUpsertService.ClientRowPlan(command, action, target, message)));
     }
 
-    private List<ImportRow> snapshotRows(SnapshotCreateCommand command, ImportRowAction action,
-                                         Client target, Integer resolvedTotal)
-    {
+    private List<ImportRow> snapshotRows(
+            SnapshotCreateCommand command, ImportRowAction action, Client target, Integer resolvedTotal) {
         return rowService.createRows(session(), snapshotPlan(command, action, target, resolvedTotal), List.of());
     }
 
-    private SnapshotImportService.SnapshotImportPlan snapshotPlan(SnapshotCreateCommand command,
-                                                                  ImportRowAction action, Client target,
-                                                                  Integer resolvedTotal)
-    {
+    private SnapshotImportService.SnapshotImportPlan snapshotPlan(
+            SnapshotCreateCommand command, ImportRowAction action, Client target, Integer resolvedTotal) {
         return new SnapshotImportService.SnapshotImportPlan(
                 List.of(new SnapshotImportService.SnapshotRowPlan(command, action, target, resolvedTotal)));
     }
 
-    private ClientUpsertCommand command(String kcrCode)
-    {
+    private ClientUpsertCommand command(String kcrCode) {
         return ClientUpsertCommand.builder()
                 .kcrCode(kcrCode)
                 .inn("123456789012")
@@ -508,13 +512,11 @@ class ImportRowServiceTest
                 .build();
     }
 
-    private SnapshotCreateCommand snapshotCommand()
-    {
+    private SnapshotCreateCommand snapshotCommand() {
         return new SnapshotCreateCommand("AAA11111", "1 кв 2026", LocalDate.of(2026, 10, 20), null, 12);
     }
 
-    private Client client(Long id)
-    {
+    private Client client(Long id) {
         return Client.builder()
                 .id(id)
                 .kcrCode("AAA11111")
@@ -523,16 +525,11 @@ class ImportRowServiceTest
                 .build();
     }
 
-    private ImportRow row(ImportRowAction action)
-    {
-        return ImportRow.builder()
-                .session(session())
-                .action(action)
-                .build();
+    private ImportRow row(ImportRowAction action) {
+        return ImportRow.builder().session(session()).action(action).build();
     }
 
-    private ImportSession session()
-    {
+    private ImportSession session() {
         return ImportSession.builder()
                 .id(1L)
                 .importType(ImportType.CLIENTS)

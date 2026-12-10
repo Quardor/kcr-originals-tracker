@@ -8,19 +8,15 @@ import ru.quard0r.kcrbackend.users.model.User;
 
 public final class EmailAccessPolicy {
 
-    private EmailAccessPolicy() {
-    }
+    private EmailAccessPolicy() {}
 
-    public static void assertAccessAllowed(User actor, Client client)
-    {
-        if (actor.getRole() == Role.ADMIN)
-        {
+    public static void assertAccessAllowed(User actor, Client client) {
+        if (actor.getRole() == Role.ADMIN) {
             return;
         }
         boolean ownClient = client.getAssignee() != null
                 && actor.getId() == client.getAssignee().getId();
-        if (!ownClient)
-        {
+        if (!ownClient) {
             throw new DomainException(ErrorCode.EMAIL_ACCESS_FORBIDDEN);
         }
     }

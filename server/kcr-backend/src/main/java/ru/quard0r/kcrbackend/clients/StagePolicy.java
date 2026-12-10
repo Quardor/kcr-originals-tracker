@@ -9,8 +9,7 @@ import ru.quard0r.kcrbackend.users.model.User;
 
 public final class StagePolicy {
 
-    private StagePolicy() {
-    }
+    private StagePolicy() {}
 
     public static void assertChangeAllowed(User actor, Client client, WorkStage target) {
         if (actor.getRole() == Role.ADMIN) {

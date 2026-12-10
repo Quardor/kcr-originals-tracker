@@ -1,25 +1,5 @@
 package ru.quard0r.kcrbackend.auth;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
-import ru.quard0r.kcrbackend.auth.model.RefreshToken;
-import ru.quard0r.kcrbackend.users.model.Role;
-import ru.quard0r.kcrbackend.users.model.User;
-import ru.quard0r.kcrbackend.auth.repository.RefreshTokenRepository;
-
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.time.Instant;
-import java.util.HexFormat;
-import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -29,6 +9,25 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+import ru.quard0r.kcrbackend.auth.model.RefreshToken;
+import ru.quard0r.kcrbackend.auth.repository.RefreshTokenRepository;
+import ru.quard0r.kcrbackend.users.model.Role;
+import ru.quard0r.kcrbackend.users.model.User;
 
 @ExtendWith(MockitoExtension.class)
 class RefreshTokenServiceTest {
@@ -67,8 +66,7 @@ class RefreshTokenServiceTest {
     @Test
     void createRefreshTokenStoresSha256HashInsteadOfRawToken() {
         User user = user();
-        when(refreshTokenRepository.save(any(RefreshToken.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         String rawToken = refreshTokenService.createRefreshToken(user);
 
@@ -81,7 +79,8 @@ class RefreshTokenServiceTest {
 
     @Test
     void deleteExpiredDeletesEverythingBeforeNowAndReturnsCount() {
-        when(refreshTokenRepository.deleteByExpiryDateBefore(any(Instant.class))).thenReturn(3L);
+        when(refreshTokenRepository.deleteByExpiryDateBefore(any(Instant.class)))
+                .thenReturn(3L);
 
         long deleted = refreshTokenService.deleteExpired();
 
@@ -97,8 +96,7 @@ class RefreshTokenServiceTest {
         RefreshToken oldToken = token(user, Instant.now().plusSeconds(600), null);
         when(refreshTokenRepository.findByTokenHashForUpdate(sha256Hex("raw-token")))
                 .thenReturn(Optional.of(oldToken));
-        when(refreshTokenRepository.save(any(RefreshToken.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         Optional<RefreshTokenService.RotationResult> result = refreshTokenService.rotate("raw-token");
 
@@ -142,7 +140,8 @@ class RefreshTokenServiceTest {
     @Test
     void rotateRevokesWholeTokenFamilyOnReuseOfRotatedToken() {
         User user = user();
-        RefreshToken rotated = token(user, Instant.now().plusSeconds(600), Instant.now().minusSeconds(1));
+        RefreshToken rotated =
+                token(user, Instant.now().plusSeconds(600), Instant.now().minusSeconds(1));
         when(refreshTokenRepository.findByTokenHashForUpdate(sha256Hex("reused-token")))
                 .thenReturn(Optional.of(rotated));
 

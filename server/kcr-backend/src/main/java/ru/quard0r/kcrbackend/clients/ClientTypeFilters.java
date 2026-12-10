@@ -4,19 +4,17 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Collection;
 import org.springframework.data.jpa.domain.Specification;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.snapshots.NewcomerPolicy;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.Collection;
-
 public final class ClientTypeFilters {
 
-    private ClientTypeFilters() {
-    }
+    private ClientTypeFilters() {}
 
     public static Specification<Client> anyOf(Collection<ClientType> types, LocalDate today) {
         return (root, query, cb) -> {
@@ -61,7 +59,6 @@ public final class ClientTypeFilters {
                 cb.and(
                         cb.isNull(root.<LocalDate>get("workStartDate")),
                         cb.greaterThan(
-                                cb.function("date", LocalDate.class, root.<Instant>get("createdAt")),
-                                newcomerSince)));
+                                cb.function("date", LocalDate.class, root.<Instant>get("createdAt")), newcomerSince)));
     }
 }

@@ -34,12 +34,11 @@ public class ClientEventController {
             @PathVariable Long id,
             @RequestParam(defaultValue = "0") @Min(value = 0, message = "page must be >= 0") int page,
             @RequestParam(defaultValue = "20")
-            @Min(value = 1, message = "size must be >= 1")
-            @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
-            int size)
-    {
-        PageRequest pageRequest = PageRequest.of(page, size,
-                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
+                    @Min(value = 1, message = "size must be >= 1")
+                    @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
+                    int size) {
+        PageRequest pageRequest = PageRequest.of(
+                page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
         return ResponseEntity.ok(eventService.getEvents(id, pageRequest));
     }
 
@@ -47,9 +46,7 @@ public class ClientEventController {
     public ResponseEntity<EventResponse> createEvent(
             @PathVariable Long id,
             @Valid @RequestBody EventCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(eventService.create(id, request, userDetails.user()));
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(eventService.create(id, request, userDetails.user()));
     }
 }

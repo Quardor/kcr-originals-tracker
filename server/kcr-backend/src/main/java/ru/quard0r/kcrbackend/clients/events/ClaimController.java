@@ -3,6 +3,7 @@ package ru.quard0r.kcrbackend.clients.events;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,8 +24,6 @@ import ru.quard0r.kcrbackend.clients.events.dto.SanctionCreateRequest;
 import ru.quard0r.kcrbackend.clients.events.dto.SanctionUpdateRequest;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 
-import java.util.List;
-
 @RestController
 @RequiredArgsConstructor
 public class ClaimController {
@@ -35,9 +34,9 @@ public class ClaimController {
     public ResponseEntity<ClaimListResponse> findClaims(
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "200")
-            @Min(value = 1, message = "limit must be >= 1")
-            @Max(value = 500, message = "limit must be <= 500") int limit)
-    {
+                    @Min(value = 1, message = "limit must be >= 1")
+                    @Max(value = 500, message = "limit must be <= 500")
+                    int limit) {
         return ResponseEntity.ok(claimService.findClaims(status, limit));
     }
 
@@ -46,15 +45,12 @@ public class ClaimController {
     public ResponseEntity<ClaimResponse> createClaim(
             @PathVariable Long id,
             @Valid @RequestBody ClaimCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(claimService.create(id, request, userDetails.user()));
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(claimService.create(id, request, userDetails.user()));
     }
 
     @GetMapping("/api/v1/clients/{id}/claims")
-    public ResponseEntity<List<ClaimResponse>> getClientClaims(@PathVariable Long id)
-    {
+    public ResponseEntity<List<ClaimResponse>> getClientClaims(@PathVariable Long id) {
         return ResponseEntity.ok(claimService.getByClient(id));
     }
 
@@ -63,8 +59,7 @@ public class ClaimController {
     public ResponseEntity<ClaimResponse> updateClaim(
             @PathVariable Long id,
             @Valid @RequestBody ClaimUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(claimService.update(id, request, userDetails.user()));
     }
 
@@ -73,8 +68,7 @@ public class ClaimController {
     public ResponseEntity<ClaimResponse> addSanction(
             @PathVariable Long id,
             @Valid @RequestBody SanctionCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(claimService.addSanction(id, request, userDetails.user()));
     }
@@ -84,8 +78,7 @@ public class ClaimController {
     public ResponseEntity<ClaimResponse> updateSanction(
             @PathVariable Long id,
             @Valid @RequestBody SanctionUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(claimService.updateSanction(id, request, userDetails.user()));
     }
 }

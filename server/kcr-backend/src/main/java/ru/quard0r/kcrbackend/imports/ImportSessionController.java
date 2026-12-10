@@ -3,6 +3,8 @@ package ru.quard0r.kcrbackend.imports;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
@@ -21,21 +23,17 @@ import ru.quard0r.kcrbackend.common.PageLimits;
 import ru.quard0r.kcrbackend.common.PageResponse;
 import ru.quard0r.kcrbackend.imports.dto.ImportClientRowRequest;
 import ru.quard0r.kcrbackend.imports.dto.ImportRowResponse;
-import ru.quard0r.kcrbackend.imports.dto.ImportSnapshotRowRequest;
 import ru.quard0r.kcrbackend.imports.dto.ImportSessionDetailResponse;
 import ru.quard0r.kcrbackend.imports.dto.ImportSessionResponse;
+import ru.quard0r.kcrbackend.imports.dto.ImportSnapshotRowRequest;
 import ru.quard0r.kcrbackend.imports.model.ImportRowAction;
 import ru.quard0r.kcrbackend.imports.model.ImportSessionStatus;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/v1/import/sessions")
 @RequiredArgsConstructor
-public class ImportSessionController
-{
+public class ImportSessionController {
 
     private final ImportSessionService importSessionService;
 
@@ -47,17 +45,15 @@ public class ImportSessionController
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @RequestParam(defaultValue = "0") @Min(value = 0, message = "page must be >= 0") int page,
             @RequestParam(defaultValue = "20")
-            @Min(value = 1, message = "size must be >= 1")
-            @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
-            int size)
-    {
+                    @Min(value = 1, message = "size must be >= 1")
+                    @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
+                    int size) {
         return ResponseEntity.ok(importSessionService.list(status, mine, userDetails.user(), page, size));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ImportSessionDetailResponse> detail(@PathVariable Long id)
-    {
+    public ResponseEntity<ImportSessionDetailResponse> detail(@PathVariable Long id) {
         return ResponseEntity.ok(importSessionService.detail(id));
     }
 
@@ -68,56 +64,49 @@ public class ImportSessionController
             @RequestParam(required = false) List<ImportRowAction> action,
             @RequestParam(defaultValue = "0") @Min(value = 0, message = "page must be >= 0") int page,
             @RequestParam(defaultValue = "20")
-            @Min(value = 1, message = "size must be >= 1")
-            @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
-            int size)
-    {
+                    @Min(value = 1, message = "size must be >= 1")
+                    @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
+                    int size) {
         return ResponseEntity.ok(importSessionService.rows(id, action, page, size));
     }
 
     @PutMapping("/{id}/rows/{rowId}/client")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ImportRowResponse> updateClientRow(@PathVariable Long id, @PathVariable Long rowId,
-            @Valid @RequestBody ImportClientRowRequest request)
-    {
+    public ResponseEntity<ImportRowResponse> updateClientRow(
+            @PathVariable Long id, @PathVariable Long rowId, @Valid @RequestBody ImportClientRowRequest request) {
         return ResponseEntity.ok(importSessionService.updateClientRow(id, rowId, request));
     }
 
     @PutMapping("/{id}/rows/{rowId}/snapshot")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ImportRowResponse> updateSnapshotRow(@PathVariable Long id, @PathVariable Long rowId,
-            @Valid @RequestBody ImportSnapshotRowRequest request)
-    {
+    public ResponseEntity<ImportRowResponse> updateSnapshotRow(
+            @PathVariable Long id, @PathVariable Long rowId, @Valid @RequestBody ImportSnapshotRowRequest request) {
         return ResponseEntity.ok(importSessionService.updateSnapshotRow(id, rowId, request));
     }
 
     @PostMapping("/{id}/apply")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ImportSessionResponse> apply(@PathVariable Long id,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+    public ResponseEntity<ImportSessionResponse> apply(
+            @PathVariable Long id, @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(importSessionService.apply(id, userDetails.user()));
     }
 
     @PostMapping("/{id}/refresh")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ImportSessionDetailResponse> refresh(@PathVariable Long id)
-    {
+    public ResponseEntity<ImportSessionDetailResponse> refresh(@PathVariable Long id) {
         return ResponseEntity.ok(importSessionService.refresh(id));
     }
 
     @PostMapping("/{id}/discard")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ImportSessionResponse> discard(@PathVariable Long id,
-            @AuthenticationPrincipal CustomUserDetails userDetails)
-    {
+    public ResponseEntity<ImportSessionResponse> discard(
+            @PathVariable Long id, @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(importSessionService.discard(id, userDetails.user()));
     }
 
     @GetMapping("/{id}/file")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<byte[]> file(@PathVariable Long id)
-    {
+    public ResponseEntity<byte[]> file(@PathVariable Long id) {
         ImportSessionService.ImportSessionFileDownload download = importSessionService.file(id);
         ContentDisposition disposition = ContentDisposition.attachment()
                 .filename(download.fileName(), StandardCharsets.UTF_8)

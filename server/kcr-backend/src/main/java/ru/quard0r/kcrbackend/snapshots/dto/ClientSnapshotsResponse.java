@@ -1,12 +1,7 @@
 package ru.quard0r.kcrbackend.snapshots.dto;
 
+import java.util.List;
 import lombok.Builder;
 
-import java.util.List;
-
 @Builder
-public record ClientSnapshotsResponse(
-        Long clientId,
-        List<SnapshotResponse> snapshots
-) {
-}
+public record ClientSnapshotsResponse(Long clientId, List<SnapshotResponse> snapshots) {}

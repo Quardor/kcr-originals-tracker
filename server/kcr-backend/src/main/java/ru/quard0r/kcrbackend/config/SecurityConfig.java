@@ -1,6 +1,9 @@
 package ru.quard0r.kcrbackend.config;
 
 import io.jsonwebtoken.security.Keys;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import javax.crypto.SecretKey;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -30,10 +33,6 @@ import ru.quard0r.kcrbackend.security.InternalTokenImpersonationFilter;
 import ru.quard0r.kcrbackend.security.JwtAuthenticationConverter;
 import ru.quard0r.kcrbackend.security.RestAuthenticationEntryPoint;
 
-import javax.crypto.SecretKey;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
@@ -41,36 +40,34 @@ import java.util.List;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http,
-                                           JwtDecoder jwtDecoder,
-                                           JwtAuthenticationConverter jwtAuthenticationConverter,
-                                           RestAuthenticationEntryPoint authenticationEntryPoint,
-                                           RestAccessDeniedHandler accessDeniedHandler,
-                                           CorsConfigurationSource corsConfigurationSource,
-                                           BearerTokenResolver bearerTokenResolver,
-                                           InternalTokenImpersonationFilter impersonationFilter) throws Exception {
-        http
-                .csrf(AbstractHttpConfigurer::disable)
+    public SecurityFilterChain filterChain(
+            HttpSecurity http,
+            JwtDecoder jwtDecoder,
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            RestAuthenticationEntryPoint authenticationEntryPoint,
+            RestAccessDeniedHandler accessDeniedHandler,
+            CorsConfigurationSource corsConfigurationSource,
+            BearerTokenResolver bearerTokenResolver,
+            InternalTokenImpersonationFilter impersonationFilter)
+            throws Exception {
+        http.csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
-                .sessionManagement(session ->
-                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .exceptionHandling(exception ->
-                        exception
-                                .authenticationEntryPoint(authenticationEntryPoint)
-                                .accessDeniedHandler(accessDeniedHandler))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/auth/logout").authenticated()
-                        .requestMatchers("/api/v1/auth/**").permitAll()
-                        .requestMatchers("/error").permitAll()
-                        .anyRequest().authenticated()
-                )
-                .addFilterBefore(impersonationFilter, BearerTokenAuthenticationFilter.class)
-                .oauth2ResourceServer(oauth -> oauth
-                        .bearerTokenResolver(bearerTokenResolver)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(authenticationEntryPoint)
-                        .jwt(jwt -> jwt
-                                .decoder(jwtDecoder)
-                                .jwtAuthenticationConverter(jwtAuthenticationConverter)));
+                        .accessDeniedHandler(accessDeniedHandler))
+                .authorizeHttpRequests(auth -> auth.requestMatchers("/api/v1/auth/logout")
+                        .authenticated()
+                        .requestMatchers("/api/v1/auth/**")
+                        .permitAll()
+                        .requestMatchers("/error")
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
+                .addFilterBefore(impersonationFilter, BearerTokenAuthenticationFilter.class)
+                .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(bearerTokenResolver)
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter)));
 
         return http.build();
     }

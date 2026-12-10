@@ -5,7 +5,11 @@ import lombok.*;
 
 @Entity
 @Table(name = "import_session_file")
-@Getter @Setter @AllArgsConstructor @NoArgsConstructor @Builder
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
 public class ImportSessionFile {
 
     @Id

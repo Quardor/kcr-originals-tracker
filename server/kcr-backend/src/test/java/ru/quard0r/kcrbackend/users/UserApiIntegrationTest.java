@@ -1,5 +1,18 @@
 package ru.quard0r.kcrbackend.users;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,20 +24,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
-import static org.hamcrest.Matchers.containsString;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -53,10 +52,12 @@ class UserApiIntegrationTest {
     @AfterEach
     void deleteSeededUsers() {
         for (String username : createdUsernames) {
-            jdbcTemplate.update("DELETE FROM refresh_tokens WHERE user_id IN "
-                    + "(SELECT id FROM users WHERE username = ?)", username);
-            jdbcTemplate.update("DELETE FROM client_events WHERE author_id IN "
-                    + "(SELECT id FROM users WHERE username = ?)", username);
+            jdbcTemplate.update(
+                    "DELETE FROM refresh_tokens WHERE user_id IN " + "(SELECT id FROM users WHERE username = ?)",
+                    username);
+            jdbcTemplate.update(
+                    "DELETE FROM client_events WHERE author_id IN " + "(SELECT id FROM users WHERE username = ?)",
+                    username);
             jdbcTemplate.update("DELETE FROM users WHERE username = ?", username);
         }
     }
@@ -68,16 +69,22 @@ class UserApiIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"password123\","
-                                + "\"displayName\":\"\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440\",\"email\":\"" + username + "@mail.com\"}"))
+                                + "\"displayName\":\"\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440\",\"email\":\""
+                                + username + "@mail.com\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value(username))
-                .andExpect(jsonPath("$.displayName").value("\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440"))
+                .andExpect(jsonPath("$.displayName")
+                        .value("\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440"))
                 .andExpect(jsonPath("$.role").value("OPERATOR"));
         createdUsernames.add(username);
 
         mockMvc.perform(get("/api/v1/users").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"displayName\":\"\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440\"")))
+                .andExpect(
+                        content()
+                                .string(
+                                        containsString(
+                                                "\"displayName\":\"\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440\"")))
                 .andExpect(content().string(containsString("\"username\":\"" + username + "\"")));
 
         mockMvc.perform(post("/api/v1/auth/login")
@@ -140,8 +147,12 @@ class UserApiIntegrationTest {
     }
 
     private String seedAndLogin(String username, String role, String displayName) throws Exception {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), displayName, role);
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                displayName,
+                role);
         createdUsernames.add(username);
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

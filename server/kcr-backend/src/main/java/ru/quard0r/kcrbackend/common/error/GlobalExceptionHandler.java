@@ -1,5 +1,9 @@
 package ru.quard0r.kcrbackend.common.error;
 
+import java.io.IOException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,11 +24,6 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
-
-import java.io.IOException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -71,10 +70,8 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler
-    ResponseEntity<ErrorResponse> exceptionHandler(MultipartException e)
-    {
-        if (hasIoCause(e))
-        {
+    ResponseEntity<ErrorResponse> exceptionHandler(MultipartException e) {
+        if (hasIoCause(e)) {
             log.error("Unhandled exception", e);
             return respond(ErrorCode.INTERNAL_ERROR, new ErrorResponse(ErrorCode.INTERNAL_ERROR));
         }
@@ -93,33 +90,30 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler
     ResponseEntity<ErrorResponse> exceptionHandler(MethodArgumentTypeMismatchException e) {
-        return respond(ErrorCode.INVALID_REQUEST_PARAMETER,
-                new ErrorResponse(ErrorCode.INVALID_REQUEST_PARAMETER));
+        return respond(ErrorCode.INVALID_REQUEST_PARAMETER, new ErrorResponse(ErrorCode.INVALID_REQUEST_PARAMETER));
     }
 
     @ExceptionHandler
     ResponseEntity<ErrorResponse> exceptionHandler(MissingServletRequestParameterException e) {
-        return respond(ErrorCode.INVALID_REQUEST_PARAMETER, new ErrorResponse(ErrorCode.INVALID_REQUEST_PARAMETER,
-                "Missing request parameter: " + e.getParameterName()));
+        return respond(
+                ErrorCode.INVALID_REQUEST_PARAMETER,
+                new ErrorResponse(
+                        ErrorCode.INVALID_REQUEST_PARAMETER, "Missing request parameter: " + e.getParameterName()));
     }
 
     @ExceptionHandler
-    ResponseEntity<ErrorResponse> exceptionHandler(HttpRequestMethodNotSupportedException e)
-    {
+    ResponseEntity<ErrorResponse> exceptionHandler(HttpRequestMethodNotSupportedException e) {
         return respond(ErrorCode.METHOD_NOT_ALLOWED, new ErrorResponse(ErrorCode.METHOD_NOT_ALLOWED));
     }
 
     @ExceptionHandler
-    ResponseEntity<ErrorResponse> exceptionHandler(HttpMediaTypeNotSupportedException e)
-    {
+    ResponseEntity<ErrorResponse> exceptionHandler(HttpMediaTypeNotSupportedException e) {
         return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE, new ErrorResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE));
     }
 
     @ExceptionHandler
-    ResponseEntity<ErrorResponse> exceptionHandler(MissingServletRequestPartException e)
-    {
-        if ("file".equals(e.getRequestPartName()))
-        {
+    ResponseEntity<ErrorResponse> exceptionHandler(MissingServletRequestPartException e) {
+        if ("file".equals(e.getRequestPartName())) {
             return respond(ErrorCode.IMPORT_FILE_REQUIRED, new ErrorResponse(ErrorCode.IMPORT_FILE_REQUIRED));
         }
         ErrorCode errorCode = ErrorCode.VALIDATION_FAILED;
@@ -146,8 +140,7 @@ public class GlobalExceptionHandler {
 
     private String constraintName(DataIntegrityViolationException e) {
         for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
-            if (cause instanceof ConstraintViolationException hibernate
-                    && hibernate.getConstraintName() != null) {
+            if (cause instanceof ConstraintViolationException hibernate && hibernate.getConstraintName() != null) {
                 return hibernate.getConstraintName();
             }
         }
@@ -156,12 +149,9 @@ public class GlobalExceptionHandler {
         return matcher.find() ? matcher.group(1) : null;
     }
 
-    private boolean hasIoCause(Throwable e)
-    {
-        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause())
-        {
-            if (cause instanceof IOException)
-            {
+    private boolean hasIoCause(Throwable e) {
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof IOException) {
                 return true;
             }
         }
@@ -169,8 +159,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler
-    ResponseEntity<ErrorResponse> exceptionHandler(AccessDeniedException e)
-    {
+    ResponseEntity<ErrorResponse> exceptionHandler(AccessDeniedException e) {
         return respond(ErrorCode.ACCESS_DENIED, new ErrorResponse(ErrorCode.ACCESS_DENIED));
     }
 

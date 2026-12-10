@@ -1,14 +1,9 @@
 package ru.quard0r.kcrbackend.clients.dto;
 
-import lombok.Builder;
-
 import java.time.Instant;
 import java.util.List;
+import lombok.Builder;
 
 @Builder
 public record CallListSummaryResponse(
-        int totalClients,
-        Instant updatedAt,
-        String updatedByDisplayName,
-        List<CallListClientResponse> clients
-) {}
+        int totalClients, Instant updatedAt, String updatedByDisplayName, List<CallListClientResponse> clients) {}

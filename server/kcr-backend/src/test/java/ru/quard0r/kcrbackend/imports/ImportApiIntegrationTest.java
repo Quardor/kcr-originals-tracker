@@ -1,36 +1,5 @@
 package ru.quard0r.kcrbackend.imports;
 
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-
-import tools.jackson.databind.ObjectMapper;
-
-import java.io.ByteArrayOutputStream;
-import java.io.UnsupportedEncodingException;
-import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
@@ -50,6 +19,35 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.io.ByteArrayOutputStream;
+import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -116,8 +114,7 @@ class ImportApiIntegrationTest {
 
         MvcResult preview = previewClients(adminToken, workbook, "клиенты.xlsx");
         long sessionId = readSessionId(preview);
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.id").value((int) sessionId))
                 .andExpect(jsonPath("$.session.importType").value("CLIENTS"))
@@ -155,10 +152,9 @@ class ImportApiIntegrationTest {
         assertEquals("0987654321", inn(newCode));
         assertFalse(clientExists(incompleteCode));
         Long newId = clientIdByCode(newCode);
-        assertEquals(List.of("Импорт клиентов (загрузка №" + sessionId + "): обновлён"),
-                importEventComments(existingId));
-        assertEquals(List.of("Импорт клиентов (загрузка №" + sessionId + "): создан"),
-                importEventComments(newId));
+        assertEquals(
+                List.of("Импорт клиентов (загрузка №" + sessionId + "): обновлён"), importEventComments(existingId));
+        assertEquals(List.of("Импорт клиентов (загрузка №" + sessionId + "): создан"), importEventComments(newId));
 
         mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/apply")
                         .header("Authorization", "Bearer " + adminToken))
@@ -184,8 +180,7 @@ class ImportApiIntegrationTest {
 
         MvcResult preview = previewSnapshots(adminToken, workbook, "срезы.xlsx", "2026-10-20", "1 кв 2026");
         long sessionId = readSessionId(preview);
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.importType").value("SNAPSHOTS"))
                 .andExpect(jsonPath("$.session.status").value("PREVIEWED"))
@@ -210,15 +205,27 @@ class ImportApiIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPLIED"));
-        assertEquals("1 кв 2026", jdbcTemplate.queryForObject(
-                "SELECT reporting_period FROM document_transfer_snapshots "
-                        + "WHERE client_id = ? AND snapshot_date = '2026-10-20'", String.class, clientId));
-        assertEquals(96, jdbcTemplate.queryForObject(
-                "SELECT total_documents FROM document_transfer_snapshots "
-                        + "WHERE client_id = ? AND snapshot_date = '2026-10-20'", Integer.class, clientId));
-        assertEquals(4, jdbcTemplate.queryForObject(
-                "SELECT not_transferred_documents FROM document_transfer_snapshots "
-                        + "WHERE client_id = ? AND snapshot_date = '2026-10-20'", Integer.class, clientId));
+        assertEquals(
+                "1 кв 2026",
+                jdbcTemplate.queryForObject(
+                        "SELECT reporting_period FROM document_transfer_snapshots "
+                                + "WHERE client_id = ? AND snapshot_date = '2026-10-20'",
+                        String.class,
+                        clientId));
+        assertEquals(
+                96,
+                jdbcTemplate.queryForObject(
+                        "SELECT total_documents FROM document_transfer_snapshots "
+                                + "WHERE client_id = ? AND snapshot_date = '2026-10-20'",
+                        Integer.class,
+                        clientId));
+        assertEquals(
+                4,
+                jdbcTemplate.queryForObject(
+                        "SELECT not_transferred_documents FROM document_transfer_snapshots "
+                                + "WHERE client_id = ? AND snapshot_date = '2026-10-20'",
+                        Integer.class,
+                        clientId));
         assertEquals(2, snapshotCountForClient(clientId));
         assertFalse(clientExists(unmatchedCode));
         mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows?action=UNMATCHED")
@@ -244,12 +251,19 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("IMPORT_SESSION_STALE"));
         assertEquals("Direct Org", organizationName(newCode));
         assertEquals(List.of(), importEventComments(insertedId));
-        assertEquals("CREATE", jdbcTemplate.queryForObject(
-                "SELECT action FROM import_row WHERE session_id = ? AND kcr_code = ?", String.class,
-                sessionId, newCode));
-        assertEquals(0, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM import_row WHERE session_id = ? AND target_client_id IS NOT NULL",
-                Integer.class, sessionId));
+        assertEquals(
+                "CREATE",
+                jdbcTemplate.queryForObject(
+                        "SELECT action FROM import_row WHERE session_id = ? AND kcr_code = ?",
+                        String.class,
+                        sessionId,
+                        newCode));
+        assertEquals(
+                0,
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM import_row WHERE session_id = ? AND target_client_id IS NOT NULL",
+                        Integer.class,
+                        sessionId));
 
         mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/refresh")
                         .header("Authorization", "Bearer " + adminToken))
@@ -274,8 +288,8 @@ class ImportApiIntegrationTest {
     void discardRejectsSessionAndRemovesRowsAndFileBlockingApplyAndRefresh() throws Exception {
         String suffix = uniqueSuffix();
         String adminToken = registerAndLogin("itdsc-adm-" + suffix, true);
-        byte[] workbook = clientWorkbook(List.of(
-                new ClientSheetRow("NBW" + suffix, "Discard Org", "0987654321", null)));
+        byte[] workbook =
+                clientWorkbook(List.of(new ClientSheetRow("NBW" + suffix, "Discard Org", "0987654321", null)));
         long sessionId = readSessionId(previewClients(adminToken, workbook, "клиенты.xlsx"));
 
         mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/discard")
@@ -357,21 +371,19 @@ class ImportApiIntegrationTest {
         String adminTwo = "itlst-a2-" + suffix;
         String tokenOne = registerAndLogin(adminOne, true);
         String tokenTwo = registerAndLogin(adminTwo, true);
-        byte[] workbookOne = clientWorkbook(List.of(
-                new ClientSheetRow("NBW" + suffix, "Org One", "0987654321", null)));
-        byte[] workbookThree = clientWorkbook(List.of(
-                new ClientSheetRow("NCW" + suffix, "Org Three", "0123456789", null)));
+        byte[] workbookOne = clientWorkbook(List.of(new ClientSheetRow("NBW" + suffix, "Org One", "0987654321", null)));
+        byte[] workbookThree =
+                clientWorkbook(List.of(new ClientSheetRow("NCW" + suffix, "Org Three", "0123456789", null)));
         byte[] snapshotWorkbook = snapshotWorkbook("SNP" + suffix, "UNK" + suffix, "Лист1");
 
         long first = readSessionId(previewClients(tokenOne, workbookOne, "клиенты.xlsx"));
         Thread.sleep(20);
-        long second = readSessionId(previewSnapshots(tokenTwo, snapshotWorkbook, "срезы.xlsx",
-                "2026-11-01", "1 кв 2026"));
+        long second =
+                readSessionId(previewSnapshots(tokenTwo, snapshotWorkbook, "срезы.xlsx", "2026-11-01", "1 кв 2026"));
         Thread.sleep(20);
         long third = readSessionId(previewClients(tokenOne, workbookThree, "клиенты.xlsx"));
 
-        mockMvc.perform(get("/api/v1/import/sessions")
-                        .header("Authorization", "Bearer " + tokenOne))
+        mockMvc.perform(get("/api/v1/import/sessions").header("Authorization", "Bearer " + tokenOne))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(greaterThanOrEqualTo(3)))
                 .andExpect(jsonPath("$.content[0].id").value((int) third))
@@ -407,8 +419,7 @@ class ImportApiIntegrationTest {
     void fileDownloadReturnsExactUploadedBytesWithDispositionHeadersAndDisappearsAfterDiscard() throws Exception {
         String suffix = uniqueSuffix();
         String adminToken = registerAndLogin("itfile-adm-" + suffix, true);
-        byte[] workbook = clientWorkbook(List.of(
-                new ClientSheetRow("NBW" + suffix, "File Org", "0987654321", null)));
+        byte[] workbook = clientWorkbook(List.of(new ClientSheetRow("NBW" + suffix, "File Org", "0987654321", null)));
         long sessionId = readSessionId(previewClients(adminToken, workbook, CYRILLIC_FILE_NAME));
 
         MvcResult download = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/file")
@@ -435,15 +446,12 @@ class ImportApiIntegrationTest {
         String suffix = uniqueSuffix();
         String adminToken = registerAndLogin("itacc-adm-" + suffix, true);
         String operatorToken = registerAndLogin("itacc-op-" + suffix, false);
-        byte[] workbook = clientWorkbook(List.of(
-                new ClientSheetRow("NBW" + suffix, "Org", "0987654321", null)));
+        byte[] workbook = clientWorkbook(List.of(new ClientSheetRow("NBW" + suffix, "Org", "0987654321", null)));
         long sessionId = readSessionId(previewClients(adminToken, workbook, "клиенты.xlsx"));
 
-        mockMvc.perform(get("/api/v1/import/sessions")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/import/sessions").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
                         .header("Authorization", "Bearer " + operatorToken))
@@ -477,26 +485,21 @@ class ImportApiIntegrationTest {
         String suffix = uniqueSuffix();
         String adminToken = registerAndLogin("iterr-adm-" + suffix, true);
 
-        mockMvc.perform(multipart("/api/v1/import/clients/preview")
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(multipart("/api/v1/import/clients/preview").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("IMPORT_FILE_REQUIRED"));
         mockMvc.perform(multipart("/api/v1/import/clients/preview")
-                        .file(new MockMultipartFile("file",
-                                "not an excel file".getBytes(StandardCharsets.UTF_8)))
+                        .file(new MockMultipartFile("file", "not an excel file".getBytes(StandardCharsets.UTF_8)))
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("IMPORT_FILE_UNREADABLE"));
-        mockMvc.perform(get("/api/v1/import/sessions/999999999")
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/999999999").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("IMPORT_SESSION_NOT_FOUND"));
-        mockMvc.perform(get("/api/v1/import/sessions/999999999/rows")
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/999999999/rows").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("IMPORT_SESSION_NOT_FOUND"));
-        mockMvc.perform(post("/api/v1/import/sessions/999999999/apply")
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(post("/api/v1/import/sessions/999999999/apply").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("IMPORT_SESSION_NOT_FOUND"));
     }
@@ -558,8 +561,7 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.clientCommand.inn").value("0987654321"))
                 .andExpect(jsonPath("$.message").value(nullValue()));
         usedKcrCodes.add(recoveredCode);
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.rowsTotal").value(4))
                 .andExpect(jsonPath("$.session.createCount").value(3))
@@ -629,8 +631,7 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("IMPORT_ROW_NOT_FOUND"));
         mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + skippedRowId + "/snapshot")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kcrCode\":\"" + newCode
-                                + "\",\"totalDocuments\":5,\"notTransferredDocuments\":2}")
+                        .content("{\"kcrCode\":\"" + newCode + "\",\"totalDocuments\":5,\"notTransferredDocuments\":2}")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IMPORT_ROW_NOT_EDITABLE"));
@@ -687,11 +688,9 @@ class ImportApiIntegrationTest {
         String badValueCode = "BVL" + suffix;
         String adminToken = registerAndLogin("itsnpe-adm-" + suffix, true);
         Long clientId = insertClient(matchedCode, "1234567890", "Snapshot Org");
-        byte[] workbook = snapshotWorkbookWithRows(List.of(
-                new SnapshotSheetRow(unmatchedCode, 10),
-                new SnapshotSheetRow(badValueCode, "много")));
-        long sessionId = readSessionId(previewSnapshots(adminToken, workbook, "срезы.xlsx",
-                "2026-10-20", "1 кв 2026"));
+        byte[] workbook = snapshotWorkbookWithRows(
+                List.of(new SnapshotSheetRow(unmatchedCode, 10), new SnapshotSheetRow(badValueCode, "много")));
+        long sessionId = readSessionId(previewSnapshots(adminToken, workbook, "срезы.xlsx", "2026-10-20", "1 кв 2026"));
         MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -720,8 +719,7 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.snapshotCommand.snapshotDate").value("2026-10-20"))
                 .andExpect(jsonPath("$.snapshotCommand.totalDocuments").value(10))
                 .andExpect(jsonPath("$.snapshotCommand.notTransferredDocuments").value(3));
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.createCount").value(1))
                 .andExpect(jsonPath("$.session.unmatchedCount").value(0))
@@ -731,12 +729,18 @@ class ImportApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPLIED"));
         assertEquals(1, snapshotCountForClient(clientId));
-        assertEquals(10, jdbcTemplate.queryForObject(
-                "SELECT total_documents FROM document_transfer_snapshots WHERE client_id = ?",
-                Integer.class, clientId));
-        assertEquals(3, jdbcTemplate.queryForObject(
-                "SELECT not_transferred_documents FROM document_transfer_snapshots WHERE client_id = ?",
-                Integer.class, clientId));
+        assertEquals(
+                10,
+                jdbcTemplate.queryForObject(
+                        "SELECT total_documents FROM document_transfer_snapshots WHERE client_id = ?",
+                        Integer.class,
+                        clientId));
+        assertEquals(
+                3,
+                jdbcTemplate.queryForObject(
+                        "SELECT not_transferred_documents FROM document_transfer_snapshots WHERE client_id = ?",
+                        Integer.class,
+                        clientId));
     }
 
     @Test
@@ -751,8 +755,7 @@ class ImportApiIntegrationTest {
                 new SnapshotSheetRow(matchedCode, 4),
                 new SnapshotSheetRow(firstUnmatchedCode, 6),
                 new SnapshotSheetRow(secondUnmatchedCode, 8)));
-        long sessionId = readSessionId(previewSnapshots(adminToken, workbook, "срезы.xlsx",
-                "2026-10-20", "1 кв 2026"));
+        long sessionId = readSessionId(previewSnapshots(adminToken, workbook, "срезы.xlsx", "2026-10-20", "1 кв 2026"));
         MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -812,8 +815,7 @@ class ImportApiIntegrationTest {
         String newCode = "NBW" + suffix;
         String adminToken = registerAndLogin("itoprw-adm-" + suffix, true);
         String operatorToken = registerAndLogin("itoprw-op-" + suffix, false);
-        byte[] workbook = clientWorkbook(List.of(
-                new ClientSheetRow(newCode, "Org", "0987654321", null)));
+        byte[] workbook = clientWorkbook(List.of(new ClientSheetRow(newCode, "Org", "0987654321", null)));
         long sessionId = readSessionId(previewClients(adminToken, workbook, "клиенты.xlsx"));
 
         mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/1/client")
@@ -840,8 +842,7 @@ class ImportApiIntegrationTest {
                 new ClientSheetRow(issueCode, "Вторая Организация", "123", "Менеджер Два")));
         long sessionId = readSessionId(previewClients(adminToken, workbook, "клиенты.xlsx"));
 
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.createCount").value(1))
                 .andExpect(jsonPath("$.session.issueCount").value(1))
@@ -887,8 +888,7 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.kcrCode").value(issueCode))
                 .andExpect(jsonPath("$.clientCommand.inn").value("0987654321"))
                 .andExpect(jsonPath("$.problemFields").value(nullValue()));
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.createCount").value(2))
                 .andExpect(jsonPath("$.session.issueCount").value(0))
@@ -989,8 +989,7 @@ class ImportApiIntegrationTest {
         String adminToken = registerAndLogin("itsnpi-adm-" + suffix, true);
         Long clientId = insertClient(matchedCode, "1234567890", "Snapshot Org");
         byte[] workbook = snapshotWorkbookWithRows(List.of(new SnapshotSheetRow(issueCode, 100, "abc")));
-        long sessionId = readSessionId(previewSnapshots(adminToken, workbook, "срезы.xlsx",
-                "2026-10-20", "1 кв 2026"));
+        long sessionId = readSessionId(previewSnapshots(adminToken, workbook, "срезы.xlsx", "2026-10-20", "1 кв 2026"));
         mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -998,15 +997,16 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.content[0].action").value("ISSUE"))
                 .andExpect(jsonPath("$.content[0].kcrCode").value(issueCode))
                 .andExpect(jsonPath("$.content[0].snapshotCommand.kcrCode").value(issueCode))
-                .andExpect(jsonPath("$.content[0].snapshotCommand.totalDocuments").value(100))
-                .andExpect(jsonPath("$.content[0].snapshotCommand.notTransferredDocuments").value(nullValue()))
+                .andExpect(
+                        jsonPath("$.content[0].snapshotCommand.totalDocuments").value(100))
+                .andExpect(jsonPath("$.content[0].snapshotCommand.notTransferredDocuments")
+                        .value(nullValue()))
                 .andExpect(jsonPath("$.content[0].totalInFile").value(100))
                 .andExpect(jsonPath("$.content[0].notTransferred").value(nullValue()))
                 .andExpect(jsonPath("$.content[0].message", containsString("is not a whole number")))
                 .andExpect(jsonPath("$.content[0].problemFields")
                         .value(equalTo(Map.of("notTransferredDocuments", "abc"))));
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stale").value(false));
         mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/apply")
@@ -1023,7 +1023,8 @@ class ImportApiIntegrationTest {
         String issueCode = "BKR" + suffix;
         String adminToken = registerAndLogin("itsib-adm-" + suffix, true);
         byte[] content;
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -1052,16 +1053,22 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.content[1].problemFields").value(equalTo(Map.of("inn", "123", "kpp", "7705"))))
                 .andReturn();
         long firstRowId = readRowId(rows, 0);
-        MvcResult sessionBefore = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        MvcResult sessionBefore = mockMvc.perform(
+                        get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.rowsTotal").value(2))
                 .andExpect(jsonPath("$.session.issueCount").value(2))
                 .andReturn();
-        int rowsTotalBefore = objectMapper.readTree(sessionBefore.getResponse().getContentAsString())
-                .path("session").path("rowsTotal").asInt();
-        int issueCountBefore = objectMapper.readTree(sessionBefore.getResponse().getContentAsString())
-                .path("session").path("issueCount").asInt();
+        int rowsTotalBefore = objectMapper
+                .readTree(sessionBefore.getResponse().getContentAsString())
+                .path("session")
+                .path("rowsTotal")
+                .asInt();
+        int issueCountBefore = objectMapper
+                .readTree(sessionBefore.getResponse().getContentAsString())
+                .path("session")
+                .path("issueCount")
+                .asInt();
 
         mockMvc.perform(put("/api/v1/import/sessions/" + sessionId + "/rows/" + firstRowId + "/client")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -1079,8 +1086,7 @@ class ImportApiIntegrationTest {
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value((int) firstRowId))
                 .andExpect(jsonPath("$.content[0].action").value("CREATE"));
-        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/v1/import/sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.rowsTotal").value(rowsTotalBefore - 1))
                 .andExpect(jsonPath("$.session.issueCount").value(issueCountBefore - 2))
@@ -1095,8 +1101,7 @@ class ImportApiIntegrationTest {
         String adminToken = registerAndLogin("itsnd-adm-" + suffix, true);
         insertClient(matchedCode, "1234567890", "Snapshot Org");
         byte[] content = snapshotWorkbookWithRows(List.of(new SnapshotSheetRow(badCode, 100, "abc")));
-        long sessionId = readSessionId(previewSnapshots(adminToken, content, "срезы.xlsx",
-                "2026-10-20", "1 кв 2026"));
+        long sessionId = readSessionId(previewSnapshots(adminToken, content, "срезы.xlsx", "2026-10-20", "1 кв 2026"));
         MvcResult rows = mockMvc.perform(get("/api/v1/import/sessions/" + sessionId + "/rows")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -1125,7 +1130,8 @@ class ImportApiIntegrationTest {
     }
 
     private byte[] clientWorkbook(List<ClientSheetRow> rows) throws Exception {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Все КЦР");
             Row header = sheet.createRow(1);
             header.createCell(1).setCellValue("Код КЦР");
@@ -1152,11 +1158,11 @@ class ImportApiIntegrationTest {
         }
     }
 
-    private byte[] snapshotWorkbook(String matchedCode, String unmatchedCode, String... periods)
-            throws Exception {
+    private byte[] snapshotWorkbook(String matchedCode, String unmatchedCode, String... periods) throws Exception {
         usedKcrCodes.add(matchedCode);
         usedKcrCodes.add(unmatchedCode);
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             for (String period : periods) {
                 Sheet sheet = workbook.createSheet(period);
                 Row header = sheet.createRow(1);
@@ -1177,7 +1183,8 @@ class ImportApiIntegrationTest {
     }
 
     private byte[] snapshotWorkbookWithRows(List<SnapshotSheetRow> rows) throws Exception {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Лист1");
             Row header = sheet.createRow(1);
             header.createCell(0).setCellValue("Уникальны обезличинный идентификатор");
@@ -1204,8 +1211,8 @@ class ImportApiIntegrationTest {
 
     private MvcResult previewClients(String token, byte[] workbook, String fileName) throws Exception {
         MvcResult result = mockMvc.perform(multipart("/api/v1/import/clients/preview")
-                        .file(new MockMultipartFile("file", fileName,
-                                MediaType.APPLICATION_OCTET_STREAM_VALUE, workbook))
+                        .file(new MockMultipartFile(
+                                "file", fileName, MediaType.APPLICATION_OCTET_STREAM_VALUE, workbook))
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.session.status").value("PREVIEWED"))
@@ -1214,11 +1221,12 @@ class ImportApiIntegrationTest {
         return result;
     }
 
-    private MvcResult previewSnapshots(String token, byte[] workbook, String fileName, String snapshotDate,
-                                       String reportingPeriod) throws Exception {
+    private MvcResult previewSnapshots(
+            String token, byte[] workbook, String fileName, String snapshotDate, String reportingPeriod)
+            throws Exception {
         MvcResult result = mockMvc.perform(multipart("/api/v1/import/snapshots/preview")
-                        .file(new MockMultipartFile("file", fileName,
-                                MediaType.APPLICATION_OCTET_STREAM_VALUE, workbook))
+                        .file(new MockMultipartFile(
+                                "file", fileName, MediaType.APPLICATION_OCTET_STREAM_VALUE, workbook))
                         .param("snapshotDate", snapshotDate)
                         .param("reportingPeriod", reportingPeriod)
                         .header("Authorization", "Bearer " + token))
@@ -1231,8 +1239,11 @@ class ImportApiIntegrationTest {
 
     private long readSessionId(MvcResult result) {
         try {
-            return objectMapper.readTree(result.getResponse().getContentAsString())
-                    .path("session").path("id").asLong();
+            return objectMapper
+                    .readTree(result.getResponse().getContentAsString())
+                    .path("session")
+                    .path("id")
+                    .asLong();
         } catch (UnsupportedEncodingException e) {
             throw new IllegalStateException("Failed to read session id from response", e);
         }
@@ -1240,8 +1251,12 @@ class ImportApiIntegrationTest {
 
     private long readRowId(MvcResult result, int index) {
         try {
-            return objectMapper.readTree(result.getResponse().getContentAsString())
-                    .path("content").path(index).path("id").asLong();
+            return objectMapper
+                    .readTree(result.getResponse().getContentAsString())
+                    .path("content")
+                    .path(index)
+                    .path("id")
+                    .asLong();
         } catch (UnsupportedEncodingException e) {
             throw new IllegalStateException("Failed to read row id from response", e);
         }
@@ -1251,23 +1266,36 @@ class ImportApiIntegrationTest {
         usedKcrCodes.add(kcrCode);
         jdbcTemplate.update(
                 "INSERT INTO clients (kcr_code, inn, organization_name) VALUES (?, ?, ?)",
-                kcrCode, inn, organizationName);
+                kcrCode,
+                inn,
+                organizationName);
         return jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
     }
 
-    private void insertSnapshot(Long clientId, String reportingPeriod, LocalDate snapshotDate,
-                                Integer totalDocuments, int notTransferredDocuments) {
+    private void insertSnapshot(
+            Long clientId,
+            String reportingPeriod,
+            LocalDate snapshotDate,
+            Integer totalDocuments,
+            int notTransferredDocuments) {
         jdbcTemplate.update(
                 "INSERT INTO document_transfer_snapshots "
                         + "(client_id, reporting_period, snapshot_date, total_documents, not_transferred_documents) "
                         + "VALUES (?, ?, ?, ?, ?)",
-                clientId, reportingPeriod, snapshotDate, totalDocuments, notTransferredDocuments);
+                clientId,
+                reportingPeriod,
+                snapshotDate,
+                totalDocuments,
+                notTransferredDocuments);
     }
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
         createdUsernames.add(username);
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username,
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
                 promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -1285,8 +1313,7 @@ class ImportApiIntegrationTest {
 
     private List<String> importEventComments(Long clientId) {
         return jdbcTemplate.queryForList(
-                "SELECT comment FROM client_events WHERE client_id = ? AND type = 'IMPORT'",
-                String.class, clientId);
+                "SELECT comment FROM client_events WHERE client_id = ? AND type = 'IMPORT'", String.class, clientId);
     }
 
     private String organizationName(String kcrCode) {
@@ -1295,13 +1322,11 @@ class ImportApiIntegrationTest {
     }
 
     private String inn(String kcrCode) {
-        return jdbcTemplate.queryForObject(
-                "SELECT inn FROM clients WHERE kcr_code = ?", String.class, kcrCode);
+        return jdbcTemplate.queryForObject("SELECT inn FROM clients WHERE kcr_code = ?", String.class, kcrCode);
     }
 
     private String manager(String kcrCode) {
-        return jdbcTemplate.queryForObject(
-                "SELECT manager FROM clients WHERE kcr_code = ?", String.class, kcrCode);
+        return jdbcTemplate.queryForObject("SELECT manager FROM clients WHERE kcr_code = ?", String.class, kcrCode);
     }
 
     private Long clientIdByCode(String kcrCode) {
@@ -1309,8 +1334,8 @@ class ImportApiIntegrationTest {
     }
 
     private boolean clientExists(String kcrCode) {
-        Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM clients WHERE kcr_code = ?", Integer.class, kcrCode);
+        Integer count =
+                jdbcTemplate.queryForObject("SELECT COUNT(*) FROM clients WHERE kcr_code = ?", Integer.class, kcrCode);
         return count != null && count > 0;
     }
 
@@ -1328,8 +1353,7 @@ class ImportApiIntegrationTest {
 
     private void deleteWhereIn(String sqlWithPlaceholders, Collection<Long> values) {
         if (!values.isEmpty()) {
-            jdbcTemplate.update(
-                    sqlWithPlaceholders.formatted(inPlaceholders(values.size())), values.toArray());
+            jdbcTemplate.update(sqlWithPlaceholders.formatted(inPlaceholders(values.size())), values.toArray());
         }
     }
 
@@ -1346,8 +1370,7 @@ class ImportApiIntegrationTest {
         return matcher.find() ? matcher.group(1) : "";
     }
 
-    private record ClientSheetRow(String kcrCode, String organizationName, String inn, String manager) {
-    }
+    private record ClientSheetRow(String kcrCode, String organizationName, String inn, String manager) {}
 
     private record SnapshotSheetRow(String kcrCode, Object total, Object notTransferred) {
 

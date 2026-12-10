@@ -1,10 +1,22 @@
 package ru.quard0r.kcrbackend.clients;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,23 +46,8 @@ import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotReposi
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.Collection;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 @ExtendWith(MockitoExtension.class)
-class WorklistServiceTest
-{
+class WorklistServiceTest {
     @Mock
     private ClientRepository clientRepository;
 
@@ -101,9 +98,13 @@ class WorklistServiceTest
     private DocumentTransferSnapshot snap2;
 
     @BeforeEach
-    void setUp()
-    {
-        admin = User.builder().id(1L).username("admin").displayName("admin").role(Role.ADMIN).build();
+    void setUp() {
+        admin = User.builder()
+                .id(1L)
+                .username("admin")
+                .displayName("admin")
+                .role(Role.ADMIN)
+                .build();
 
         client1 = Client.builder()
                 .id(10L)
@@ -152,16 +153,13 @@ class WorklistServiceTest
     }
 
     @Test
-    void previewCallList_filtersByDebtAndPercentAndLowDynamics()
-    {
+    void previewCallList_filtersByDebtAndPercentAndLowDynamics() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1, client2));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1, snap2));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, true, null, null,
-                null, null, null, null, null, null, null
-        );
+                null, null, true, 1, 5.0, null, true, null, null, null, null, null, null, null, null, null);
 
         List<CallListClientResponse> preview = worklistService.previewCallList(request);
 
@@ -173,15 +171,13 @@ class WorklistServiceTest
     }
 
     @Test
-    void generateCallList_savesItemsAndSetsStageInPool()
-    {
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any())).thenReturn(List.of(client1));
+    void generateCallList_savesItemsAndSetsStageInPool() {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, null, null, null,
-                null, null, null, null, null, null, null
-        );
+                null, null, true, 1, 5.0, null, null, null, null, null, null, null, null, null, null, null);
 
         CallListSummaryResponse response = worklistService.generateCallList(request, admin);
 
@@ -197,8 +193,7 @@ class WorklistServiceTest
     }
 
     @Test
-    void getCallList_returnsSavedItemsWithDebtInfo()
-    {
+    void getCallList_returnsSavedItemsWithDebtInfo() {
         CallListItem item = CallListItem.builder()
                 .id(1L)
                 .client(client1)
@@ -219,24 +214,34 @@ class WorklistServiceTest
     }
 
     @Test
-    void clearCallList_deletesAllItems()
-    {
+    void clearCallList_deletesAllItems() {
         worklistService.clearCallList(admin);
         verify(callListItemRepository).deleteAllFast();
     }
 
     @Test
-    void previewCallList_dynamicsCategoriesIncludesClientWithMatchingCategory()
-    {
+    void previewCallList_dynamicsCategoriesIncludesClientWithMatchingCategory() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null,
-                null, null, List.of(DynamicsCategory.DECREASING, DynamicsCategory.UNCHANGED_OR_GROWING),
-                null, null, null, null
-        );
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(DynamicsCategory.DECREASING, DynamicsCategory.UNCHANGED_OR_GROWING),
+                null,
+                null,
+                null,
+                null);
 
         List<CallListClientResponse> preview = worklistService.previewCallList(request);
 
@@ -245,16 +250,28 @@ class WorklistServiceTest
     }
 
     @Test
-    void previewCallList_dynamicsCategoriesExcludesClientWithOtherCategory()
-    {
+    void previewCallList_dynamicsCategoriesExcludesClientWithOtherCategory() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null,
-                null, null, List.of(DynamicsCategory.DECREASING), null, null, null, null
-        );
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(DynamicsCategory.DECREASING),
+                null,
+                null,
+                null,
+                null);
 
         List<CallListClientResponse> preview = worklistService.previewCallList(request);
 
@@ -262,8 +279,7 @@ class WorklistServiceTest
     }
 
     @Test
-    void previewCallList_dynamicsCategoriesExcludesClientWithoutCategory()
-    {
+    void previewCallList_dynamicsCategoriesExcludesClientWithoutCategory() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1));
         ClientDebtInfo debtInfoWithoutCategory = ClientDebtInfo.builder()
@@ -272,13 +288,27 @@ class WorklistServiceTest
                 .percentNotTransferred(50.0)
                 .dynamicsCategory(null)
                 .build();
-        doReturn(debtInfoWithoutCategory).when(dynamicsService)
+        doReturn(debtInfoWithoutCategory)
+                .when(dynamicsService)
                 .getClientDebtInfo(eq(client1), ArgumentMatchers.anyList());
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null,
-                null, null, List.of(DynamicsCategory.UNCHANGED_OR_GROWING), null, null, null, null
-        );
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(DynamicsCategory.UNCHANGED_OR_GROWING),
+                null,
+                null,
+                null,
+                null);
 
         List<CallListClientResponse> preview = worklistService.previewCallList(request);
 
@@ -286,16 +316,13 @@ class WorklistServiceTest
     }
 
     @Test
-    void previewCallList_emptyDynamicsCategoriesAppliesNoCondition()
-    {
+    void previewCallList_emptyDynamicsCategoriesAppliesNoCondition() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null,
-                null, null, List.of(), null, null, null, null
-        );
+                null, null, null, null, null, null, null, null, null, null, null, List.of(), null, null, null, null);
 
         List<CallListClientResponse> preview = worklistService.previewCallList(request);
 
@@ -304,28 +331,52 @@ class WorklistServiceTest
     }
 
     @Test
-    void previewCallList_dynamicsCategoryAndCategoriesApplyTogether()
-    {
+    void previewCallList_dynamicsCategoryAndCategoriesApplyTogether() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
 
         WorklistFilterRequest matchingSingleOnly = new WorklistFilterRequest(
-                null, null, null, null, null, null, null, DynamicsCategory.UNCHANGED_OR_GROWING, null,
-                null, null, List.of(DynamicsCategory.DECREASING), null, null, null, null
-        );
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                DynamicsCategory.UNCHANGED_OR_GROWING,
+                null,
+                null,
+                null,
+                List.of(DynamicsCategory.DECREASING),
+                null,
+                null,
+                null,
+                null);
         WorklistFilterRequest matchingListOnly = new WorklistFilterRequest(
-                null, null, null, null, null, null, null, DynamicsCategory.DECREASING, null,
-                null, null, List.of(DynamicsCategory.UNCHANGED_OR_GROWING), null, null, null, null
-        );
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                DynamicsCategory.DECREASING,
+                null,
+                null,
+                null,
+                List.of(DynamicsCategory.UNCHANGED_OR_GROWING),
+                null,
+                null,
+                null,
+                null);
 
         assertEquals(0, worklistService.previewCallList(matchingSingleOnly).size());
         assertEquals(0, worklistService.previewCallList(matchingListOnly).size());
     }
 
     @Test
-    void previewCallList_hadUntransferredDocumentsKeepsClientWithHistoricalDebtOnly()
-    {
+    void previewCallList_hadUntransferredDocumentsKeepsClientWithHistoricalDebtOnly() {
         DocumentTransferSnapshot historicalDebt = DocumentTransferSnapshot.builder()
                 .id(200L)
                 .client(client1)
@@ -355,47 +406,45 @@ class WorklistServiceTest
         when(snapshotRepository.findByClientIdIn(anyCollection()))
                 .thenReturn(List.of(historicalDebt, latestWithoutDebt, neverHadDebt));
 
-        List<CallListClientResponse> keptWithFlag = worklistService.previewCallList(
-                new WorklistFilterRequest(null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, null, true));
+        List<CallListClientResponse> keptWithFlag = worklistService.previewCallList(new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true));
 
-        assertEquals(List.of(client1.getId()),
+        assertEquals(
+                List.of(client1.getId()),
                 keptWithFlag.stream().map(CallListClientResponse::clientId).toList());
 
-        List<CallListClientResponse> keptWithoutFlag = worklistService.previewCallList(
-                new WorklistFilterRequest(null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, null, false));
+        List<CallListClientResponse> keptWithoutFlag = worklistService.previewCallList(new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false));
 
-        assertEquals(List.of(client2.getId()),
+        assertEquals(
+                List.of(client2.getId()),
                 keptWithoutFlag.stream().map(CallListClientResponse::clientId).toList());
     }
 
     @Test
-    void previewCallList_hadUntransferredDocumentsAbsentAppliesNoCondition()
-    {
+    void previewCallList_hadUntransferredDocumentsAbsentAppliesNoCondition() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1, client2));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1, snap2));
 
-        List<CallListClientResponse> preview = worklistService.previewCallList(
-                new WorklistFilterRequest(null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, null, null));
+        List<CallListClientResponse> preview = worklistService.previewCallList(new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertEquals(2, preview.size());
     }
 
     @Test
-    void previewCallList_escapesLikeWildcardsInSearch()
-    {
+    void previewCallList_escapesLikeWildcardsInSearch() {
         when(clientRepository.findAll(specificationCaptor.capture())).thenReturn(List.of());
         when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
-        when(criteriaBuilder.like(ArgumentMatchers.<Expression<String>>any(), likePatternCaptor.capture(),
-                ArgumentMatchers.eq('\\'))).thenReturn(predicate);
+        when(criteriaBuilder.like(
+                        ArgumentMatchers.<Expression<String>>any(),
+                        likePatternCaptor.capture(),
+                        ArgumentMatchers.eq('\\')))
+                .thenReturn(predicate);
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                "a_50%", null, true, 1, 5.0, null, true, null, null,
-                null, null, null, null, null, null, null
-        );
+                "a_50%", null, true, 1, 5.0, null, true, null, null, null, null, null, null, null, null, null);
         worklistService.previewCallList(request);
 
         specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
@@ -404,17 +453,17 @@ class WorklistServiceTest
     }
 
     @Test
-    void previewCallList_searchWithoutWildcardsKeepsPlainLikePattern()
-    {
+    void previewCallList_searchWithoutWildcardsKeepsPlainLikePattern() {
         when(clientRepository.findAll(specificationCaptor.capture())).thenReturn(List.of());
         when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
-        when(criteriaBuilder.like(ArgumentMatchers.<Expression<String>>any(), likePatternCaptor.capture(),
-                ArgumentMatchers.eq('\\'))).thenReturn(predicate);
+        when(criteriaBuilder.like(
+                        ArgumentMatchers.<Expression<String>>any(),
+                        likePatternCaptor.capture(),
+                        ArgumentMatchers.eq('\\')))
+                .thenReturn(predicate);
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                "AAA11111", null, true, 1, 5.0, null, true, null, null,
-                null, null, null, null, null, null, null
-        );
+                "AAA11111", null, true, 1, 5.0, null, true, null, null, null, null, null, null, null, null, null);
         worklistService.previewCallList(request);
 
         specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);

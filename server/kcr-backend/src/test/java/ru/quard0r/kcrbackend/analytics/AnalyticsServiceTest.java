@@ -1,5 +1,15 @@
 package ru.quard0r.kcrbackend.analytics;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -18,20 +28,8 @@ import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotReposi
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import java.time.LocalDate;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
-
 @ExtendWith(MockitoExtension.class)
-class AnalyticsServiceTest
-{
+class AnalyticsServiceTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 8);
 
     @Mock
@@ -47,40 +45,39 @@ class AnalyticsServiceTest
     private AnalyticsService analyticsService;
 
     @Test
-    void summaryCountsEveryCategoryAndStageIncludingZeros()
-    {
+    void summaryCountsEveryCategoryAndStageIncludingZeros() {
         Client client = client(1L, "C0001", WorkStage.FIRST_CALL, null, null);
-        stubDirectory(List.of(client), Map.of(1L, List.of(
-                snapshot(11L, client, "2026-11", LocalDate.of(2026, 11, 5), 5, 0, DynamicsCategory.NO_DEBT))));
+        stubDirectory(
+                List.of(client),
+                Map.of(
+                        1L,
+                        List.of(snapshot(
+                                11L, client, "2026-11", LocalDate.of(2026, 11, 5), 5, 0, DynamicsCategory.NO_DEBT))));
 
         var summary = analyticsService.summary();
 
         assertEquals(1L, summary.totals().clients());
         assertEquals(0L, summary.totals().withDebt());
         assertEquals(0L, summary.totals().notTransferredDocuments());
-        assertEquals(DynamicsCategory.values().length, summary.byDynamicsCategory().size());
+        assertEquals(
+                DynamicsCategory.values().length, summary.byDynamicsCategory().size());
         assertEquals(1L, summary.byDynamicsCategory().get(DynamicsCategory.NO_DEBT));
-        for (DynamicsCategory category : DynamicsCategory.values())
-        {
-            if (category != DynamicsCategory.NO_DEBT)
-            {
+        for (DynamicsCategory category : DynamicsCategory.values()) {
+            if (category != DynamicsCategory.NO_DEBT) {
                 assertEquals(0L, summary.byDynamicsCategory().get(category));
             }
         }
         assertEquals(WorkStage.values().length, summary.byStage().size());
         assertEquals(1L, summary.byStage().get(WorkStage.FIRST_CALL));
-        for (WorkStage stage : WorkStage.values())
-        {
-            if (stage != WorkStage.FIRST_CALL)
-            {
+        for (WorkStage stage : WorkStage.values()) {
+            if (stage != WorkStage.FIRST_CALL) {
                 assertEquals(0L, summary.byStage().get(stage));
             }
         }
     }
 
     @Test
-    void summaryClientWithoutSnapshotsIsCountedOnlyInStage()
-    {
+    void summaryClientWithoutSnapshotsIsCountedOnlyInStage() {
         Client client = client(1L, "C0001", WorkStage.IN_POOL, null, null);
         stubDirectory(List.of(client), Map.of());
 
@@ -94,12 +91,29 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void summaryDebtIsTakenFromLatestSnapshotOnly()
-    {
+    void summaryDebtIsTakenFromLatestSnapshotOnly() {
         Client client = client(1L, "C0001", WorkStage.RECHECK, null, null);
-        stubDirectory(List.of(client), Map.of(1L, List.of(
-                snapshot(11L, client, "2026-11", LocalDate.of(2026, 11, 5), 20, 10, DynamicsCategory.DECREASING),
-                snapshot(12L, client, "2026-12", LocalDate.of(2026, 12, 5), 8, 2, DynamicsCategory.DECREASING))));
+        stubDirectory(
+                List.of(client),
+                Map.of(
+                        1L,
+                        List.of(
+                                snapshot(
+                                        11L,
+                                        client,
+                                        "2026-11",
+                                        LocalDate.of(2026, 11, 5),
+                                        20,
+                                        10,
+                                        DynamicsCategory.DECREASING),
+                                snapshot(
+                                        12L,
+                                        client,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        8,
+                                        2,
+                                        DynamicsCategory.DECREASING))));
 
         var summary = analyticsService.summary();
 
@@ -109,12 +123,29 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void summaryLatestSnapshotIsChosenByDateThenId()
-    {
+    void summaryLatestSnapshotIsChosenByDateThenId() {
         Client client = client(1L, "C0001", WorkStage.RECHECK, null, null);
-        stubDirectory(List.of(client), Map.of(1L, List.of(
-                snapshot(12L, client, "2026-12", LocalDate.of(2026, 12, 5), 8, 0, DynamicsCategory.NO_DEBT),
-                snapshot(11L, client, "2026-12", LocalDate.of(2026, 12, 5), 8, 5, DynamicsCategory.DECREASING))));
+        stubDirectory(
+                List.of(client),
+                Map.of(
+                        1L,
+                        List.of(
+                                snapshot(
+                                        12L,
+                                        client,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        8,
+                                        0,
+                                        DynamicsCategory.NO_DEBT),
+                                snapshot(
+                                        11L,
+                                        client,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        8,
+                                        5,
+                                        DynamicsCategory.DECREASING))));
 
         var summary = analyticsService.summary();
 
@@ -123,12 +154,22 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void dynamicsSkipsSnapshotsWithoutSavedCategory()
-    {
+    void dynamicsSkipsSnapshotsWithoutSavedCategory() {
         Client client = client(1L, "C0001", WorkStage.IN_POOL, null, null);
-        stubDirectory(List.of(client), Map.of(1L, List.of(
-                snapshot(10L, client, "2026-10", LocalDate.of(2026, 10, 5), 5, 1, null),
-                snapshot(11L, client, "2026-11", LocalDate.of(2026, 11, 5), 5, 1, DynamicsCategory.FIRST_OCCURRENCE))));
+        stubDirectory(
+                List.of(client),
+                Map.of(
+                        1L,
+                        List.of(
+                                snapshot(10L, client, "2026-10", LocalDate.of(2026, 10, 5), 5, 1, null),
+                                snapshot(
+                                        11L,
+                                        client,
+                                        "2026-11",
+                                        LocalDate.of(2026, 11, 5),
+                                        5,
+                                        1,
+                                        DynamicsCategory.FIRST_OCCURRENCE))));
 
         var dynamics = analyticsService.dynamics();
 
@@ -139,12 +180,29 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void dynamicsUsesLastSnapshotOfEachPeriod()
-    {
+    void dynamicsUsesLastSnapshotOfEachPeriod() {
         Client client = client(1L, "C0001", WorkStage.IN_POOL, null, null);
-        stubDirectory(List.of(client), Map.of(1L, List.of(
-                snapshot(11L, client, "2026-12", LocalDate.of(2026, 12, 1), 5, 3, DynamicsCategory.DECREASING),
-                snapshot(12L, client, "2026-12", LocalDate.of(2026, 12, 5), 5, 0, DynamicsCategory.NO_DEBT))));
+        stubDirectory(
+                List.of(client),
+                Map.of(
+                        1L,
+                        List.of(
+                                snapshot(
+                                        11L,
+                                        client,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 1),
+                                        5,
+                                        3,
+                                        DynamicsCategory.DECREASING),
+                                snapshot(
+                                        12L,
+                                        client,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        5,
+                                        0,
+                                        DynamicsCategory.NO_DEBT))));
 
         var dynamics = analyticsService.dynamics();
 
@@ -154,26 +212,60 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void dynamicsOrdersPeriodsByMaxSnapshotDateThenAlphabetically()
-    {
+    void dynamicsOrdersPeriodsByMaxSnapshotDateThenAlphabetically() {
         Client client = client(1L, "C0001", WorkStage.IN_POOL, null, null);
-        stubDirectory(List.of(client), Map.of(1L, List.of(
-                snapshot(11L, client, "2026-12", LocalDate.of(2026, 12, 1), 5, 0, DynamicsCategory.NO_DEBT),
-                snapshot(12L, client, "2026-10", LocalDate.of(2026, 12, 15), 5, 1, DynamicsCategory.PERSISTENT),
-                snapshot(13L, client, "2026-10", LocalDate.of(2026, 10, 2), 5, 1, DynamicsCategory.PERSISTENT))));
+        stubDirectory(
+                List.of(client),
+                Map.of(
+                        1L,
+                        List.of(
+                                snapshot(
+                                        11L,
+                                        client,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 1),
+                                        5,
+                                        0,
+                                        DynamicsCategory.NO_DEBT),
+                                snapshot(
+                                        12L,
+                                        client,
+                                        "2026-10",
+                                        LocalDate.of(2026, 12, 15),
+                                        5,
+                                        1,
+                                        DynamicsCategory.PERSISTENT),
+                                snapshot(
+                                        13L,
+                                        client,
+                                        "2026-10",
+                                        LocalDate.of(2026, 10, 2),
+                                        5,
+                                        1,
+                                        DynamicsCategory.PERSISTENT))));
 
         var dynamics = analyticsService.dynamics();
 
-        assertEquals(List.of("2026-12", "2026-10"),
+        assertEquals(
+                List.of("2026-12", "2026-10"),
                 dynamics.series().stream().map(row -> row.get("period")).collect(Collectors.toList()));
     }
 
     @Test
-    void topDebtComputesPercentWithHalfEvenRounding()
-    {
+    void topDebtComputesPercentWithHalfEvenRounding() {
         Client client = client(1L, "C0001", WorkStage.RECHECK, null, null);
-        stubDirectory(List.of(client), Map.of(1L, List.of(
-                snapshot(11L, client, "2026-12", LocalDate.of(2026, 12, 5), 32, 1, DynamicsCategory.PERSISTENT))));
+        stubDirectory(
+                List.of(client),
+                Map.of(
+                        1L,
+                        List.of(snapshot(
+                                11L,
+                                client,
+                                "2026-12",
+                                LocalDate.of(2026, 12, 5),
+                                32,
+                                1,
+                                DynamicsCategory.PERSISTENT))));
 
         var topDebt = analyticsService.topDebt(10);
 
@@ -182,19 +274,41 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void topDebtSkipsClientsWithoutDebtOrTotalOrSnapshots()
-    {
+    void topDebtSkipsClientsWithoutDebtOrTotalOrSnapshots() {
         Client noSnapshots = client(1L, "C0001", WorkStage.IN_POOL, null, null);
         Client zeroDebt = client(2L, "C0002", WorkStage.IN_POOL, null, null);
         Client noTotal = client(3L, "C0003", WorkStage.IN_POOL, null, null);
         Client debtor = client(4L, "C0004", WorkStage.IN_POOL, null, null);
-        stubDirectory(List.of(noSnapshots, zeroDebt, noTotal, debtor), Map.of(
-                2L, List.of(snapshot(21L, zeroDebt, "2026-12", LocalDate.of(2026, 12, 5), 5, 0,
-                        DynamicsCategory.NO_DEBT)),
-                3L, List.of(snapshot(31L, noTotal, "2026-12", LocalDate.of(2026, 12, 5), null, 3,
-                        DynamicsCategory.PERSISTENT)),
-                4L, List.of(snapshot(41L, debtor, "2026-12", LocalDate.of(2026, 12, 5), 4, 2,
-                        DynamicsCategory.PERSISTENT))));
+        stubDirectory(
+                List.of(noSnapshots, zeroDebt, noTotal, debtor),
+                Map.of(
+                        2L,
+                                List.of(snapshot(
+                                        21L,
+                                        zeroDebt,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        5,
+                                        0,
+                                        DynamicsCategory.NO_DEBT)),
+                        3L,
+                                List.of(snapshot(
+                                        31L,
+                                        noTotal,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        null,
+                                        3,
+                                        DynamicsCategory.PERSISTENT)),
+                        4L,
+                                List.of(snapshot(
+                                        41L,
+                                        debtor,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        4,
+                                        2,
+                                        DynamicsCategory.PERSISTENT))));
 
         var topDebt = analyticsService.topDebt(10);
 
@@ -204,41 +318,93 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void topDebtSortsByPercentThenNotTransferredThenKcrCode()
-    {
+    void topDebtSortsByPercentThenNotTransferredThenKcrCode() {
         Client lowPercentFew = client(1L, "C0003", WorkStage.IN_POOL, null, null);
         Client lowPercentMany = client(2L, "C0002", WorkStage.IN_POOL, null, null);
         Client highPercent = client(3L, "C0001", WorkStage.IN_POOL, null, null);
         Client tieSecond = client(4L, "C0005", WorkStage.IN_POOL, null, null);
         Client tieFirst = client(5L, "C0004", WorkStage.IN_POOL, null, null);
-        stubDirectory(List.of(lowPercentFew, lowPercentMany, highPercent, tieSecond, tieFirst), Map.of(
-                1L, List.of(snapshot(11L, lowPercentFew, "2026-12", LocalDate.of(2026, 12, 5), 10, 5,
-                        DynamicsCategory.PERSISTENT)),
-                2L, List.of(snapshot(21L, lowPercentMany, "2026-12", LocalDate.of(2026, 12, 5), 20, 10,
-                        DynamicsCategory.PERSISTENT)),
-                3L, List.of(snapshot(31L, highPercent, "2026-12", LocalDate.of(2026, 12, 5), 10, 9,
-                        DynamicsCategory.PERSISTENT)),
-                4L, List.of(snapshot(41L, tieSecond, "2026-12", LocalDate.of(2026, 12, 5), 10, 3,
-                        DynamicsCategory.PERSISTENT)),
-                5L, List.of(snapshot(51L, tieFirst, "2026-12", LocalDate.of(2026, 12, 5), 10, 3,
-                        DynamicsCategory.PERSISTENT))));
+        stubDirectory(
+                List.of(lowPercentFew, lowPercentMany, highPercent, tieSecond, tieFirst),
+                Map.of(
+                        1L,
+                                List.of(snapshot(
+                                        11L,
+                                        lowPercentFew,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        10,
+                                        5,
+                                        DynamicsCategory.PERSISTENT)),
+                        2L,
+                                List.of(snapshot(
+                                        21L,
+                                        lowPercentMany,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        20,
+                                        10,
+                                        DynamicsCategory.PERSISTENT)),
+                        3L,
+                                List.of(snapshot(
+                                        31L,
+                                        highPercent,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        10,
+                                        9,
+                                        DynamicsCategory.PERSISTENT)),
+                        4L,
+                                List.of(snapshot(
+                                        41L,
+                                        tieSecond,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        10,
+                                        3,
+                                        DynamicsCategory.PERSISTENT)),
+                        5L,
+                                List.of(snapshot(
+                                        51L,
+                                        tieFirst,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        10,
+                                        3,
+                                        DynamicsCategory.PERSISTENT))));
 
         var topDebt = analyticsService.topDebt(10);
 
-        assertEquals(List.of("C0001", "C0002", "C0003", "C0004", "C0005"),
+        assertEquals(
+                List.of("C0001", "C0002", "C0003", "C0004", "C0005"),
                 topDebt.items().stream().map(item -> item.kcrCode()).collect(Collectors.toList()));
     }
 
     @Test
-    void topDebtAppliesLimit()
-    {
+    void topDebtAppliesLimit() {
         Client first = client(1L, "C0001", WorkStage.IN_POOL, null, null);
         Client second = client(2L, "C0002", WorkStage.IN_POOL, null, null);
-        stubDirectory(List.of(first, second), Map.of(
-                1L, List.of(snapshot(11L, first, "2026-12", LocalDate.of(2026, 12, 5), 10, 9,
-                        DynamicsCategory.PERSISTENT)),
-                2L, List.of(snapshot(21L, second, "2026-12", LocalDate.of(2026, 12, 5), 10, 5,
-                        DynamicsCategory.PERSISTENT))));
+        stubDirectory(
+                List.of(first, second),
+                Map.of(
+                        1L,
+                                List.of(snapshot(
+                                        11L,
+                                        first,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        10,
+                                        9,
+                                        DynamicsCategory.PERSISTENT)),
+                        2L,
+                                List.of(snapshot(
+                                        21L,
+                                        second,
+                                        "2026-12",
+                                        LocalDate.of(2026, 12, 5),
+                                        10,
+                                        5,
+                                        DynamicsCategory.PERSISTENT))));
 
         var topDebt = analyticsService.topDebt(1);
 
@@ -247,8 +413,7 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void topDebtRejectsLimitOutsideAllowedRange()
-    {
+    void topDebtRejectsLimitOutsideAllowedRange() {
         DomainException below = assertThrows(DomainException.class, () -> analyticsService.topDebt(0));
         DomainException above = assertThrows(DomainException.class, () -> analyticsService.topDebt(101));
 
@@ -257,8 +422,7 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void operatorsCountsInWorkDueTodayAndUnassignedPool()
-    {
+    void operatorsCountsInWorkDueTodayAndUnassignedPool() {
         User operator = user(5L, "Оператор Пять");
         User other = user(6L, "Оператор Шесть");
         Client assignedDue = client(1L, "C0001", WorkStage.FIRST_CALL, operator, LocalDate.of(2026, 12, 1));
@@ -266,7 +430,8 @@ class AnalyticsServiceTest
         Client assignedOtherDue = client(3L, "C0003", WorkStage.SECOND_CALL, other, TODAY);
         Client unassignedInPoolDue = client(4L, "C0004", WorkStage.IN_POOL, null, LocalDate.of(2026, 11, 30));
         Client unassignedNotInPool = client(5L, "C0005", WorkStage.COMPLETED, null, LocalDate.of(2026, 12, 1));
-        stubDirectory(List.of(assignedDue, assignedNotDue, assignedOtherDue, unassignedInPoolDue, unassignedNotInPool),
+        stubDirectory(
+                List.of(assignedDue, assignedNotDue, assignedOtherDue, unassignedInPoolDue, unassignedNotInPool),
                 Map.of());
         when(businessDateService.today()).thenReturn(TODAY);
 
@@ -286,8 +451,7 @@ class AnalyticsServiceTest
     }
 
     @Test
-    void operatorsSortsByAssigneeIdAndKeepsFirstDisplayName()
-    {
+    void operatorsSortsByAssigneeIdAndKeepsFirstDisplayName() {
         User later = user(7L, "Первое имя");
         User earlier = user(3L, "Оператор Три");
         Client clientOfLater = client(1L, "C0001", WorkStage.FIRST_CALL, later, null);
@@ -298,31 +462,29 @@ class AnalyticsServiceTest
 
         var operators = analyticsService.operators();
 
-        assertEquals(List.of(3L, 7L),
+        assertEquals(
+                List.of(3L, 7L),
                 operators.operators().stream().map(row -> row.operatorId()).collect(Collectors.toList()));
         assertEquals("Первое имя", operators.operators().get(1).displayName());
         assertEquals(2L, operators.operators().get(1).inWork());
     }
 
-    private void stubDirectory(List<Client> clients, Map<Long, List<DocumentTransferSnapshot>> snapshotsByClient)
-    {
+    private void stubDirectory(List<Client> clients, Map<Long, List<DocumentTransferSnapshot>> snapshotsByClient) {
         when(clientRepository.findAll(any(Sort.class))).thenReturn(clients);
-        if (snapshotsByClient.isEmpty())
-        {
+        if (snapshotsByClient.isEmpty()) {
             return;
         }
-        when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(
-                any(Collection.class))).thenAnswer(invocation -> {
-            Collection<Long> chunkIds = invocation.getArgument(0);
-            return snapshotsByClient.entrySet().stream()
-                    .filter(entry -> chunkIds.contains(entry.getKey()))
-                    .flatMap(entry -> entry.getValue().stream())
-                    .toList();
-        });
+        when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(any(Collection.class)))
+                .thenAnswer(invocation -> {
+                    Collection<Long> chunkIds = invocation.getArgument(0);
+                    return snapshotsByClient.entrySet().stream()
+                            .filter(entry -> chunkIds.contains(entry.getKey()))
+                            .flatMap(entry -> entry.getValue().stream())
+                            .toList();
+                });
     }
 
-    private static Client client(long id, String kcrCode, WorkStage stage, User assignee, LocalDate nextContactAt)
-    {
+    private static Client client(long id, String kcrCode, WorkStage stage, User assignee, LocalDate nextContactAt) {
         return Client.builder()
                 .id(id)
                 .kcrCode(kcrCode)
@@ -333,8 +495,7 @@ class AnalyticsServiceTest
                 .build();
     }
 
-    private static User user(long id, String displayName)
-    {
+    private static User user(long id, String displayName) {
         return User.builder()
                 .id(id)
                 .username("user" + id)
@@ -343,10 +504,14 @@ class AnalyticsServiceTest
                 .build();
     }
 
-    private static DocumentTransferSnapshot snapshot(long id, Client client, String reportingPeriod,
-                                                     LocalDate snapshotDate, Integer totalDocuments,
-                                                     int notTransferredDocuments, DynamicsCategory category)
-    {
+    private static DocumentTransferSnapshot snapshot(
+            long id,
+            Client client,
+            String reportingPeriod,
+            LocalDate snapshotDate,
+            Integer totalDocuments,
+            int notTransferredDocuments,
+            DynamicsCategory category) {
         return DocumentTransferSnapshot.builder()
                 .id(id)
                 .client(client)

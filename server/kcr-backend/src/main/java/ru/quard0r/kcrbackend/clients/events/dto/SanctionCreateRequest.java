@@ -4,11 +4,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import ru.quard0r.kcrbackend.clients.events.SanctionStatus;
 
-public record SanctionCreateRequest (
+public record SanctionCreateRequest(
         @NotBlank(message = "Sanction name must not be blank")
         @Size(max = 128, message = "Sanction name must be up to 128 characters")
         String name,
 
-        SanctionStatus status
-){
-}
+        SanctionStatus status) {}

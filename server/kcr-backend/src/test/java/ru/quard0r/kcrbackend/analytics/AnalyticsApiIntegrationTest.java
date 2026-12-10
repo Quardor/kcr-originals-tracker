@@ -1,6 +1,22 @@
 package ru.quard0r.kcrbackend.analytics;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.jayway.jsonpath.JsonPath;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,31 +29,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
-import static org.hamcrest.Matchers.containsString;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
-class AnalyticsApiIntegrationTest
-{
-    private static final String XLSX_MEDIA_TYPE =
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    private static final Pattern ACCESS_TOKEN_PATTERN =
-            Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
+class AnalyticsApiIntegrationTest {
+    private static final String XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final Pattern ACCESS_TOKEN_PATTERN = Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern TEST_USER_PATTERN = Pattern.compile("^anl-(op|adm)-[0-9a-f]{8}$");
 
     @Autowired
@@ -50,23 +46,21 @@ class AnalyticsApiIntegrationTest
     private PasswordEncoder passwordEncoder;
 
     @BeforeEach
-    void wipeDirectoryData()
-    {
+    void wipeDirectoryData() {
         wipeDirectory();
     }
 
     @AfterEach
-    void wipeDirectoryAndTestUsers()
-    {
+    void wipeDirectoryAndTestUsers() {
         wipeDirectory();
-        jdbcTemplate.update("DELETE FROM refresh_tokens WHERE user_id IN "
-                + "(SELECT id FROM users WHERE username ~ ?)", TEST_USER_PATTERN.pattern());
+        jdbcTemplate.update(
+                "DELETE FROM refresh_tokens WHERE user_id IN " + "(SELECT id FROM users WHERE username ~ ?)",
+                TEST_USER_PATTERN.pattern());
         jdbcTemplate.update("DELETE FROM users WHERE username ~ ?", TEST_USER_PATTERN.pattern());
     }
 
     @Test
-    void summaryReturnsTotalsAndUpperCaseCategoryKeys() throws Exception
-    {
+    void summaryReturnsTotalsAndUpperCaseCategoryKeys() throws Exception {
         String opSuffix = uniqueSuffix();
         Long operatorId = insertUser("anl-op-" + opSuffix, false);
         Long debtorId = insertClient(code(opSuffix + "a"), "FIRST_CALL", operatorId);
@@ -91,8 +85,7 @@ class AnalyticsApiIntegrationTest
     }
 
     @Test
-    void dynamicsSeriesUsesEnumNamesAndOrdersPeriods() throws Exception
-    {
+    void dynamicsSeriesUsesEnumNamesAndOrdersPeriods() throws Exception {
         String suffix = uniqueSuffix();
         Long clientId = insertClient(code(suffix + "a"), "IN_POOL", null);
         insertSnapshot(clientId, "2026-12", LocalDate.of(2026, 12, 1), 5, 3, "DECREASING");
@@ -102,8 +95,7 @@ class AnalyticsApiIntegrationTest
         insertUser("anl-adm-" + suffix, true);
         String token = login("anl-adm-" + suffix);
 
-        MvcResult result = mockMvc.perform(get("/api/v1/analytics/dynamics")
-                        .header("Authorization", "Bearer " + token))
+        MvcResult result = mockMvc.perform(get("/api/v1/analytics/dynamics").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andReturn();
 
@@ -117,8 +109,7 @@ class AnalyticsApiIntegrationTest
     }
 
     @Test
-    void topDebtReturnsSortedItemsWithComputedPercentAndRejectsBadLimit() throws Exception
-    {
+    void topDebtReturnsSortedItemsWithComputedPercentAndRejectsBadLimit() throws Exception {
         String suffix = uniqueSuffix();
         Long operatorId = insertUser("anl-op-" + suffix, false);
         String debtorCode = code(suffix + "a");
@@ -133,8 +124,7 @@ class AnalyticsApiIntegrationTest
         insertUser("anl-adm-" + suffix, true);
         String token = login("anl-adm-" + suffix);
 
-        MvcResult result = mockMvc.perform(get("/api/v1/analytics/top-debt")
-                        .header("Authorization", "Bearer " + token))
+        MvcResult result = mockMvc.perform(get("/api/v1/analytics/top-debt").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andReturn();
 
@@ -154,8 +144,7 @@ class AnalyticsApiIntegrationTest
     }
 
     @Test
-    void operatorsReturnsLoadAndUnassignedTotals() throws Exception
-    {
+    void operatorsReturnsLoadAndUnassignedTotals() throws Exception {
         String suffix = uniqueSuffix();
         Long operatorId = insertUser("anl-op-" + suffix, false);
         insertClient(code(suffix + "a"), "FIRST_CALL", operatorId, LocalDate.of(2026, 1, 1));
@@ -179,8 +168,7 @@ class AnalyticsApiIntegrationTest
     }
 
     @Test
-    void adminExportOfSummaryReturnsXlsxWorkbook() throws Exception
-    {
+    void adminExportOfSummaryReturnsXlsxWorkbook() throws Exception {
         String suffix = uniqueSuffix();
         Long clientId = insertClient(code(suffix + "a"), "IN_POOL", null);
         insertSnapshot(clientId, "2026-12", LocalDate.of(2026, 12, 5), 4, 1, "PERSISTENT");
@@ -204,8 +192,7 @@ class AnalyticsApiIntegrationTest
     }
 
     @Test
-    void operatorExportIsForbidden() throws Exception
-    {
+    void operatorExportIsForbidden() throws Exception {
         String suffix = uniqueSuffix();
         insertUser("anl-op-" + suffix, false);
         String operatorToken = login("anl-op-" + suffix);
@@ -218,8 +205,7 @@ class AnalyticsApiIntegrationTest
     }
 
     @Test
-    void exportWithUnknownKindIsRejected() throws Exception
-    {
+    void exportWithUnknownKindIsRejected() throws Exception {
         String suffix = uniqueSuffix();
         insertUser("anl-adm-" + suffix, true);
         String adminToken = login("anl-adm-" + suffix);
@@ -232,8 +218,7 @@ class AnalyticsApiIntegrationTest
                 .andExpect(content().string(containsString("INVALID_REQUEST_PARAMETER")));
     }
 
-    private void wipeDirectory()
-    {
+    private void wipeDirectory() {
         jdbcTemplate.update("DELETE FROM document_transfer_snapshots");
         jdbcTemplate.update("DELETE FROM client_events");
         jdbcTemplate.update("DELETE FROM sanctions");
@@ -243,39 +228,54 @@ class AnalyticsApiIntegrationTest
         jdbcTemplate.update("DELETE FROM clients");
     }
 
-    private Long insertUser(String username, boolean promoteToAdmin)
-    {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username, promoteToAdmin ? "ADMIN" : "OPERATOR");
+    private Long insertUser(String username, boolean promoteToAdmin) {
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
+                promoteToAdmin ? "ADMIN" : "OPERATOR");
         return userId(username);
     }
 
-    private Long insertClient(String kcrCode, String stage, Long assigneeId)
-    {
-        jdbcTemplate.update("INSERT INTO clients (kcr_code, inn, organization_name, stage, assignee_id) "
-                + "VALUES (?, ?, ?, ?, ?)", kcrCode, "123456789012", "Analytics " + kcrCode, stage, assigneeId);
+    private Long insertClient(String kcrCode, String stage, Long assigneeId) {
+        jdbcTemplate.update(
+                "INSERT INTO clients (kcr_code, inn, organization_name, stage, assignee_id) "
+                        + "VALUES (?, ?, ?, ?, ?)",
+                kcrCode,
+                "123456789012",
+                "Analytics " + kcrCode,
+                stage,
+                assigneeId);
         return jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
     }
 
-    private Long insertClient(String kcrCode, String stage, Long assigneeId, LocalDate nextContactAt)
-    {
+    private Long insertClient(String kcrCode, String stage, Long assigneeId, LocalDate nextContactAt) {
         Long clientId = insertClient(kcrCode, stage, assigneeId);
         jdbcTemplate.update("UPDATE clients SET next_contact_at = ? WHERE id = ?", nextContactAt, clientId);
         return clientId;
     }
 
-    private void insertSnapshot(Long clientId, String reportingPeriod, LocalDate snapshotDate,
-                                Integer totalDocuments, Integer notTransferredDocuments, String dynamicsCategory)
-    {
+    private void insertSnapshot(
+            Long clientId,
+            String reportingPeriod,
+            LocalDate snapshotDate,
+            Integer totalDocuments,
+            Integer notTransferredDocuments,
+            String dynamicsCategory) {
         jdbcTemplate.update(
                 "INSERT INTO document_transfer_snapshots "
                         + "(client_id, reporting_period, snapshot_date, total_documents, not_transferred_documents, "
                         + "dynamics_category) VALUES (?, ?, ?, ?, ?, ?)",
-                clientId, reportingPeriod, snapshotDate, totalDocuments, notTransferredDocuments, dynamicsCategory);
+                clientId,
+                reportingPeriod,
+                snapshotDate,
+                totalDocuments,
+                notTransferredDocuments,
+                dynamicsCategory);
     }
 
-    private String login(String username) throws Exception
-    {
+    private String login(String username) throws Exception {
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"password123\"}"))
@@ -286,18 +286,15 @@ class AnalyticsApiIntegrationTest
         return matcher.group(1);
     }
 
-    private Long userId(String username)
-    {
+    private Long userId(String username) {
         return jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = ?", Long.class, username);
     }
 
-    private String code(String seed)
-    {
+    private String code(String seed) {
         return "ANL" + String.format("%05d", Math.floorMod(seed.hashCode(), 100000));
     }
 
-    private String uniqueSuffix()
-    {
+    private String uniqueSuffix() {
         return UUID.randomUUID().toString().substring(0, 8);
     }
 }

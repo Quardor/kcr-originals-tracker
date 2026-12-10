@@ -1,15 +1,14 @@
 package ru.quard0r.kcrbackend.clients.events.dto;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.clients.events.CallResult;
 import ru.quard0r.kcrbackend.clients.events.ClientEvent;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
 
-import java.time.Instant;
-import java.time.LocalDate;
-
 @Builder
-public record EventResponse (
+public record EventResponse(
         Long id,
         Long clientId,
         ClientEventType type,
@@ -21,8 +20,7 @@ public record EventResponse (
         String agreement,
         LocalDate clientDeadline,
         LocalDate nextContactAt,
-        String recordUrl
-){
+        String recordUrl) {
     public static EventResponse from(ClientEvent event) {
         return EventResponse.builder()
                 .id(event.getId())

@@ -1,5 +1,18 @@
 package ru.quard0r.kcrbackend.users;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.DefaultApplicationArguments;
@@ -10,19 +23,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 class AdminBootstrapTest {
 
@@ -119,7 +119,8 @@ class AdminBootstrapTest {
     void forcedModeFailsWithoutCredentials() {
         AdminBootstrap bootstrap = bootstrap(new MockEnvironment(), "", "");
 
-        IllegalStateException exception = assertThrows(IllegalStateException.class,
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
                 () -> bootstrap.run(new DefaultApplicationArguments("--" + AdminBootstrap.CREATE_ADMIN_OPTION)));
 
         assertTrue(exception.getMessage().contains(AdminBootstrap.CREATE_ADMIN_OPTION));

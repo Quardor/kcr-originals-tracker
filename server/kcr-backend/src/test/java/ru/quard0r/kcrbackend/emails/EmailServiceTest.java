@@ -1,5 +1,24 @@
 package ru.quard0r.kcrbackend.emails;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,29 +50,8 @@ import ru.quard0r.kcrbackend.users.model.User;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 @ExtendWith(MockitoExtension.class)
-class EmailServiceTest
-{
+class EmailServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-06T09:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -83,77 +81,99 @@ class EmailServiceTest
     private EmailService emailService;
 
     @BeforeEach
-    void createEmailService()
-    {
-        emailService = new EmailService(emailTemplateRepository, emailDraftRepository, clientRepository,
-                documentTransferSnapshotRepository, mlServiceClient, letterIntegrityValidator,
-                mailSendingService, jsonMapper(), CLOCK);
+    void createEmailService() {
+        emailService = new EmailService(
+                emailTemplateRepository,
+                emailDraftRepository,
+                clientRepository,
+                documentTransferSnapshotRepository,
+                mlServiceClient,
+                letterIntegrityValidator,
+                mailSendingService,
+                jsonMapper(),
+                CLOCK);
     }
 
-    private ObjectMapper jsonMapper()
-    {
+    private ObjectMapper jsonMapper() {
         return JsonMapper.builder().build();
     }
 
-    private User user(long id, String username, Role role)
-    {
-        return User.builder().id(id).username(username).displayName(username + "DisplayName").role(role).build();
-    }
-
-    private Client client(User assignee)
-    {
-        return client(assignee, "Петров Пётр Петрович", "Иванов Иван");
-    }
-
-    private Client client(User assignee, String manager, String contactPerson)
-    {
-        return Client.builder().id(3L).kcrCode("ABC12345").organizationName("ООО Ромашка")
-                .manager(manager).contactPerson(contactPerson).assignee(assignee).build();
-    }
-
-    private EmailTemplate callMissedTemplate()
-    {
-        return EmailTemplate.builder().id(2L).code("CALL_MISSED").name("Если не дозвонились")
-                .subject("Сертификаты {{organizationName}}, {{kcrCode}}")
-                .body("Добрый день, {{contactFullName}}!!! Я {{operatorName}}. Жду документы {{period}} до {{deadline}}.")
+    private User user(long id, String username, Role role) {
+        return User.builder()
+                .id(id)
+                .username(username)
+                .displayName(username + "DisplayName")
+                .role(role)
                 .build();
     }
 
-    private EmailTemplate callSummaryTemplate()
-    {
-        return EmailTemplate.builder().id(3L).code("CALL_SUMMARY").name("После звонка")
+    private Client client(User assignee) {
+        return client(assignee, "Петров Пётр Петрович", "Иванов Иван");
+    }
+
+    private Client client(User assignee, String manager, String contactPerson) {
+        return Client.builder()
+                .id(3L)
+                .kcrCode("ABC12345")
+                .organizationName("ООО Ромашка")
+                .manager(manager)
+                .contactPerson(contactPerson)
+                .assignee(assignee)
+                .build();
+    }
+
+    private EmailTemplate callMissedTemplate() {
+        return EmailTemplate.builder()
+                .id(2L)
+                .code("CALL_MISSED")
+                .name("Если не дозвонились")
+                .subject("Сертификаты {{organizationName}}, {{kcrCode}}")
+                .body(
+                        "Добрый день, {{contactFullName}}!!! Я {{operatorName}}. Жду документы {{period}} до {{deadline}}.")
+                .build();
+    }
+
+    private EmailTemplate callSummaryTemplate() {
+        return EmailTemplate.builder()
+                .id(3L)
+                .code("CALL_SUMMARY")
+                .name("После звонка")
                 .subject("Сертификаты {{organizationName}}, {{kcrCode}}")
                 .body("Добрый день, {{contactFullName}}! Отчёт {{period}}, срок {{deadline}}.")
                 .build();
     }
 
-    private EmailDraftCreateRequest callMissedRequest(String recipientEmail)
-    {
+    private EmailDraftCreateRequest callMissedRequest(String recipientEmail) {
         return new EmailDraftCreateRequest("CALL_MISSED", recipientEmail, Map.of());
     }
 
-    private DocumentTransferSnapshot snapshot(Client client, String reportingPeriod)
-    {
-        return DocumentTransferSnapshot.builder().id(5L).client(client).reportingPeriod(reportingPeriod)
-                .snapshotDate(LocalDate.parse("2026-06-30")).notTransferredDocuments(1).build();
+    private DocumentTransferSnapshot snapshot(Client client, String reportingPeriod) {
+        return DocumentTransferSnapshot.builder()
+                .id(5L)
+                .client(client)
+                .reportingPeriod(reportingPeriod)
+                .snapshotDate(LocalDate.parse("2026-06-30"))
+                .notTransferredDocuments(1)
+                .build();
     }
 
-    private void stubSnapshot(Client client)
-    {
+    private void stubSnapshot(Client client) {
         when(documentTransferSnapshotRepository.findTopByClientIdOrderBySnapshotDateDescIdDesc(client.getId()))
                 .thenReturn(Optional.of(snapshot(client, REPORTING_PERIOD)));
     }
 
-    private void stubFillFlow(Client client, User actor, EmailTemplate template)
-    {
+    private void stubFillFlow(Client client, User actor, EmailTemplate template) {
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode(template.getCode())).thenReturn(Optional.of(template));
         stubSnapshot(client);
         when(mlServiceClient.exchange(any())).thenAnswer(invocation -> {
-            LetterFillMlRequest request = jsonMapper().readValue(
-                    ((AiProxyRequest) invocation.getArgument(0)).body(), LetterFillMlRequest.class);
+            LetterFillMlRequest request = jsonMapper()
+                    .readValue(((AiProxyRequest) invocation.getArgument(0)).body(), LetterFillMlRequest.class);
             String filled = request.templateBody().replace("{{contactFullName}}", "Пётр Петрович");
-            return new AiProxyResponse(200, "application/json", null,
+            return new AiProxyResponse(
+                    200,
+                    "application/json",
+                    null,
                     jsonMapper().writeValueAsBytes(new LetterFillMlResponse("Заполненная тема", filled)));
         });
         when(letterIntegrityValidator.isIntact(any(), any())).thenReturn(true);
@@ -161,33 +181,51 @@ class EmailServiceTest
     }
 
     @Test
-    void listTemplates_exposesOnlyOperatorExtrasPerTemplate()
-    {
-        when(emailTemplateRepository.findAll()).thenReturn(List.of(
-                EmailTemplate.builder().id(1L).code("CALL_MISSED").name("Если не дозвонились")
-                        .subject("Тема").body("Текст").build(),
-                EmailTemplate.builder().id(2L).code("CALL_SUMMARY").name("После звонка")
-                        .subject("Тема").body("Текст").build(),
-                EmailTemplate.builder().id(3L).code("MEETING_AGENDA").name("К встрече")
-                        .subject("Тема").body("Текст").build()));
+    void listTemplates_exposesOnlyOperatorExtrasPerTemplate() {
+        when(emailTemplateRepository.findAll())
+                .thenReturn(List.of(
+                        EmailTemplate.builder()
+                                .id(1L)
+                                .code("CALL_MISSED")
+                                .name("Если не дозвонились")
+                                .subject("Тема")
+                                .body("Текст")
+                                .build(),
+                        EmailTemplate.builder()
+                                .id(2L)
+                                .code("CALL_SUMMARY")
+                                .name("После звонка")
+                                .subject("Тема")
+                                .body("Текст")
+                                .build(),
+                        EmailTemplate.builder()
+                                .id(3L)
+                                .code("MEETING_AGENDA")
+                                .name("К встрече")
+                                .subject("Тема")
+                                .body("Текст")
+                                .build()));
 
         EmailTemplatesResponse response = emailService.listTemplates();
 
         assertEquals(List.of(), response.templates().get(0).extras());
-        assertEquals(List.of("deadline"), response.templates().get(1).extras().stream()
-                .map(EmailExtraResponse::key).toList());
+        assertEquals(
+                List.of("deadline"),
+                response.templates().get(1).extras().stream()
+                        .map(EmailExtraResponse::key)
+                        .toList());
         assertEquals(List.of(), response.templates().get(2).extras());
     }
 
     @Test
-    void createDraft_happyPath_buildsFactsAndSavesPendingDraft()
-    {
+    void createDraft_happyPath_buildsFactsAndSavesPendingDraft() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         EmailTemplate template = callMissedTemplate();
         stubFillFlow(client, operator, template);
 
-        EmailDraftResponse response = emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator);
+        EmailDraftResponse response =
+                emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator);
 
         ArgumentCaptor<AiProxyRequest> mlCaptor = ArgumentCaptor.forClass(AiProxyRequest.class);
         verify(mlServiceClient).exchange(mlCaptor.capture());
@@ -226,8 +264,7 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_blankManager_parsesContactPerson()
-    {
+    void createDraft_blankManager_parsesContactPerson() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator, "  ", "Иванова Анна Сергеевна");
         EmailTemplate template = callMissedTemplate();
@@ -240,8 +277,7 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_blankManagerAndContactPerson_usesFallbackName()
-    {
+    void createDraft_blankManagerAndContactPerson_usesFallbackName() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator, "", "");
         EmailTemplate template = callMissedTemplate();
@@ -254,15 +290,19 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_callSummary_passesManualDeadlineAndIgnoresUnknownExtras()
-    {
+    void createDraft_callSummary_passesManualDeadlineAndIgnoresUnknownExtras() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         EmailTemplate template = callSummaryTemplate();
         stubFillFlow(client, operator, template);
 
-        emailService.createDraft(client.getId(), new EmailDraftCreateRequest("CALL_SUMMARY",
-                "client@example.ru", Map.of("deadline", "до 20 декабря 2026 г.", "unknownKey", "x")), operator);
+        emailService.createDraft(
+                client.getId(),
+                new EmailDraftCreateRequest(
+                        "CALL_SUMMARY",
+                        "client@example.ru",
+                        Map.of("deadline", "до 20 декабря 2026 г.", "unknownKey", "x")),
+                operator);
 
         LetterFillMlRequest sent = capturedFacts();
         assertEquals("до 20 декабря 2026 г.", sent.facts().get("deadline"));
@@ -270,8 +310,7 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_clientWithoutSnapshots_requiresPeriodBeforeMlCall()
-    {
+    void createDraft_clientWithoutSnapshots_requiresPeriodBeforeMlCall() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
@@ -279,7 +318,8 @@ class EmailServiceTest
         when(documentTransferSnapshotRepository.findTopByClientIdOrderBySnapshotDateDescIdDesc(client.getId()))
                 .thenReturn(Optional.empty());
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator));
 
         assertEquals(ErrorCode.EMAIL_EXTRA_REQUIRED, exception.getErrorCode());
@@ -289,27 +329,27 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_adminAllowedForForeignClient()
-    {
+    void createDraft_adminAllowedForForeignClient() {
         User admin = user(1L, "admin", Role.ADMIN);
         Client client = client(user(7L, "operator", Role.OPERATOR));
         EmailTemplate template = callMissedTemplate();
         stubFillFlow(client, admin, template);
 
-        EmailDraftResponse response = emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), admin);
+        EmailDraftResponse response =
+                emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), admin);
 
         assertEquals(EmailDraftStatus.PENDING, response.status());
         verify(emailDraftRepository).save(any(EmailDraft.class));
     }
 
     @Test
-    void createDraft_forbiddenForOperatorWithoutAssignment()
-    {
+    void createDraft_forbiddenForOperatorWithoutAssignment() {
         User actor = user(9L, "other", Role.OPERATOR);
         Client client = client(user(7L, "operator", Role.OPERATOR));
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), actor));
 
         assertEquals(ErrorCode.EMAIL_ACCESS_FORBIDDEN, exception.getErrorCode());
@@ -318,39 +358,40 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_clientNotFound()
-    {
+    void createDraft_clientNotFound() {
         when(clientRepository.findById(404L)).thenReturn(Optional.empty());
 
-        DomainException exception = assertThrows(DomainException.class,
-                () -> emailService.createDraft(404L, callMissedRequest("client@example.ru"), user(7L, "operator", Role.OPERATOR)));
+        DomainException exception = assertThrows(
+                DomainException.class,
+                () -> emailService.createDraft(
+                        404L, callMissedRequest("client@example.ru"), user(7L, "operator", Role.OPERATOR)));
 
         assertEquals(ErrorCode.CLIENT_NOT_FOUND, exception.getErrorCode());
     }
 
     @Test
-    void createDraft_templateNotFound()
-    {
+    void createDraft_templateNotFound() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.empty());
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator));
 
         assertEquals(ErrorCode.EMAIL_TEMPLATE_NOT_FOUND, exception.getErrorCode());
     }
 
     @Test
-    void createDraft_rejectsInvalidRecipient()
-    {
+    void createDraft_rejectsInvalidRecipient() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.of(callMissedTemplate()));
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> emailService.createDraft(client.getId(), callMissedRequest("not-an-email"), operator));
 
         assertEquals(ErrorCode.EMAIL_RECIPIENT_INVALID, exception.getErrorCode());
@@ -359,17 +400,16 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_rejectsNonAsciiRecipient()
-    {
+    void createDraft_rejectsNonAsciiRecipient() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.of(callMissedTemplate()));
 
         List<String> nonAsciiRecipients = List.of("иван@пример.ру", "test@пример.ру", "иван@mail.ru");
-        for (String recipient : nonAsciiRecipients)
-        {
-            DomainException exception = assertThrows(DomainException.class,
+        for (String recipient : nonAsciiRecipients) {
+            DomainException exception = assertThrows(
+                    DomainException.class,
                     () -> emailService.createDraft(client.getId(), callMissedRequest(recipient), operator));
 
             assertEquals(ErrorCode.EMAIL_RECIPIENT_INVALID, exception.getErrorCode());
@@ -379,36 +419,36 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_acceptsAsciiRecipient()
-    {
+    void createDraft_acceptsAsciiRecipient() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         EmailTemplate template = callMissedTemplate();
         stubFillFlow(client, operator, template);
 
-        List<String> asciiRecipients = List.of(
-                "user@example.com", "user.name+tag@mail-server.example.com", "USER@EXAMPLE.COM");
-        for (String recipient : asciiRecipients)
-        {
-            EmailDraftResponse response = emailService.createDraft(client.getId(), callMissedRequest(recipient), operator);
+        List<String> asciiRecipients =
+                List.of("user@example.com", "user.name+tag@mail-server.example.com", "USER@EXAMPLE.COM");
+        for (String recipient : asciiRecipients) {
+            EmailDraftResponse response =
+                    emailService.createDraft(client.getId(), callMissedRequest(recipient), operator);
 
             assertEquals(recipient, response.recipientEmail());
         }
     }
 
     @Test
-    void createDraft_requiresManualExtra_andNamesTheField()
-    {
+    void createDraft_requiresManualExtra_andNamesTheField() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode("CALL_SUMMARY")).thenReturn(Optional.of(callSummaryTemplate()));
         stubSnapshot(client);
 
-        DomainException exception = assertThrows(DomainException.class, () -> emailService.createDraft(
-                client.getId(),
-                new EmailDraftCreateRequest("CALL_SUMMARY", "client@example.ru", Map.of()),
-                operator));
+        DomainException exception = assertThrows(
+                DomainException.class,
+                () -> emailService.createDraft(
+                        client.getId(),
+                        new EmailDraftCreateRequest("CALL_SUMMARY", "client@example.ru", Map.of()),
+                        operator));
 
         assertEquals(ErrorCode.EMAIL_EXTRA_REQUIRED, exception.getErrorCode());
         assertEquals("Required field is missing: Срок передачи документов", exception.getMessage());
@@ -417,17 +457,16 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_mlUnavailable()
-    {
+    void createDraft_mlUnavailable() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.of(callMissedTemplate()));
         stubSnapshot(client);
-        when(mlServiceClient.exchange(any()))
-                .thenThrow(new DomainException(ErrorCode.AI_SERVICE_UNAVAILABLE));
+        when(mlServiceClient.exchange(any())).thenThrow(new DomainException(ErrorCode.AI_SERVICE_UNAVAILABLE));
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator));
 
         assertEquals(ErrorCode.AI_SERVICE_UNAVAILABLE, exception.getErrorCode());
@@ -435,19 +474,23 @@ class EmailServiceTest
     }
 
     @Test
-    void createDraft_integrityFailure_leavesDraftUnsaved()
-    {
+    void createDraft_integrityFailure_leavesDraftUnsaved() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         EmailTemplate template = callMissedTemplate();
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailTemplateRepository.findByCode(template.getCode())).thenReturn(Optional.of(template));
         stubSnapshot(client);
-        when(mlServiceClient.exchange(any())).thenReturn(new AiProxyResponse(200, "application/json", null,
-                jsonMapper().writeValueAsBytes(new LetterFillMlResponse("Правки темы !!!", "Правки тела"))));
+        when(mlServiceClient.exchange(any()))
+                .thenReturn(new AiProxyResponse(
+                        200,
+                        "application/json",
+                        null,
+                        jsonMapper().writeValueAsBytes(new LetterFillMlResponse("Правки темы !!!", "Правки тела"))));
         when(letterIntegrityValidator.isIntact(any(), any())).thenReturn(false);
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> emailService.createDraft(client.getId(), callMissedRequest("client@example.ru"), operator));
 
         assertEquals(ErrorCode.LETTER_FILL_INVALID, exception.getErrorCode());
@@ -455,8 +498,7 @@ class EmailServiceTest
     }
 
     @Test
-    void sendDraft_marksSentAndStampsTime()
-    {
+    void sendDraft_marksSentAndStampsTime() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         EmailDraft draft = draft(client, EmailDraftStatus.PENDING);
@@ -473,15 +515,14 @@ class EmailServiceTest
     }
 
     @Test
-    void sendDraft_rejectsAlreadySentDraft()
-    {
+    void sendDraft_rejectsAlreadySentDraft() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailDraftRepository.findById(10L)).thenReturn(Optional.of(draft(client, EmailDraftStatus.SENT)));
 
-        DomainException exception = assertThrows(DomainException.class,
-                () -> emailService.sendDraft(client.getId(), 10L, operator));
+        DomainException exception =
+                assertThrows(DomainException.class, () -> emailService.sendDraft(client.getId(), 10L, operator));
 
         assertEquals(ErrorCode.EMAIL_DRAFT_ALREADY_SENT, exception.getErrorCode());
         verify(mailSendingService, never()).send(any(), any(), any());
@@ -489,49 +530,59 @@ class EmailServiceTest
     }
 
     @Test
-    void sendDraft_draftOfAnotherClient()
-    {
+    void sendDraft_draftOfAnotherClient() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
-        Client otherClient = Client.builder().id(99L).kcrCode("ZZZ99999").organizationName("Другой").build();
+        Client otherClient = Client.builder()
+                .id(99L)
+                .kcrCode("ZZZ99999")
+                .organizationName("Другой")
+                .build();
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailDraftRepository.findById(10L)).thenReturn(Optional.of(draft(otherClient, EmailDraftStatus.PENDING)));
 
-        DomainException exception = assertThrows(DomainException.class,
-                () -> emailService.sendDraft(client.getId(), 10L, operator));
+        DomainException exception =
+                assertThrows(DomainException.class, () -> emailService.sendDraft(client.getId(), 10L, operator));
 
         assertEquals(ErrorCode.EMAIL_DRAFT_NOT_FOUND, exception.getErrorCode());
         verify(mailSendingService, never()).send(any(), any(), any());
     }
 
     @Test
-    void sendDraft_withoutMailConfigured()
-    {
+    void sendDraft_withoutMailConfigured() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         when(emailDraftRepository.findById(10L)).thenReturn(Optional.of(draft(client, EmailDraftStatus.PENDING)));
         org.mockito.Mockito.doThrow(new DomainException(ErrorCode.MAIL_NOT_CONFIGURED))
-                .when(mailSendingService).send(any(), any(), any());
+                .when(mailSendingService)
+                .send(any(), any(), any());
 
-        DomainException exception = assertThrows(DomainException.class,
-                () -> emailService.sendDraft(client.getId(), 10L, operator));
+        DomainException exception =
+                assertThrows(DomainException.class, () -> emailService.sendDraft(client.getId(), 10L, operator));
 
         assertEquals(ErrorCode.MAIL_NOT_CONFIGURED, exception.getErrorCode());
         verify(emailDraftRepository, never()).save(any(EmailDraft.class));
     }
 
     @Test
-    void listDrafts_returnsNewestFirst_withTemplateNameFallback()
-    {
+    void listDrafts_returnsNewestFirst_withTemplateNameFallback() {
         User operator = user(7L, "operator", Role.OPERATOR);
         Client client = client(operator);
         when(clientRepository.findById(client.getId())).thenReturn(Optional.of(client));
         EmailDraft newest = draft(client, EmailDraftStatus.PENDING);
-        EmailDraft older = EmailDraft.builder().id(4L).client(client).templateCode("MEETING_AGENDA")
-                .recipientEmail("client@example.ru").subject("Старая тема").body("Старый текст")
-                .status(EmailDraftStatus.SENT).createdBy(operator).createdAt(NOW.minusSeconds(60))
-                .sentAt(NOW.minusSeconds(30)).build();
+        EmailDraft older = EmailDraft.builder()
+                .id(4L)
+                .client(client)
+                .templateCode("MEETING_AGENDA")
+                .recipientEmail("client@example.ru")
+                .subject("Старая тема")
+                .body("Старый текст")
+                .status(EmailDraftStatus.SENT)
+                .createdBy(operator)
+                .createdAt(NOW.minusSeconds(60))
+                .sentAt(NOW.minusSeconds(30))
+                .build();
         when(emailDraftRepository.findTop20ByClientIdOrderByCreatedAtDescIdDesc(client.getId()))
                 .thenReturn(List.of(newest, older));
         when(emailTemplateRepository.findByCode("CALL_MISSED")).thenReturn(Optional.empty());
@@ -546,24 +597,28 @@ class EmailServiceTest
         assertEquals(NOW.minusSeconds(30), drafts.get(1).sentAt());
     }
 
-    private LetterFillMlRequest capturedFacts()
-    {
+    private LetterFillMlRequest capturedFacts() {
         ArgumentCaptor<AiProxyRequest> mlCaptor = ArgumentCaptor.forClass(AiProxyRequest.class);
         verify(mlServiceClient).exchange(mlCaptor.capture());
         return jsonMapper().readValue(mlCaptor.getValue().body(), LetterFillMlRequest.class);
     }
 
-    private static String expectedAutoDeadline()
-    {
+    private static String expectedAutoDeadline() {
         LocalDate composeDate = LocalDate.now(ZoneId.of("Europe/Moscow"));
-        return DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru"))
-                .format(composeDate.plusDays(14));
+        return DateTimeFormatter.ofPattern("d MMMM yyyy 'г.'", new Locale("ru")).format(composeDate.plusDays(14));
     }
 
-    private EmailDraft draft(Client client, EmailDraftStatus status)
-    {
-        return EmailDraft.builder().id(10L).client(client).templateCode("CALL_MISSED")
-                .recipientEmail("client@example.ru").subject("Тема письма").body("Текст письма")
-                .status(status).createdBy(user(7L, "operator", Role.OPERATOR)).createdAt(NOW).build();
+    private EmailDraft draft(Client client, EmailDraftStatus status) {
+        return EmailDraft.builder()
+                .id(10L)
+                .client(client)
+                .templateCode("CALL_MISSED")
+                .recipientEmail("client@example.ru")
+                .subject("Тема письма")
+                .body("Текст письма")
+                .status(status)
+                .createdBy(user(7L, "operator", Role.OPERATOR))
+                .createdAt(NOW)
+                .build();
     }
 }

@@ -1,13 +1,12 @@
 package ru.quard0r.kcrbackend.security;
 
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import ru.quard0r.kcrbackend.users.model.User;
-
-import java.time.Instant;
-import java.util.Collection;
-import java.util.List;
 
 public record CustomUserDetails(User user) implements UserDetails {
 

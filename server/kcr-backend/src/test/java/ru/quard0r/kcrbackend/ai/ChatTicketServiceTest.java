@@ -1,17 +1,16 @@
 package ru.quard0r.kcrbackend.ai;
 
-import org.junit.jupiter.api.Test;
-import ru.quard0r.kcrbackend.ai.dto.ChatTicketResponse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+import ru.quard0r.kcrbackend.ai.dto.ChatTicketResponse;
 
 class ChatTicketServiceTest {
 

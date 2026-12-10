@@ -1,10 +1,8 @@
 package ru.quard0r.kcrbackend.snapshots.dto;
 
+import java.time.LocalDate;
 import lombok.Builder;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
-
-import java.time.LocalDate;
-
 
 @Builder
 public record ClientDebtInfo(
@@ -14,10 +12,8 @@ public record ClientDebtInfo(
         DynamicsCategory dynamicsCategory,
         Integer previousNotTransferred,
         String reportingPeriod,
-        LocalDate snapshotDate
-) {
-    public static ClientDebtInfo empty()
-    {
+        LocalDate snapshotDate) {
+    public static ClientDebtInfo empty() {
         return ClientDebtInfo.builder()
                 .totalDocuments(null)
                 .notTransferredDocuments(0)

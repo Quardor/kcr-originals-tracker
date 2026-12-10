@@ -1,8 +1,7 @@
 package ru.quard0r.kcrbackend.imports.parser;
 
-import lombok.Getter;
-
 import java.util.List;
+import lombok.Getter;
 
 @Getter
 public final class ParseResult<T> {

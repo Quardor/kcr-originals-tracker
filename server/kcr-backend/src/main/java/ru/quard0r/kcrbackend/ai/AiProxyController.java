@@ -1,6 +1,7 @@
 package ru.quard0r.kcrbackend.ai;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Arrays;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -21,8 +22,6 @@ import ru.quard0r.kcrbackend.ai.dto.AiProxyResponse;
 import ru.quard0r.kcrbackend.ai.dto.ChatTicketResponse;
 import ru.quard0r.kcrbackend.security.CustomUserDetails;
 
-import java.util.Arrays;
-
 @RestController
 @RequestMapping("/api/v1/ai")
 @RequiredArgsConstructor
@@ -31,41 +30,52 @@ public class AiProxyController {
     private final AiProxyService aiProxyService;
 
     @GetMapping("/clients/{clientId}/brief")
-    public ResponseEntity<byte[]> clientBrief(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                              HttpServletRequest request,
-                                              @PathVariable long clientId)
-    {
+    public ResponseEntity<byte[]> clientBrief(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            HttpServletRequest request,
+            @PathVariable long clientId) {
         return forwardGet("/clients/" + clientId + "/brief", userDetails, request);
     }
 
     @PostMapping("/prioritize")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<byte[]> prioritize(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                            HttpServletRequest request,
-                                            @RequestBody(required = false) byte[] body)
-    {
+    public ResponseEntity<byte[]> prioritize(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            HttpServletRequest request,
+            @RequestBody(required = false) byte[] body) {
         return forwardPost("/prioritize", userDetails, request, body);
     }
 
     @PostMapping("/chat/ticket")
-    public ResponseEntity<ChatTicketResponse> issueChatTicket(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                                              @RequestHeader(HttpHeaders.AUTHORIZATION)
-                                                              String authorization)
-    {
+    public ResponseEntity<ChatTicketResponse> issueChatTicket(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
         return ResponseEntity.ok(aiProxyService.issueChatTicket(bearerToken(authorization)));
     }
 
     private ResponseEntity<byte[]> forwardGet(String path, CustomUserDetails userDetails, HttpServletRequest request) {
-        AiProxyRequest aiRequest = new AiProxyRequest(HttpMethod.GET.name(), path, queryParams(request), null, null,
-                userDetails.user().getId(), userDetails.user().getRole().name(),
+        AiProxyRequest aiRequest = new AiProxyRequest(
+                HttpMethod.GET.name(),
+                path,
+                queryParams(request),
+                null,
+                null,
+                userDetails.user().getId(),
+                userDetails.user().getRole().name(),
                 request.getHeader(HttpHeaders.AUTHORIZATION));
         return respond(aiProxyService.forward(aiRequest));
     }
 
-    private ResponseEntity<byte[]> forwardPost(String path, CustomUserDetails userDetails,
-                                               HttpServletRequest request, byte[] body) {
-        AiProxyRequest aiRequest = new AiProxyRequest(HttpMethod.POST.name(), path, queryParams(request),
-                request.getContentType(), body, userDetails.user().getId(), userDetails.user().getRole().name(),
+    private ResponseEntity<byte[]> forwardPost(
+            String path, CustomUserDetails userDetails, HttpServletRequest request, byte[] body) {
+        AiProxyRequest aiRequest = new AiProxyRequest(
+                HttpMethod.POST.name(),
+                path,
+                queryParams(request),
+                request.getContentType(),
+                body,
+                userDetails.user().getId(),
+                userDetails.user().getRole().name(),
                 request.getHeader(HttpHeaders.AUTHORIZATION));
         return respond(aiProxyService.forward(aiRequest));
     }

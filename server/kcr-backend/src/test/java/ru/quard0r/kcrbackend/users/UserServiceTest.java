@@ -1,5 +1,13 @@
 package ru.quard0r.kcrbackend.users;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -14,14 +22,6 @@ import ru.quard0r.kcrbackend.users.dto.UserResponse;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -45,10 +45,16 @@ class UserServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         UserResponse response = userService.create(new UserCreateRequest(
-                "  NewOp ", RAW_PASSWORD, "  \u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440  ", " new@mail.com ", null));
+                "  NewOp ",
+                RAW_PASSWORD,
+                "  \u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440  ",
+                " new@mail.com ",
+                null));
 
         assertEquals("newop", response.username());
-        assertEquals("\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440", response.displayName());
+        assertEquals(
+                "\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440",
+                response.displayName());
         assertEquals(Role.OPERATOR, response.role());
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
@@ -56,7 +62,9 @@ class UserServiceTest {
         User saved = captor.getValue();
         assertEquals("newop", saved.getUsername());
         assertEquals(HASHED_PASSWORD, saved.getPassword());
-        assertEquals("\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440", saved.getDisplayName());
+        assertEquals(
+                "\u041d\u043e\u0432\u044b\u0439 \u043e\u043f\u0435\u0440\u0430\u0442\u043e\u0440",
+                saved.getDisplayName());
         assertEquals("new@mail.com", saved.getEmail());
         assertEquals(Role.OPERATOR, saved.getRole());
     }
@@ -77,7 +85,8 @@ class UserServiceTest {
     void createRejectsTakenUsername() {
         when(userRepository.existsByUsername("taken")).thenReturn(true);
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> userService.create(new UserCreateRequest(
                         "taken", RAW_PASSWORD, "\u041e\u043f\u0435\u0440\u0430\u0442\u043e\u0440", null, null)));
         assertEquals(ErrorCode.USERNAME_ALREADY_TAKEN, exception.getErrorCode());
@@ -89,9 +98,14 @@ class UserServiceTest {
         when(userRepository.existsByUsername("newop")).thenReturn(false);
         when(userRepository.existsByEmail("taken@mail.com")).thenReturn(true);
 
-        DomainException exception = assertThrows(DomainException.class,
+        DomainException exception = assertThrows(
+                DomainException.class,
                 () -> userService.create(new UserCreateRequest(
-                        "newop", RAW_PASSWORD, "\u041e\u043f\u0435\u0440\u0430\u0442\u043e\u0440", "taken@mail.com", null)));
+                        "newop",
+                        RAW_PASSWORD,
+                        "\u041e\u043f\u0435\u0440\u0430\u0442\u043e\u0440",
+                        "taken@mail.com",
+                        null)));
         assertEquals(ErrorCode.EMAIL_ALREADY_TAKEN, exception.getErrorCode());
         verify(userRepository, never()).save(any());
     }
@@ -102,7 +116,8 @@ class UserServiceTest {
         when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(HASHED_PASSWORD);
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        userService.create(new UserCreateRequest("newop", RAW_PASSWORD, "\u041e\u043f\u0435\u0440\u0430\u0442\u043e\u0440", "   ", null));
+        userService.create(new UserCreateRequest(
+                "newop", RAW_PASSWORD, "\u041e\u043f\u0435\u0440\u0430\u0442\u043e\u0440", "   ", null));
 
         verify(userRepository, never()).existsByEmail(any());
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);

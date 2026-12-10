@@ -1,5 +1,7 @@
 package ru.quard0r.kcrbackend.auth;
 
+import java.time.Duration;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -7,9 +9,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.quard0r.kcrbackend.users.model.User;
 import ru.quard0r.kcrbackend.users.repository.UserRepository;
-
-import java.time.Duration;
-import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -25,8 +24,8 @@ public class AccountLockoutService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void registerFailedLogin(String username) {
-        userRepository.registerFailedLogin(username, maxFailedAttempts,
-                Instant.now().plus(lockDuration));
+        userRepository.registerFailedLogin(
+                username, maxFailedAttempts, Instant.now().plus(lockDuration));
     }
 
     public void resetFailedLogins(User user) {

@@ -1,5 +1,16 @@
 package ru.quard0r.kcrbackend.clients;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,17 +29,6 @@ import ru.quard0r.kcrbackend.security.CustomUserDetails;
 import ru.quard0r.kcrbackend.users.model.Role;
 import ru.quard0r.kcrbackend.users.model.User;
 
-import static org.hamcrest.Matchers.containsString;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @ExtendWith(MockitoExtension.class)
 class ClientReleaseByUserControllerTest {
 
@@ -43,10 +43,13 @@ class ClientReleaseByUserControllerTest {
     private MockMvc mockMvc;
 
     @BeforeEach
-    void setUp()
-    {
-        admin = User.builder().id(1L).username("admin").displayName("\u0410\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440")
-                .role(Role.ADMIN).build();
+    void setUp() {
+        admin = User.builder()
+                .id(1L)
+                .username("admin")
+                .displayName("\u0410\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440")
+                .role(Role.ADMIN)
+                .build();
         userDetails = new CustomUserDetails(admin);
         mockMvc = MockMvcBuilders.standaloneSetup(clientController)
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -54,13 +57,15 @@ class ClientReleaseByUserControllerTest {
     }
 
     @Test
-    void releaseByUserDelegatesToServiceWithAuthenticatedAdminAndReturnsCount()
-    {
+    void releaseByUserDelegatesToServiceWithAuthenticatedAdminAndReturnsCount() {
         when(clientService.releaseByUser(any(ReleaseByUserRequest.class), any(User.class)))
-                .thenReturn(ReleaseByUserResponse.builder().userId(7L).releasedCount(3).build());
+                .thenReturn(ReleaseByUserResponse.builder()
+                        .userId(7L)
+                        .releasedCount(3)
+                        .build());
 
-        ResponseEntity<ReleaseByUserResponse> result = clientController.releaseByUser(
-                new ReleaseByUserRequest(7L), userDetails);
+        ResponseEntity<ReleaseByUserResponse> result =
+                clientController.releaseByUser(new ReleaseByUserRequest(7L), userDetails);
 
         assertEquals(200, result.getStatusCode().value());
         assertEquals(7L, result.getBody().userId());
@@ -74,8 +79,7 @@ class ClientReleaseByUserControllerTest {
     }
 
     @Test
-    void releaseByUserRejectsMissingUserIdWithValidationFailed() throws Exception
-    {
+    void releaseByUserRejectsMissingUserIdWithValidationFailed() throws Exception {
         mockMvc.perform(post("/api/v1/clients/release-by-user")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))

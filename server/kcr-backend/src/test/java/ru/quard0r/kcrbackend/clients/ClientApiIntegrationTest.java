@@ -1,15 +1,15 @@
 package ru.quard0r.kcrbackend.clients;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -20,17 +20,16 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.matchesPattern;
-import static org.hamcrest.Matchers.not;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -67,7 +66,7 @@ class ClientApiIntegrationTest {
     void clientApiFlow() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String kcrCode = "kcr_it_" + suffix;
-        Long clientId = insertClient(kcrCode, "IT Organization", "VIP", new String[]{"VIP"});
+        Long clientId = insertClient(kcrCode, "IT Organization", "VIP", new String[] {"VIP"});
 
         String operatorToken = registerAndLogin("itop-" + suffix, false);
         String adminToken = registerAndLogin("itadm-" + suffix, true);
@@ -76,79 +75,86 @@ class ClientApiIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(content().string(containsString("\"code\":\"AUTHENTICATION_REQUIRED\"")))
-                .andExpect(content().string(matchesPattern(
-                        ".*\"timestamp\":\"\\d{4}-\\d{2}-\\d{2}T[^\"]+\".*")));
+                .andExpect(content().string(matchesPattern(".*\"timestamp\":\"\\d{4}-\\d{2}-\\d{2}T[^\"]+\".*")));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix)
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", "%")
+        mockMvc.perform(get("/api/v1/clients").param("search", "%").header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(kcrCode))));
+
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", "%999%")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", "%999%")
-                        .header("Authorization", "Bearer " + operatorToken))
-                .andExpect(status().isOk())
-                .andExpect(content().string(not(containsString(kcrCode))));
-
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "VIP")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
+                        .param("clientTypes", "VIP")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "NEWCOMER")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
+                        .param("clientTypes", "NEWCOMER")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "VIP,NEWCOMER")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
+                        .param("clientTypes", "VIP,NEWCOMER")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("flag", "VIP")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
+                        .param("flag", "VIP")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("flag", "INTEGRATOR")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
+                        .param("flag", "INTEGRATOR")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(kcrCode))));
 
-        mockMvc.perform(get("/api/v1/clients").param("clientTypes", "BOGUS")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("clientTypes", "BOGUS")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isBadRequest());
 
-        mockMvc.perform(get("/api/v1/clients").param("sortBy", "password")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("sortBy", "password")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isBadRequest());
 
-        mockMvc.perform(get("/api/v1/clients").param("page", "-1")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/clients").param("page", "-1").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
 
-        mockMvc.perform(get("/api/v1/clients").param("size", "101")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/clients").param("size", "101").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
 
-        mockMvc.perform(get("/api/v1/clients").param("size", "100")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/clients").param("size", "100").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/v1/clients/" + clientId)
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/clients/" + clientId).header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)))
                 .andExpect(content().string(containsString("IT Organization")));
 
-        mockMvc.perform(get("/api/v1/clients/999999999")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/clients/999999999").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isNotFound());
 
         insertSnapshot(clientId, "2025 год", LocalDate.of(2026, 1, 15), 8, 2);
@@ -229,7 +235,8 @@ class ClientApiIntegrationTest {
                 .andExpect(content().string(containsString("Created Organization")));
         rememberCreatedClient(kcrCode);
 
-        mockMvc.perform(get("/api/v1/clients").param("search", kcrCode.substring(3))
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", kcrCode.substring(3))
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(kcrCode)));
@@ -243,8 +250,7 @@ class ClientApiIntegrationTest {
         mockMvc.perform(post("/api/v1/clients")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kcrCode\":\"ITE99999\",\"inn\":\"123456789012\","
-                                + "\"organizationName\":\"\"}"))
+                        .content("{\"kcrCode\":\"ITE99999\",\"inn\":\"123456789012\"," + "\"organizationName\":\"\"}"))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/v1/clients")
@@ -294,8 +300,7 @@ class ClientApiIntegrationTest {
                 .andExpect(content().string(containsString("contact@mail.com")));
         rememberCreatedClient(kcrCode);
 
-        Long clientId = jdbcTemplate.queryForObject(
-                "SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
+        Long clientId = jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
         assertEquals("contact@mail.com", contactEmail(clientId));
 
         mockMvc.perform(patch("/api/v1/clients/" + clientId)
@@ -337,18 +342,20 @@ class ClientApiIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String operatorToken = registerAndLogin("itflt-op-" + suffix, false);
 
-        Long storedNewcomer = insertFreshClient("ITF" + suffix + "1",
-                Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
+        Long storedNewcomer = insertFreshClient(
+                "ITF" + suffix + "1", Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
         insertClientType(storedNewcomer, "NEWCOMER");
-        Long autoByWorkStartDate = insertFreshClient("ITF" + suffix + "2",
-                Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
+        Long autoByWorkStartDate = insertFreshClient(
+                "ITF" + suffix + "2", Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
         insertClientType(autoByWorkStartDate, "VIP");
         setWorkStartDate(autoByWorkStartDate, LocalDate.now().minusMonths(5));
         Long autoByCreatedAt = insertFreshClient("ITF" + suffix + "3", Timestamp.from(Instant.now()));
-        Long oldWithoutTypes = insertFreshClient("ITF" + suffix + "4",
-                Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
+        Long oldWithoutTypes = insertFreshClient(
+                "ITF" + suffix + "4", Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "NEWCOMER")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
+                        .param("clientTypes", "NEWCOMER")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("ITF" + suffix + "1")))
@@ -356,7 +363,9 @@ class ClientApiIntegrationTest {
                 .andExpect(content().string(containsString("ITF" + suffix + "3")))
                 .andExpect(content().string(not(containsString("ITF" + suffix + "4"))));
 
-        mockMvc.perform(get("/api/v1/clients").param("search", suffix).param("clientTypes", "VIP,TECH_PARTNER")
+        mockMvc.perform(get("/api/v1/clients")
+                        .param("search", suffix)
+                        .param("clientTypes", "VIP,TECH_PARTNER")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("ITF" + suffix + "2")))
@@ -364,8 +373,7 @@ class ClientApiIntegrationTest {
                 .andExpect(content().string(not(containsString("ITF" + suffix + "3"))))
                 .andExpect(content().string(not(containsString("ITF" + suffix + "4"))));
 
-        mockMvc.perform(get("/api/v1/clients/" + storedNewcomer)
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/clients/" + storedNewcomer).header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("\"isNewcomer\":false")))
                 .andExpect(content().string(containsString("\"clientTypes\":[\"NEWCOMER\"]")));
@@ -374,7 +382,10 @@ class ClientApiIntegrationTest {
     private Long insertClient(String kcrCode, String organizationName, String clientType, String[] flags) {
         jdbcTemplate.update(
                 "INSERT INTO clients (kcr_code, inn, organization_name, flags, created_at) VALUES (?, ?, ?, ?, ?)",
-                kcrCode, "123456789012", organizationName, flags,
+                kcrCode,
+                "123456789012",
+                organizationName,
+                flags,
                 java.sql.Timestamp.from(Instant.now().minus(Duration.ofDays(365))));
         if (clientType != null) {
             jdbcTemplate.update(
@@ -402,31 +413,45 @@ class ClientApiIntegrationTest {
     }
 
     private void rememberCreatedClient(String kcrCode) {
-        createdClientIds.add(jdbcTemplate.queryForObject(
-                "SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode));
+        createdClientIds.add(
+                jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode));
     }
 
     private Long insertFreshClient(String kcrCode, Timestamp createdAt) {
         jdbcTemplate.update(
                 "INSERT INTO clients (kcr_code, inn, organization_name, created_at) VALUES (?, ?, ?, ?)",
-                kcrCode, "123456789012", "Client Types Filter Organization", createdAt);
+                kcrCode,
+                "123456789012",
+                "Client Types Filter Organization",
+                createdAt);
         Long clientId = jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
         createdClientIds.add(clientId);
         return clientId;
     }
 
-    private void insertSnapshot(Long clientId, String reportingPeriod, LocalDate snapshotDate,
-                                Integer totalDocuments, int notTransferredDocuments) {
+    private void insertSnapshot(
+            Long clientId,
+            String reportingPeriod,
+            LocalDate snapshotDate,
+            Integer totalDocuments,
+            int notTransferredDocuments) {
         jdbcTemplate.update(
                 "INSERT INTO document_transfer_snapshots "
                         + "(client_id, reporting_period, snapshot_date, total_documents, not_transferred_documents) "
                         + "VALUES (?, ?, ?, ?, ?)",
-                clientId, reportingPeriod, snapshotDate, totalDocuments, notTransferredDocuments);
+                clientId,
+                reportingPeriod,
+                snapshotDate,
+                totalDocuments,
+                notTransferredDocuments);
     }
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username,
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
                 promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -437,8 +462,7 @@ class ClientApiIntegrationTest {
     }
 
     private String inn(Long clientId) {
-        return jdbcTemplate.queryForObject(
-                "SELECT inn FROM clients WHERE id = ?", String.class, clientId);
+        return jdbcTemplate.queryForObject("SELECT inn FROM clients WHERE id = ?", String.class, clientId);
     }
 
     private String organizationName(Long clientId) {
@@ -447,18 +471,15 @@ class ClientApiIntegrationTest {
     }
 
     private String manager(Long clientId) {
-        return jdbcTemplate.queryForObject(
-                "SELECT manager FROM clients WHERE id = ?", String.class, clientId);
+        return jdbcTemplate.queryForObject("SELECT manager FROM clients WHERE id = ?", String.class, clientId);
     }
 
     private String contactEmail(Long clientId) {
-        return jdbcTemplate.queryForObject(
-                "SELECT contact_email FROM clients WHERE id = ?", String.class, clientId);
+        return jdbcTemplate.queryForObject("SELECT contact_email FROM clients WHERE id = ?", String.class, clientId);
     }
 
     private String kcrCode(Long clientId) {
-        return jdbcTemplate.queryForObject(
-                "SELECT kcr_code FROM clients WHERE id = ?", String.class, clientId);
+        return jdbcTemplate.queryForObject("SELECT kcr_code FROM clients WHERE id = ?", String.class, clientId);
     }
 
     private String extractField(String json, String field) {

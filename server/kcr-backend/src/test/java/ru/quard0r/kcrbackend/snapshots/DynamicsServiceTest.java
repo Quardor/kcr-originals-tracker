@@ -1,5 +1,13 @@
 package ru.quard0r.kcrbackend.snapshots;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.quard0r.kcrbackend.clients.model.Client;
@@ -7,28 +15,16 @@ import ru.quard0r.kcrbackend.snapshots.dto.ClientDebtInfo;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-
-class DynamicsServiceTest
-{
+class DynamicsServiceTest {
     private DynamicsService dynamicsService;
 
     @BeforeEach
-    void setUp()
-    {
+    void setUp() {
         dynamicsService = new DynamicsService();
     }
 
     @Test
-    void classify_noDebt_whenNotTransferredIsZero()
-    {
+    void classify_noDebt_whenNotTransferredIsZero() {
         DocumentTransferSnapshot s = DocumentTransferSnapshot.builder()
                 .id(1L)
                 .reportingPeriod("2026-Q1")
@@ -42,8 +38,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_newcomerRisk_whenClientCreatedLessThan6MonthsBeforeSnapshot()
-    {
+    void classify_newcomerRisk_whenClientCreatedLessThan6MonthsBeforeSnapshot() {
         Instant createdAt = LocalDate.of(2026, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -58,8 +53,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_firstOccurrence_whenNoPriorDebtExisted()
-    {
+    void classify_firstOccurrence_whenNoPriorDebtExisted() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -81,8 +75,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_decreasing_whenDebtIsLowerThanPreviousSnapshot()
-    {
+    void classify_decreasing_whenDebtIsLowerThanPreviousSnapshot() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -104,8 +97,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_reappeared_whenDebtExistedWasRepaidAndAppearedAgain()
-    {
+    void classify_reappeared_whenDebtExistedWasRepaidAndAppearedAgain() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -134,8 +126,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_persistent_whenEarlierPeriodDebtNeverShownRepaid()
-    {
+    void classify_persistent_whenEarlierPeriodDebtNeverShownRepaid() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -164,8 +155,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_reappeared_whenPriorPeriodFinalStateWasZero()
-    {
+    void classify_reappeared_whenPriorPeriodFinalStateWasZero() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -194,8 +184,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_reappeared_whenCycleCompletedWithinSamePeriod()
-    {
+    void classify_reappeared_whenCycleCompletedWithinSamePeriod() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -217,8 +206,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_carriedDebtKeepsPersistent_untilSamePeriodDebtDecreases()
-    {
+    void classify_carriedDebtKeepsPersistent_untilSamePeriodDebtDecreases() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -249,17 +237,17 @@ class DynamicsServiceTest
                 .notTransferredDocuments(3)
                 .build();
 
-        assertEquals(DynamicsCategory.PERSISTENT,
-                dynamicsService.classifySnapshot(List.of(s1, s2), oldClientCreatedAt));
-        assertEquals(DynamicsCategory.PERSISTENT,
-                dynamicsService.classifySnapshot(List.of(s1, s2, s3), oldClientCreatedAt));
-        assertEquals(DynamicsCategory.DECREASING,
+        assertEquals(
+                DynamicsCategory.PERSISTENT, dynamicsService.classifySnapshot(List.of(s1, s2), oldClientCreatedAt));
+        assertEquals(
+                DynamicsCategory.PERSISTENT, dynamicsService.classifySnapshot(List.of(s1, s2, s3), oldClientCreatedAt));
+        assertEquals(
+                DynamicsCategory.DECREASING,
                 dynamicsService.classifySnapshot(List.of(s1, s2, s3, s4), oldClientCreatedAt));
     }
 
     @Test
-    void classify_ordersBySnapshotDateRatherThanImportOrder()
-    {
+    void classify_ordersBySnapshotDateRatherThanImportOrder() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot q1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -276,18 +264,15 @@ class DynamicsServiceTest
                 .notTransferredDocuments(3)
                 .build();
 
-        DynamicsCategory importedLast = dynamicsService.classifySnapshot(
-                List.of(q2Second, q1), oldClientCreatedAt);
-        DynamicsCategory importedFirst = dynamicsService.classifySnapshot(
-                List.of(q1, q2Second), oldClientCreatedAt);
+        DynamicsCategory importedLast = dynamicsService.classifySnapshot(List.of(q2Second, q1), oldClientCreatedAt);
+        DynamicsCategory importedFirst = dynamicsService.classifySnapshot(List.of(q1, q2Second), oldClientCreatedAt);
 
         assertEquals(DynamicsCategory.FIRST_OCCURRENCE, importedLast);
         assertEquals(DynamicsCategory.PERSISTENT, importedFirst);
     }
 
     @Test
-    void classify_persistent_whenDebtCarriedOverFromEarlierPeriodWithoutDecreasing()
-    {
+    void classify_persistent_whenDebtCarriedOverFromEarlierPeriodWithoutDecreasing() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -309,8 +294,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_unchangedOrGrowing_whenDebtSameOrGrewInSamePeriod()
-    {
+    void classify_unchangedOrGrowing_whenDebtSameOrGrewInSamePeriod() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -332,8 +316,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_comparesOnlySnapshotsOfSamePeriod_whenPeriodsInterleave()
-    {
+    void classify_comparesOnlySnapshotsOfSamePeriod_whenPeriodsInterleave() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot q1April = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -364,18 +347,17 @@ class DynamicsServiceTest
                 .notTransferredDocuments(7)
                 .build();
 
-        DynamicsCategory q2Category = dynamicsService.classifySnapshot(
-                List.of(q1April, q2April, q1May, q2May), oldClientCreatedAt);
-        DynamicsCategory q1Category = dynamicsService.classifySnapshot(
-                List.of(q1April, q2April, q2May, q1May), oldClientCreatedAt);
+        DynamicsCategory q2Category =
+                dynamicsService.classifySnapshot(List.of(q1April, q2April, q1May, q2May), oldClientCreatedAt);
+        DynamicsCategory q1Category =
+                dynamicsService.classifySnapshot(List.of(q1April, q2April, q2May, q1May), oldClientCreatedAt);
 
         assertEquals(DynamicsCategory.REAPPEARED, q2Category);
         assertEquals(DynamicsCategory.DECREASING, q1Category);
     }
 
     @Test
-    void classify_treatsPeriodNamesDifferingOnlyByCaseAsSamePeriod()
-    {
+    void classify_treatsPeriodNamesDifferingOnlyByCaseAsSamePeriod() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -397,8 +379,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_persistent_whenDebtOnlyInPeriodDifferingBeyondCase()
-    {
+    void classify_persistent_whenDebtOnlyInPeriodDifferingBeyondCase() {
         Instant oldClientCreatedAt = LocalDate.of(2020, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s1 = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -420,8 +401,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_notNewcomer_whenSnapshotDatedBeforeClientCreation()
-    {
+    void classify_notNewcomer_whenSnapshotDatedBeforeClientCreation() {
         Instant createdAt = LocalDate.of(2026, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC);
         DocumentTransferSnapshot s = DocumentTransferSnapshot.builder()
                 .id(1L)
@@ -432,13 +412,11 @@ class DynamicsServiceTest
                 .build();
 
         assertFalse(DynamicsService.isNewcomer(createdAt, LocalDate.of(2025, 11, 15)));
-        assertEquals(DynamicsCategory.FIRST_OCCURRENCE,
-                dynamicsService.classifySnapshot(List.of(s), createdAt));
+        assertEquals(DynamicsCategory.FIRST_OCCURRENCE, dynamicsService.classifySnapshot(List.of(s), createdAt));
     }
 
     @Test
-    void getClientDebtInfo_previousNotTransferredComesFromSamePeriodSnapshot()
-    {
+    void getClientDebtInfo_previousNotTransferredComesFromSamePeriodSnapshot() {
         Client client = Client.builder()
                 .id(100L)
                 .kcrCode("ABC12345")
@@ -474,8 +452,7 @@ class DynamicsServiceTest
                 .notTransferredDocuments(7)
                 .build();
 
-        ClientDebtInfo debtInfo =
-                dynamicsService.getClientDebtInfo(client, List.of(q1April, q2April, q1May, q2May));
+        ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, List.of(q1April, q2April, q1May, q2May));
 
         assertEquals(0, debtInfo.previousNotTransferred());
         assertEquals(DynamicsCategory.REAPPEARED, debtInfo.dynamicsCategory());
@@ -483,8 +460,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void getClientDebtInfo_calculatesCorrectValues()
-    {
+    void getClientDebtInfo_calculatesCorrectValues() {
         Client client = Client.builder()
                 .id(100L)
                 .kcrCode("ABC12345")
@@ -516,8 +492,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void getClientDebtInfo_handlesEmptySnapshots()
-    {
+    void getClientDebtInfo_handlesEmptySnapshots() {
         Client client = Client.builder().id(100L).build();
         ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, List.of());
 
@@ -527,8 +502,7 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_newcomerRiskWhenWorkStartDateIsFiveMonthsAnd29DaysBeforeSnapshot()
-    {
+    void classify_newcomerRiskWhenWorkStartDateIsFiveMonthsAnd29DaysBeforeSnapshot() {
         Client client = Client.builder()
                 .id(100L)
                 .workStartDate(LocalDate.of(2025, 10, 17))
@@ -536,13 +510,13 @@ class DynamicsServiceTest
                 .build();
         DocumentTransferSnapshot s = debtSnapshot();
 
-        assertEquals(DynamicsCategory.NEWCOMER_RISK,
+        assertEquals(
+                DynamicsCategory.NEWCOMER_RISK,
                 dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
     }
 
     @Test
-    void classify_notNewcomerWhenWorkStartDateIsExactlySixMonthsBeforeSnapshot()
-    {
+    void classify_notNewcomerWhenWorkStartDateIsExactlySixMonthsBeforeSnapshot() {
         Client client = Client.builder()
                 .id(100L)
                 .workStartDate(LocalDate.of(2025, 10, 15))
@@ -550,7 +524,8 @@ class DynamicsServiceTest
                 .build();
         DocumentTransferSnapshot s = debtSnapshot();
 
-        assertEquals(DynamicsCategory.FIRST_OCCURRENCE,
+        assertEquals(
+                DynamicsCategory.FIRST_OCCURRENCE,
                 dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
         assertFalse(DynamicsService.isNewcomer(
                 NewcomerPolicy.startInstant(client.getWorkStartDate(), client.getCreatedAt()),
@@ -558,21 +533,20 @@ class DynamicsServiceTest
     }
 
     @Test
-    void classify_fallsBackToCreatedAtWhenWorkStartDateMissing()
-    {
+    void classify_fallsBackToCreatedAtWhenWorkStartDateMissing() {
         Client client = Client.builder()
                 .id(100L)
                 .createdAt(LocalDate.of(2026, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC))
                 .build();
         DocumentTransferSnapshot s = debtSnapshot();
 
-        assertEquals(DynamicsCategory.NEWCOMER_RISK,
+        assertEquals(
+                DynamicsCategory.NEWCOMER_RISK,
                 dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
     }
 
     @Test
-    void classify_prefersWorkStartDateOverCreated_at()
-    {
+    void classify_prefersWorkStartDateOverCreated_at() {
         Client client = Client.builder()
                 .id(100L)
                 .workStartDate(LocalDate.of(2020, 1, 1))
@@ -580,12 +554,12 @@ class DynamicsServiceTest
                 .build();
         DocumentTransferSnapshot s = debtSnapshot();
 
-        assertEquals(DynamicsCategory.FIRST_OCCURRENCE,
+        assertEquals(
+                DynamicsCategory.FIRST_OCCURRENCE,
                 dynamicsService.getClientDebtInfo(client, List.of(s)).dynamicsCategory());
     }
 
-    private DocumentTransferSnapshot debtSnapshot()
-    {
+    private DocumentTransferSnapshot debtSnapshot() {
         return DocumentTransferSnapshot.builder()
                 .id(1L)
                 .reportingPeriod("2026-Q1")

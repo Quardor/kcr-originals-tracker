@@ -1,5 +1,23 @@
 package ru.quard0r.kcrbackend.ai;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -20,33 +38,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.matchesPattern;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
 class AiProxyIntegrationTest {
 
-    private static final Pattern ACCESS_TOKEN_PATTERN =
-            Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
-    private static final AtomicReference<Function<RecordedRequest, MockResponse>> mlBehaviour =
-            new AtomicReference<>();
+    private static final Pattern ACCESS_TOKEN_PATTERN = Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
+    private static final AtomicReference<Function<RecordedRequest, MockResponse>> mlBehaviour = new AtomicReference<>();
     private static final MockWebServer ml = new MockWebServer();
 
     @Autowired
@@ -98,8 +95,7 @@ class AiProxyIntegrationTest {
     }
 
     private static void drainMlRequests() throws InterruptedException {
-        while (ml.takeRequest(100, TimeUnit.MILLISECONDS) != null) {
-        }
+        while (ml.takeRequest(100, TimeUnit.MILLISECONDS) != null) {}
     }
 
     @Test
@@ -110,8 +106,7 @@ class AiProxyIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(containsString("AUTHENTICATION_REQUIRED")));
 
-        mockMvc.perform(post("/api/v1/ai/chat/ticket"))
-                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/ai/chat/ticket")).andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/ai/prioritize")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -127,8 +122,7 @@ class AiProxyIntegrationTest {
         String operatorToken = registerAndLogin(username, false);
         mlBehaviour.set(request -> json(200, "{\"total\":3}"));
 
-        mockMvc.perform(get("/api/v1/ai/clients/42/brief")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("{\"total\":3}"));
@@ -183,7 +177,8 @@ class AiProxyIntegrationTest {
     @Test
     void mlErrorsKeepTheirStatusAndContract() throws Exception {
         String adminToken = registerAndLogin("ai-err-" + suffix(), true);
-        mlBehaviour.set(request -> json(400,
+        mlBehaviour.set(request -> json(
+                400,
                 "{\"code\":\"VALIDATION_FAILED\",\"message\":\"prompt: String should have at least 1 character\"}"));
 
         mockMvc.perform(post("/api/v1/ai/prioritize")
@@ -193,8 +188,8 @@ class AiProxyIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("\"code\":\"VALIDATION_FAILED\"")));
 
-        mlBehaviour.set(request -> json(504,
-                "{\"code\":\"LLM_TIMEOUT\",\"message\":\"LLM provider did not respond in time\"}"));
+        mlBehaviour.set(request ->
+                json(504, "{\"code\":\"LLM_TIMEOUT\",\"message\":\"LLM provider did not respond in time\"}"));
 
         mockMvc.perform(post("/api/v1/ai/prioritize")
                         .header("Authorization", "Bearer " + adminToken)
@@ -208,19 +203,17 @@ class AiProxyIntegrationTest {
     void userRejectionPassesThroughButServiceRejectionIsAnOutage() throws Exception {
         String operatorToken = registerAndLogin("ai-rej-" + suffix(), false);
 
-        mlBehaviour.set(request -> json(401,
-                "{\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"kcr-backend rejected the token\"}"));
+        mlBehaviour.set(request ->
+                json(401, "{\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"kcr-backend rejected the token\"}"));
 
-        mockMvc.perform(get("/api/v1/ai/clients/42/brief")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(containsString("\"code\":\"AUTHENTICATION_REQUIRED\"")));
 
-        mlBehaviour.set(request -> json(401,
-                "{\"code\":\"INTERNAL_TOKEN_REJECTED\",\"message\":\"Internal service authentication failed\"}"));
+        mlBehaviour.set(request -> json(
+                401, "{\"code\":\"INTERNAL_TOKEN_REJECTED\",\"message\":\"Internal service authentication failed\"}"));
 
-        mockMvc.perform(get("/api/v1/ai/clients/42/brief")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(content().string(containsString("\"code\":\"AI_SERVICE_UNAVAILABLE\"")));
     }
@@ -230,8 +223,7 @@ class AiProxyIntegrationTest {
         String operatorToken = registerAndLogin("ai-out-" + suffix(), false);
         mlBehaviour.set(request -> new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START));
 
-        mockMvc.perform(get("/api/v1/ai/clients/42/brief")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/ai/clients/42/brief").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(content().string(containsString("\"code\":\"AI_SERVICE_UNAVAILABLE\"")));
     }
@@ -241,8 +233,7 @@ class AiProxyIntegrationTest {
         String operatorToken = registerAndLogin("ai-404-" + suffix(), false);
         int requestsBefore = ml.getRequestCount();
 
-        mockMvc.perform(get("/api/v1/ai/unknown")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(get("/api/v1/ai/unknown").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(containsString("\"code\":\"RESOURCE_NOT_FOUND\"")));
 
@@ -253,8 +244,7 @@ class AiProxyIntegrationTest {
     void chatTicketIsIssuedToAnyAuthenticatedUser() throws Exception {
         String operatorToken = registerAndLogin("ai-tkt-" + suffix(), false);
 
-        mockMvc.perform(post("/api/v1/ai/chat/ticket")
-                        .header("Authorization", "Bearer " + operatorToken))
+        mockMvc.perform(post("/api/v1/ai/chat/ticket").header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.expiresInSeconds").value(30))
                 .andExpect(jsonPath("$.ticket").value(matchesPattern("[A-Za-z0-9_-]{43}")));
@@ -281,8 +271,11 @@ class AiProxyIntegrationTest {
     }
 
     private String registerAndLogin(String username, boolean promoteToAdmin) throws Exception {
-        jdbcTemplate.update("INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
-                username, passwordEncoder.encode("password123"), username,
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password, display_name, role) VALUES (?, ?, ?, ?)",
+                username,
+                passwordEncoder.encode("password123"),
+                username,
                 promoteToAdmin ? "ADMIN" : "OPERATOR");
         MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

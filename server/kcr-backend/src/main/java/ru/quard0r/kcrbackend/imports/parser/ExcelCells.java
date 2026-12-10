@@ -1,13 +1,5 @@
 package ru.quard0r.kcrbackend.imports.parser;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.DateUtil;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.util.CellReference;
-import ru.quard0r.kcrbackend.common.validation.KcrCodeValidator;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -20,19 +12,27 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.util.CellReference;
+import ru.quard0r.kcrbackend.common.validation.KcrCodeValidator;
 
 final class ExcelCells {
 
     static final List<String> KCR_CODE_ALIASES = List.of(
-            "код кцр", "код kcr",
-            "уникальны обезличинный идентификатор", "уникальный обезличенный идентификатор",
+            "код кцр",
+            "код kcr",
+            "уникальны обезличинный идентификатор",
+            "уникальный обезличенный идентификатор",
             "уникальный идентификатор");
 
-    private static final Pattern KCR_CODE_PATTERN =
-            Pattern.compile(KcrCodeValidator.REGEX, Pattern.CASE_INSENSITIVE);
+    private static final Pattern KCR_CODE_PATTERN = Pattern.compile(KcrCodeValidator.REGEX, Pattern.CASE_INSENSITIVE);
 
-    private static final Set<String> ERROR_ARTIFACTS = Set.of(
-            "#N/A", "#REF!", "#VALUE!", "#DIV/0!", "#NAME?", "#NULL!", "#NUM!");
+    private static final Set<String> ERROR_ARTIFACTS =
+            Set.of("#N/A", "#REF!", "#VALUE!", "#DIV/0!", "#NAME?", "#NULL!", "#NUM!");
 
     private static final int HEADER_SCAN_ROWS = 10;
     private static final int CODE_COLUMN_SAMPLE_ROWS = 200;
@@ -44,16 +44,14 @@ final class ExcelCells {
             DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(ResolverStyle.STRICT),
             DateTimeFormatter.ISO_LOCAL_DATE);
 
-    private ExcelCells() {
-    }
+    private ExcelCells() {}
 
     static String normalizeHeader(String value) {
         if (value == null) {
             return null;
         }
-        String normalized = value.strip().toLowerCase(Locale.ROOT)
-                .replace('ё', 'е')
-                .replaceAll("\\s+", " ");
+        String normalized =
+                value.strip().toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("\\s+", " ");
         return normalized.isEmpty() ? null : normalized;
     }
 
@@ -176,8 +174,7 @@ final class ExcelCells {
         }
         for (Cell cell : row) {
             switch (cachedType(cell)) {
-                case BLANK -> {
-                }
+                case BLANK -> {}
                 case STRING -> {
                     if (!cell.getStringCellValue().isBlank()) {
                         return false;

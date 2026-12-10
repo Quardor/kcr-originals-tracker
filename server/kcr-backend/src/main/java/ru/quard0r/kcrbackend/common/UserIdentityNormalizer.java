@@ -4,8 +4,7 @@ import java.util.Locale;
 
 public final class UserIdentityNormalizer {
 
-    private UserIdentityNormalizer() {
-    }
+    private UserIdentityNormalizer() {}
 
     public static String username(String value) {
         return value == null ? null : value.trim().toLowerCase(Locale.ROOT);
