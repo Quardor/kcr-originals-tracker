@@ -1,3 +1,13 @@
+.history-feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.history-filter {
+  max-width: 280px;
+}
+
 .timeline {
   list-style: none;
   padding: 0;

@@ -31,9 +31,13 @@ export function generateCallList(payload) {
   });
 }
 
-/** Получить единый закреплённый список на обзвон (доступен операторам и админам). */
-export function fetchCallList() {
-  return apiFetch('/worklist/call-list');
+/**
+ * Получить единый закреплённый список на обзвон (доступен операторам и админам), постранично.
+ * @returns {Promise<{totalClients: number, updatedAt: string|null, updatedByDisplayName: string|null,
+ *   clients: Array, page: number, size: number, totalElements: number, totalPages: number}>}
+ */
+export function fetchCallList({ page = 0, size = 20 } = {}) {
+  return apiFetch(`/worklist/call-list${buildQuery({ page, size })}`);
 }
 
 /** Очистить закреплённый список на обзвон (только админ). */

@@ -7,8 +7,11 @@ export default function CallListStats({ callList, onClear, canClear }) {
   if (callList === null) return <div className="stats-band stats-band-placeholder" aria-hidden="true" />;
 
   const clients = callList.clients ?? [];
-  const total = clients.length;
-  const inWork = clients.filter((client) => client.assigneeId != null).length;
+  // Клиенты в ответе — страница пагинации, всего в списке totalClients;
+  // «в работе» считает сервер по всему списку (inWorkCount), срез страницы — запас для старого формата
+  const total = callList.totalClients ?? clients.length;
+  const inWork =
+    callList.inWorkCount ?? clients.filter((client) => client.assigneeId != null).length;
   const free = total - inWork;
   const ratio = total ? inWork / total : 0;
   const inWorkShare = total ? Math.round((inWork / total) * 100) : 0;

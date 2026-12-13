@@ -41,7 +41,12 @@ export function useSortedRows(rows) {
   return { sorted, sortBy, sortDir, toggleSort };
 }
 
-/** Карточка с таблицей клиентов: закреплённый список и предпросмотр составления. */
+/**
+ * Карточка с таблицей клиентов: закреплённый список и предпросмотр составления.
+ * `pagination` — серверная пагинация закреплённого списка (клиенты = страница ответа,
+ * { page, size, totalElements, totalPages, onPage, onSize }); без неё включается
+ * клиентская пагинация по переданному массиву (предпросмотр).
+ */
 export default function CallListTable({
   clients,
   emptyText,
@@ -50,10 +55,11 @@ export default function CallListTable({
   user,
   onTakeClient,
   takingClientId,
+  pagination,
 }) {
   const { sorted, sortBy, sortDir, toggleSort } = useSortedRows(clients);
 
-  // Пагинация на клиенте: API отдаёт весь список целиком.
+  // Пагинация на клиенте (предпросмотр): API отдаёт весь список целиком.
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(20);
   const totalPages = Math.max(1, Math.ceil(clients.length / size));
@@ -69,7 +75,8 @@ export default function CallListTable({
   }, [totalPages]);
 
   const columnCount = onTakeClient ? 8 : 7;
-  const pageRows = sorted.slice(page * size, page * size + size);
+  // Серверный режим: клиенты уже страница ответа; клиентская сортировка — в её пределах.
+  const pageRows = pagination ? sorted : sorted.slice(page * size, page * size + size);
 
   return (
     <div className="table-card">
@@ -182,13 +189,13 @@ export default function CallListTable({
       </div>
 
       <Pagination
-        page={page}
-        size={size}
-        totalElements={clients.length}
-        totalPages={totalPages}
+        page={pagination ? pagination.page : page}
+        size={pagination ? pagination.size : size}
+        totalElements={pagination ? pagination.totalElements : clients.length}
+        totalPages={pagination ? pagination.totalPages : totalPages}
         noun="клиентов"
-        onPage={setPage}
-        onSize={(newSize) => setSize(newSize)}
+        onPage={pagination ? pagination.onPage : setPage}
+        onSize={pagination ? pagination.onSize : (newSize) => setSize(newSize)}
       />
     </div>
   );
