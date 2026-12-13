@@ -13,11 +13,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.common.validation.InnValidator;
 import ru.quard0r.kcrbackend.common.validation.KppValidator;
@@ -42,10 +37,9 @@ public class ClientExcelParser {
     public ParseResult<ClientUpsertCommand> parse(InputStream inputStream) throws IOException {
         List<RowCommand> rows = new ArrayList<>();
         List<ParseIssue> issues = new ArrayList<>();
-        try (Workbook workbook = WorkbookFactory.create(inputStream)) {
-            for (Sheet sheet : workbook) {
-                parseSheet(sheet, rows, issues);
-            }
+        List<SheetModel> sheets = ExcelSheets.read(inputStream.readAllBytes());
+        for (SheetModel sheet : sheets) {
+            parseSheet(sheet, rows, issues);
         }
         excludeDuplicateCodes(rows, issues);
         List<ClientUpsertCommand> commands =
@@ -56,8 +50,8 @@ public class ClientExcelParser {
         return new ParseResult<>(commands, issues);
     }
 
-    private void parseSheet(Sheet sheet, List<RowCommand> rows, List<ParseIssue> issues) {
-        String sheetName = sheet.getSheetName();
+    private void parseSheet(SheetModel sheet, List<RowCommand> rows, List<ParseIssue> issues) {
+        String sheetName = sheet.name();
         int headerIndex = ExcelCells.findHeaderRow(sheet, ALL_ALIASES);
         if (headerIndex == -1) {
             if (ExcelCells.hasData(sheet)) {
@@ -72,17 +66,18 @@ public class ClientExcelParser {
         }
         String codeTitle = columnTitle(sheet, headerIndex, codeColumn);
         Map<Field, ColumnBinding> columns = resolveColumns(sheet, headerIndex);
-        for (int i = headerIndex + 1; i <= sheet.getLastRowNum(); i++) {
-            Row row = sheet.getRow(i);
+        for (int i = headerIndex + 1; i <= sheet.lastRowNum(); i++) {
+            SheetRow row = sheet.row(i);
             if (row != null) {
-                parseRow(sheetName, row, codeColumn, codeTitle, columns, rows, issues);
+                parseRow(sheet, sheetName, row, codeColumn, codeTitle, columns, rows, issues);
             }
         }
     }
 
     private void parseRow(
+            SheetModel sheet,
             String sheetName,
-            Row row,
+            SheetRow row,
             int codeColumn,
             String codeTitle,
             Map<Field, ColumnBinding> columns,
@@ -91,12 +86,12 @@ public class ClientExcelParser {
         if (ExcelCells.isBlankRow(row)) {
             return;
         }
-        int rowNumber = row.getRowNum() + 1;
+        int rowNumber = row.rowIndex() + 1;
         List<ParseIssue> rowIssues = new ArrayList<>();
         Map<String, String> problemFields = new LinkedHashMap<>();
 
         String kcrCode = null;
-        String code = ExcelCells.text(row.getCell(codeColumn));
+        String code = ExcelCells.text(row.cell(codeColumn));
         if (code == null) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle, "KCR code is missing"));
             problemFields.put("kcrCode", "");
@@ -127,7 +122,8 @@ public class ClientExcelParser {
 
         Boolean kcrActive = parseActive(sheetName, rowNumber, row, columns, rowIssues, problemFields);
         Boolean kcrBlocked = parseBlocked(sheetName, rowNumber, row, columns, rowIssues, problemFields);
-        LocalDate workStartDate = parseWorkStartDate(sheetName, rowNumber, row, columns, rowIssues, problemFields);
+        LocalDate workStartDate =
+                parseWorkStartDate(sheet, sheetName, rowNumber, row, columns, rowIssues, problemFields);
 
         String flagsText = text(row, columns, Field.FLAGS);
         List<String> flags = flagsText == null
@@ -168,7 +164,7 @@ public class ClientExcelParser {
     private Set<ClientType> parseClientTypes(
             String sheetName,
             int rowNumber,
-            Row row,
+            SheetRow row,
             Map<Field, ColumnBinding> columns,
             List<ParseIssue> rowIssues,
             Map<String, String> problemFields) {
@@ -200,7 +196,7 @@ public class ClientExcelParser {
     private Boolean parseActive(
             String sheetName,
             int rowNumber,
-            Row row,
+            SheetRow row,
             Map<Field, ColumnBinding> columns,
             List<ParseIssue> rowIssues,
             Map<String, String> problemFields) {
@@ -224,7 +220,7 @@ public class ClientExcelParser {
     private Boolean parseBlocked(
             String sheetName,
             int rowNumber,
-            Row row,
+            SheetRow row,
             Map<Field, ColumnBinding> columns,
             List<ParseIssue> rowIssues,
             Map<String, String> problemFields) {
@@ -249,9 +245,10 @@ public class ClientExcelParser {
     }
 
     private LocalDate parseWorkStartDate(
+            SheetModel sheet,
             String sheetName,
             int rowNumber,
-            Row row,
+            SheetRow row,
             Map<Field, ColumnBinding> columns,
             List<ParseIssue> rowIssues,
             Map<String, String> problemFields) {
@@ -259,8 +256,8 @@ public class ClientExcelParser {
         if (binding == null) {
             return null;
         }
-        Cell cell = row.getCell(binding.index());
-        LocalDate workStartDate = ExcelCells.localDate(cell);
+        SheetCell cell = row.cell(binding.index());
+        LocalDate workStartDate = ExcelCells.localDate(sheet, row, binding.index());
         String text = ExcelCells.text(cell);
         if (workStartDate == null && text != null) {
             rowIssues.add(new ParseIssue(
@@ -300,17 +297,17 @@ public class ClientExcelParser {
         rows.removeAll(duplicates);
     }
 
-    private Map<Field, ColumnBinding> resolveColumns(Sheet sheet, int headerIndex) {
-        Row header = sheet.getRow(headerIndex);
+    private Map<Field, ColumnBinding> resolveColumns(SheetModel sheet, int headerIndex) {
+        SheetRow header = sheet.row(headerIndex);
         Map<Field, ColumnBinding> columns = new EnumMap<>(Field.class);
-        for (Cell cell : header) {
+        for (SheetCell cell : header) {
             String normalized = ExcelCells.normalizeHeader(ExcelCells.text(cell));
             if (normalized == null) {
                 continue;
             }
             for (Field field : Field.values()) {
                 if (!columns.containsKey(field) && field.aliases.contains(normalized)) {
-                    columns.put(field, new ColumnBinding(cell.getColumnIndex(), ExcelCells.text(cell)));
+                    columns.put(field, new ColumnBinding(cell.columnIndex(), ExcelCells.text(cell)));
                     break;
                 }
             }
@@ -318,15 +315,15 @@ public class ClientExcelParser {
         return columns;
     }
 
-    private String columnTitle(Sheet sheet, int headerIndex, int columnIndex) {
-        Row header = sheet.getRow(headerIndex);
-        String title = header == null ? null : ExcelCells.text(header.getCell(columnIndex));
+    private String columnTitle(SheetModel sheet, int headerIndex, int columnIndex) {
+        SheetRow header = sheet.row(headerIndex);
+        String title = header == null ? null : ExcelCells.text(header.cell(columnIndex));
         return title != null ? title : ExcelCells.columnLetter(columnIndex);
     }
 
-    private String text(Row row, Map<Field, ColumnBinding> columns, Field field) {
+    private String text(SheetRow row, Map<Field, ColumnBinding> columns, Field field) {
         ColumnBinding binding = columns.get(field);
-        return binding == null ? null : ExcelCells.text(row.getCell(binding.index()));
+        return binding == null ? null : ExcelCells.text(row.cell(binding.index()));
     }
 
     private String title(Map<Field, ColumnBinding> columns, Field field) {

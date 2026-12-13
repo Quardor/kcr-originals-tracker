@@ -13,11 +13,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
 import ru.quard0r.kcrbackend.imports.dto.SnapshotCreateCommand;
 
 public class SnapshotExcelParser {
@@ -37,14 +32,12 @@ public class SnapshotExcelParser {
         List<RowCommand> rowCommands = new ArrayList<>();
         List<ParseIssue> issues = new ArrayList<>();
         List<String> skippedSheets = new ArrayList<>();
-        try (Workbook workbook = WorkbookFactory.create(inputStream)) {
-            if (workbook.getNumberOfSheets() == 1) {
-                Sheet sheet = workbook.getSheetAt(0);
-                parseSheet(sheet, canonicalPeriod, snapshotDate, rowCommands, issues);
-            } else {
-                for (Sheet sheet : workbook) {
-                    skippedSheets.add(sheet.getSheetName());
-                }
+        List<SheetModel> sheets = ExcelSheets.read(inputStream.readAllBytes());
+        if (sheets.size() == 1) {
+            parseSheet(sheets.get(0), canonicalPeriod, snapshotDate, rowCommands, issues);
+        } else {
+            for (SheetModel sheet : sheets) {
+                skippedSheets.add(sheet.name());
             }
         }
         excludeDuplicateCodes(rowCommands, issues);
@@ -57,12 +50,12 @@ public class SnapshotExcelParser {
     }
 
     private void parseSheet(
-            Sheet sheet,
+            SheetModel sheet,
             String reportingPeriod,
             LocalDate snapshotDate,
             List<RowCommand> rowCommands,
             List<ParseIssue> issues) {
-        String sheetName = sheet.getSheetName();
+        String sheetName = sheet.name();
         int headerIndex = ExcelCells.findHeaderRow(sheet, ALL_ALIASES);
         if (headerIndex == -1) {
             if (ExcelCells.hasData(sheet)) {
@@ -81,8 +74,8 @@ public class SnapshotExcelParser {
         }
         String codeTitle = columnTitle(sheet, headerIndex, codeColumn);
 
-        for (int i = headerIndex + 1; i <= sheet.getLastRowNum(); i++) {
-            Row row = sheet.getRow(i);
+        for (int i = headerIndex + 1; i <= sheet.lastRowNum(); i++) {
+            SheetRow row = sheet.row(i);
             if (row != null) {
                 parseRow(
                         sheetName,
@@ -100,7 +93,7 @@ public class SnapshotExcelParser {
 
     private void parseRow(
             String sheetName,
-            Row row,
+            SheetRow row,
             int codeColumn,
             String codeTitle,
             Map<Field, ColumnBinding> columns,
@@ -111,12 +104,12 @@ public class SnapshotExcelParser {
         if (ExcelCells.isBlankRow(row)) {
             return;
         }
-        int rowNumber = row.getRowNum() + 1;
+        int rowNumber = row.rowIndex() + 1;
         List<ParseIssue> rowIssues = new ArrayList<>();
         Map<String, String> problemFields = new LinkedHashMap<>();
 
         String kcrCode = null;
-        String code = ExcelCells.text(row.getCell(codeColumn));
+        String code = ExcelCells.text(row.cell(codeColumn));
         if (code == null) {
             rowIssues.add(new ParseIssue(sheetName, rowNumber, codeTitle, "KCR code is missing"));
             problemFields.put("kcrCode", "");
@@ -178,7 +171,7 @@ public class SnapshotExcelParser {
     private Integer readCounter(
             String sheetName,
             int rowNumber,
-            Row row,
+            SheetRow row,
             Map<Field, ColumnBinding> columns,
             Field field,
             String fieldName,
@@ -237,17 +230,17 @@ public class SnapshotExcelParser {
         rows.removeAll(duplicates);
     }
 
-    private Map<Field, ColumnBinding> resolveColumns(Sheet sheet, int headerIndex) {
-        Row header = sheet.getRow(headerIndex);
+    private Map<Field, ColumnBinding> resolveColumns(SheetModel sheet, int headerIndex) {
+        SheetRow header = sheet.row(headerIndex);
         Map<Field, ColumnBinding> columns = new EnumMap<>(Field.class);
-        for (Cell cell : header) {
+        for (SheetCell cell : header) {
             String normalized = ExcelCells.normalizeHeader(ExcelCells.text(cell));
             if (normalized == null) {
                 continue;
             }
             for (Field field : Field.values()) {
                 if (!columns.containsKey(field) && field.aliases.contains(normalized)) {
-                    columns.put(field, new ColumnBinding(cell.getColumnIndex(), ExcelCells.text(cell)));
+                    columns.put(field, new ColumnBinding(cell.columnIndex(), ExcelCells.text(cell)));
                     break;
                 }
             }
@@ -255,15 +248,15 @@ public class SnapshotExcelParser {
         return columns;
     }
 
-    private String columnTitle(Sheet sheet, int headerIndex, int columnIndex) {
-        Row header = sheet.getRow(headerIndex);
-        String title = header == null ? null : ExcelCells.text(header.getCell(columnIndex));
+    private String columnTitle(SheetModel sheet, int headerIndex, int columnIndex) {
+        SheetRow header = sheet.row(headerIndex);
+        String title = header == null ? null : ExcelCells.text(header.cell(columnIndex));
         return title != null ? title : ExcelCells.columnLetter(columnIndex);
     }
 
-    private String text(Row row, Map<Field, ColumnBinding> columns, Field field) {
+    private String text(SheetRow row, Map<Field, ColumnBinding> columns, Field field) {
         ColumnBinding binding = columns.get(field);
-        return binding == null ? null : ExcelCells.text(row.getCell(binding.index()));
+        return binding == null ? null : ExcelCells.text(row.cell(binding.index()));
     }
 
     private String title(Map<Field, ColumnBinding> columns, Field field) {
