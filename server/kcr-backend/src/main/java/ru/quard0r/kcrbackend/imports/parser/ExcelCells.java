@@ -5,18 +5,14 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.stream.StreamSupport;
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DateUtil;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellReference;
 import ru.quard0r.kcrbackend.common.validation.KcrCodeValidator;
 
@@ -55,14 +51,14 @@ final class ExcelCells {
         return normalized.isEmpty() ? null : normalized;
     }
 
-    static String text(Cell cell) {
+    static String text(SheetCell cell) {
         if (cell == null) {
             return null;
         }
-        String raw = switch (cachedType(cell)) {
-            case STRING -> cell.getStringCellValue();
-            case NUMERIC -> numericText(cell.getNumericCellValue());
-            case BOOLEAN -> Boolean.toString(cell.getBooleanCellValue());
+        String raw = switch (cell.kind()) {
+            case STRING -> cell.stringValue();
+            case NUMERIC -> numericText(cell.numericValue());
+            case BOOLEAN -> Boolean.toString(cell.booleanValue());
             default -> null;
         };
         if (raw == null) {
@@ -73,18 +69,6 @@ final class ExcelCells {
             return null;
         }
         return trimmed;
-    }
-
-    private static CellType cachedType(Cell cell) {
-        CellType type = cell.getCellType();
-        return type == CellType.FORMULA ? cell.getCachedFormulaResultType() : type;
-    }
-
-    private static String numericText(double value) {
-        if (value == Math.rint(value) && !Double.isInfinite(value) && Math.abs(value) <= 1e15) {
-            return String.valueOf((long) value);
-        }
-        return BigDecimal.valueOf(value).toPlainString();
     }
 
     static Integer toWholeNumber(String value) {
@@ -106,12 +90,14 @@ final class ExcelCells {
         return value != null && KCR_CODE_PATTERN.matcher(value).matches();
     }
 
-    static LocalDate localDate(Cell cell) {
+    static LocalDate localDate(SheetModel sheet, SheetRow row, int columnIndex) {
+        SheetCell cell = row.cell(columnIndex);
         if (cell == null) {
             return null;
         }
-        if (cachedType(cell) == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getLocalDateTimeCellValue().toLocalDate();
+        if (cell.kind() == CellKind.NUMERIC && isCellDateFormatted(sheet, cell)) {
+            return DateUtil.getLocalDateTime(cell.numericValue(), sheet.isDate1904())
+                    .toLocalDate();
         }
         String text = text(cell);
         if (text == null) {
@@ -126,6 +112,14 @@ final class ExcelCells {
         return null;
     }
 
+    private static boolean isCellDateFormatted(SheetModel sheet, SheetCell cell) {
+        if (!DateUtil.isValidExcelDate(cell.numericValue())) {
+            return false;
+        }
+        StyleFormat format = sheet.cellStyleFormat(cell);
+        return format != null && DateUtil.isADateFormat(format.dataFormat(), format.dataFormatString());
+    }
+
     private static LocalDate parseDate(String text, DateTimeFormatter formatter) {
         try {
             return LocalDate.parse(text, formatter);
@@ -134,21 +128,28 @@ final class ExcelCells {
         }
     }
 
+    private static String numericText(double value) {
+        if (value == Math.rint(value) && !Double.isInfinite(value) && Math.abs(value) <= 1e15) {
+            return String.valueOf((long) value);
+        }
+        return BigDecimal.valueOf(value).toPlainString();
+    }
+
     static String columnLetter(int columnIndex) {
         return CellReference.convertNumToColString(columnIndex);
     }
 
-    static int findHeaderRow(Sheet sheet, Set<String> allAliases) {
-        int lastRow = Math.min(sheet.getLastRowNum(), HEADER_SCAN_ROWS - 1);
+    static int findHeaderRow(SheetModel sheet, Set<String> allAliases) {
+        int lastRow = Math.min(sheet.lastRowNum(), HEADER_SCAN_ROWS - 1);
         int fallback = -1;
         for (int i = 0; i <= lastRow; i++) {
-            Row row = sheet.getRow(i);
+            SheetRow row = sheet.row(i);
             if (row == null) {
                 continue;
             }
             int aliasHits = 0;
             int filled = 0;
-            for (Cell cell : row) {
+            for (SheetCell cell : row) {
                 String value = text(cell);
                 if (value == null) {
                     continue;
@@ -168,15 +169,15 @@ final class ExcelCells {
         return fallback;
     }
 
-    static boolean isBlankRow(Row row) {
+    static boolean isBlankRow(SheetRow row) {
         if (row == null) {
             return true;
         }
-        for (Cell cell : row) {
-            switch (cachedType(cell)) {
+        for (SheetCell cell : row) {
+            switch (cell.kind()) {
                 case BLANK -> {}
                 case STRING -> {
-                    if (!cell.getStringCellValue().isBlank()) {
+                    if (!cell.stringValue().isBlank()) {
                         return false;
                     }
                 }
@@ -188,14 +189,14 @@ final class ExcelCells {
         return true;
     }
 
-    static boolean hasData(Sheet sheet) {
-        int lastRow = Math.min(sheet.getLastRowNum(), HEADER_SCAN_ROWS + CODE_COLUMN_SAMPLE_ROWS);
+    static boolean hasData(SheetModel sheet) {
+        int lastRow = Math.min(sheet.lastRowNum(), HEADER_SCAN_ROWS + CODE_COLUMN_SAMPLE_ROWS);
         for (int i = 0; i <= lastRow; i++) {
-            Row row = sheet.getRow(i);
+            SheetRow row = sheet.row(i);
             if (row == null) {
                 continue;
             }
-            for (Cell cell : row) {
+            for (SheetCell cell : row) {
                 if (text(cell) != null) {
                     return true;
                 }
@@ -204,24 +205,24 @@ final class ExcelCells {
         return false;
     }
 
-    static int locateCodeColumn(Sheet sheet, int headerRowIndex) {
+    static int locateCodeColumn(SheetModel sheet, int headerRowIndex) {
         List<Integer> aliasedColumns = aliasedColumns(sheet, headerRowIndex, KCR_CODE_ALIASES);
         Map<Integer, Integer> codeMatches = new HashMap<>();
         Map<Integer, Integer> filled = new HashMap<>();
-        int lastRow = Math.min(sheet.getLastRowNum(), headerRowIndex + CODE_COLUMN_SAMPLE_ROWS);
+        int lastRow = Math.min(sheet.lastRowNum(), headerRowIndex + CODE_COLUMN_SAMPLE_ROWS);
         for (int i = headerRowIndex + 1; i <= lastRow; i++) {
-            Row row = sheet.getRow(i);
+            SheetRow row = sheet.row(i);
             if (row == null) {
                 continue;
             }
-            for (Cell cell : row) {
+            for (SheetCell cell : row) {
                 String value = text(cell);
                 if (value == null) {
                     continue;
                 }
-                filled.merge(cell.getColumnIndex(), 1, Integer::sum);
+                filled.merge(cell.columnIndex(), 1, Integer::sum);
                 if (matchesKcrCode(value)) {
-                    codeMatches.merge(cell.getColumnIndex(), 1, Integer::sum);
+                    codeMatches.merge(cell.columnIndex(), 1, Integer::sum);
                 }
             }
         }
@@ -252,17 +253,18 @@ final class ExcelCells {
         return best;
     }
 
-    static List<Integer> aliasedColumns(Sheet sheet, int headerRowIndex, List<String> aliases) {
-        Row header = sheet.getRow(headerRowIndex);
+    static List<Integer> aliasedColumns(SheetModel sheet, int headerRowIndex, List<String> aliases) {
+        SheetRow header = sheet.row(headerRowIndex);
         if (header == null) {
             return List.of();
         }
-        return StreamSupport.stream(header.spliterator(), false)
-                .filter(cell -> {
-                    String normalized = normalizeHeader(text(cell));
-                    return normalized != null && aliases.contains(normalized);
-                })
-                .map(Cell::getColumnIndex)
-                .toList();
+        List<Integer> columns = new ArrayList<>();
+        for (SheetCell cell : header) {
+            String normalized = normalizeHeader(text(cell));
+            if (normalized != null && aliases.contains(normalized)) {
+                columns.add(cell.columnIndex());
+            }
+        }
+        return List.copyOf(columns);
     }
 }

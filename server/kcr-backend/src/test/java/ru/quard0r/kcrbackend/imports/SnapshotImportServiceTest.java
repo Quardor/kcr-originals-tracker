@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -229,12 +231,85 @@ class SnapshotImportServiceTest {
         assertEquals(2, events.size());
         assertEquals(ClientEventType.IMPORT, events.get(0).getType());
         assertEquals(author, events.get(0).getAuthor());
+        assertEquals(first, events.get(0).getClient());
         assertEquals(
-                "Импорт срезов (загрузка №5, период «1 кв 2026», срез 2026-10-20): не передано 12",
+                "Импорт срезов (загрузка №5): период «1 кв 2026», срез 2026-10-20: не передано 1 → 12",
                 events.get(0).getComment());
+        assertEquals(second, events.get(1).getClient());
         assertEquals(
-                "Импорт срезов (загрузка №5, период «1 кв 2026», срез 2026-10-20): не передано 7",
+                "Импорт срезов (загрузка №5): период «1 кв 2026», срез 2026-10-20: не передано 7",
                 events.get(1).getComment());
+    }
+
+    @Test
+    void applyWritesNoHistoryEventWhenNotTransferredCountUnchanged() throws Exception {
+        when(clientRepository.findByKcrCodeIn(List.of("AAA11111"))).thenReturn(List.of(first));
+        DocumentTransferSnapshot stored = DocumentTransferSnapshot.builder()
+                .id(11L)
+                .client(first)
+                .reportingPeriod(PERIOD)
+                .snapshotDate(LocalDate.of(2026, 4, 10))
+                .notTransferredDocuments(12)
+                .build();
+        when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(1L)))
+                .thenReturn(List.of(stored));
+        SnapshotImportService.SnapshotImportPlan plan = importService.plan(importService
+                .parse(singleRowFile(PERIOD, "AAA11111", null, 12), SNAPSHOT_DATE, PERIOD)
+                .getCommands());
+
+        importService.apply(plan, 5L, author);
+
+        verify(eventRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void applyWritesNoArrowSegmentForFirstEverImport() throws Exception {
+        when(clientRepository.findByKcrCodeIn(List.of("AAA11111"))).thenReturn(List.of(first));
+        when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(1L)))
+                .thenReturn(List.of());
+        SnapshotImportService.SnapshotImportPlan plan = importService.plan(importService
+                .parse(singleRowFile(PERIOD, "AAA11111", null, 7), SNAPSHOT_DATE, PERIOD)
+                .getCommands());
+
+        importService.apply(plan, 5L, author);
+
+        verify(eventRepository).saveAll(savedEvents.capture());
+        List<ClientEvent> events = savedEvents.getValue();
+        assertEquals(1, events.size());
+        assertEquals(
+                "Импорт срезов (загрузка №5): период «1 кв 2026», срез 2026-10-20: не передано 7",
+                events.get(0).getComment());
+    }
+
+    @Test
+    void applyWritesOneEventWithSegmentsPerClientWhenImportContainsSeveralSnapshots() {
+        DocumentTransferSnapshot stored = DocumentTransferSnapshot.builder()
+                .id(11L)
+                .client(first)
+                .reportingPeriod("1 кв 2026")
+                .snapshotDate(LocalDate.of(2026, 4, 10))
+                .notTransferredDocuments(3)
+                .build();
+        when(snapshotRepository.findByClientIdInOrderByClientIdAscSnapshotDateAscIdAsc(List.of(1L)))
+                .thenReturn(List.of(stored));
+        SnapshotCreateCommand firstCommand =
+                new SnapshotCreateCommand("AAA11111", "1 кв 2026", LocalDate.of(2026, 4, 20), null, 5);
+        SnapshotCreateCommand secondCommand =
+                new SnapshotCreateCommand("AAA11111", "1 кв 2026", LocalDate.of(2026, 10, 20), null, 8);
+        SnapshotImportService.SnapshotImportPlan plan = new SnapshotImportService.SnapshotImportPlan(List.of(
+                new SnapshotImportService.SnapshotRowPlan(firstCommand, ImportRowAction.CREATE, first, null),
+                new SnapshotImportService.SnapshotRowPlan(secondCommand, ImportRowAction.CREATE, first, null)));
+
+        importService.apply(plan, 5L, author);
+
+        verify(eventRepository).saveAll(savedEvents.capture());
+        List<ClientEvent> events = savedEvents.getValue();
+        assertEquals(1, events.size());
+        assertEquals(first, events.get(0).getClient());
+        assertEquals(
+                "Импорт срезов (загрузка №5): период «1 кв 2026», срез 2026-04-20: не передано 3 → 5"
+                        + "; период «1 кв 2026», срез 2026-10-20: не передано 5 → 8",
+                events.get(0).getComment());
     }
 
     @Test

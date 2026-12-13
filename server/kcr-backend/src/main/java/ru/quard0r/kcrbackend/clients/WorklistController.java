@@ -61,8 +61,13 @@ public class WorklistController {
 
     @GetMapping("/call-list")
     @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
-    public ResponseEntity<CallListSummaryResponse> getCallList() {
-        return ResponseEntity.ok(worklistService.getCallList());
+    public ResponseEntity<CallListSummaryResponse> getCallList(
+            @RequestParam(defaultValue = "0") @Min(value = 0, message = "page must be >= 0") int page,
+            @RequestParam(defaultValue = "20")
+                    @Min(value = 1, message = "size must be >= 1")
+                    @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
+                    int size) {
+        return ResponseEntity.ok(worklistService.getCallList(PageRequest.of(page, size)));
     }
 
     @DeleteMapping("/call-list")

@@ -155,6 +155,7 @@ class ClientServiceTest {
         Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any(), any(Pageable.class)))
                 .thenReturn(clients);
+        when(clientRepository.findAllByIdWithAssignee(List.of(1L))).thenReturn(List.of(client()));
 
         PageResponse<ClientResponse> response =
                 clientService.findClients("kcr", null, null, null, null, null, null, null, PageRequest.of(0, 20));
@@ -169,6 +170,7 @@ class ClientServiceTest {
         Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
         when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class)))
                 .thenReturn(clients);
+        when(clientRepository.findAllByIdWithAssignee(List.of(1L))).thenReturn(List.of(client()));
         when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
         when(criteriaBuilder.like(
                         ArgumentMatchers.<Expression<String>>any(),
@@ -188,6 +190,7 @@ class ClientServiceTest {
         Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
         when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class)))
                 .thenReturn(clients);
+        when(clientRepository.findAllByIdWithAssignee(List.of(1L))).thenReturn(List.of(client()));
         when(criteriaBuilder.lower(ArgumentMatchers.<Expression<String>>any())).thenReturn(lowerExpression);
         when(criteriaBuilder.like(
                         ArgumentMatchers.<Expression<String>>any(),
@@ -730,6 +733,7 @@ class ClientServiceTest {
         Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
         when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class)))
                 .thenReturn(clients);
+        when(clientRepository.findAllByIdWithAssignee(List.of(1L))).thenReturn(List.of(client()));
         when(criteriaBuilder.lessThanOrEqualTo(
                         ArgumentMatchers.<Expression<LocalDate>>any(), businessDateCaptor.capture()))
                 .thenReturn(predicate);
@@ -752,6 +756,7 @@ class ClientServiceTest {
         Page<Client> clients = new PageImpl<>(List.of(client()), PageRequest.of(0, 20), 1);
         when(clientRepository.findAll(specificationCaptor.capture(), any(Pageable.class)))
                 .thenReturn(clients);
+        when(clientRepository.findAllByIdWithAssignee(List.of(1L))).thenReturn(List.of(client()));
         when(criteriaBuilder.lessThanOrEqualTo(
                         ArgumentMatchers.<Expression<LocalDate>>any(), businessDateCaptor.capture()))
                 .thenReturn(predicate);

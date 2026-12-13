@@ -33,6 +33,12 @@ export default function CallListPage() {
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
+  // Серверная пагинация закреплённого списка (как в реестре клиентов)
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(20);
+  // Принудительное перечитывание без смены page/size (после закрепления нового списка)
+  const [reloadKey, setReloadKey] = useState(0);
+
   // Фильтры составления списка (админ)
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
 
@@ -60,18 +66,24 @@ export default function CallListPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchCallList();
+      const data = await fetchCallList({ page, size });
       setCallList(data);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, size, reloadKey]);
 
   useEffect(() => {
     loadActiveCallList();
   }, [loadActiveCallList]);
+
+  // Размер страницы меняется с возвратом на первую
+  const changeCallListSize = (newSize) => {
+    setSize(newSize);
+    setPage(0);
+  };
 
   // Сброс предпросмотра (смена фильтра, правка описания, смена способа отбора):
   // закрепить можно только тот список, который админ реально видел; ответы, летящие
@@ -132,7 +144,11 @@ export default function CallListPage() {
     setSuccessMessage(null);
     try {
       const summary = await generateCallList(preview.request);
-      setCallList(summary);
+      // Ответ generate не пагинирован (size — число закреплённых клиентов, а не вариант
+      // 20/50/100), поэтому в таблицу он не попадает: перечитываем список с первой страницы
+      // выбранным размером — форма пагинации приходит только из GET-ответа
+      setPage(0);
+      setReloadKey((key) => key + 1);
       setPreview(null);
       setPromptState(EMPTY_PRIORITIZE_STATE); // панель описания начинает заново, с пустой формой
       setActiveTab('list');
@@ -155,6 +171,7 @@ export default function CallListPage() {
     setSuccessMessage(null);
     try {
       await clearCallList();
+      setPage(0);
       setCallList({ totalClients: 0, clients: [] });
       setSuccessMessage('Закреплённый список на обзвон очищен.');
     } catch (err) {
@@ -263,12 +280,24 @@ export default function CallListPage() {
             canClear={isAdmin && (callList?.totalClients ?? 0) > 0}
           />
 
-          {loading ? (
+          {loading && !callList ? (
             <Spinner label="Загрузка списка на обзвон…" />
           ) : (
             <CallListTable
               clients={callList?.clients ?? []}
               user={user}
+              pagination={
+                callList && {
+                  page: callList.page ?? page,
+                  size: callList.size ?? size,
+                  totalElements: callList.totalElements ?? callList.totalClients ?? 0,
+                  totalPages:
+                    callList.totalPages ??
+                    Math.ceil((callList.totalElements ?? callList.totalClients ?? 0) / size),
+                  onPage: setPage,
+                  onSize: changeCallListSize,
+                }
+              }
               emptyText={
                 isAdmin
                   ? 'Список на обзвон ещё не закреплён. Перейдите на вкладку «Составить список», чтобы отфильтровать и закрепить клиентов.'

@@ -26,11 +26,12 @@ public class ClientEventService {
     private final ClientRepository clientRepository;
 
     @Transactional(readOnly = true)
-    public PageResponse<EventResponse> getEvents(Long clientId, Pageable pageable) {
+    public PageResponse<EventResponse> getEvents(Long clientId, ClientEventType type, Pageable pageable) {
         requireClient(clientId);
-        Page<EventResponse> page =
-                eventRepository.findByClientId(clientId, pageable).map(EventResponse::from);
-        return PageResponse.from(page);
+        Page<ClientEvent> page = type == null
+                ? eventRepository.findByClientIdWithAuthor(clientId, pageable)
+                : eventRepository.findByClientIdAndTypeWithAuthor(clientId, type, pageable);
+        return PageResponse.from(page.map(EventResponse::from));
     }
 
     @Transactional

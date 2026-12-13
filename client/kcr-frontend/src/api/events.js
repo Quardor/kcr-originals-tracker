@@ -11,11 +11,13 @@ function buildQuery(params) {
 }
 
 /**
- * История клиента — новые события к старым, постранично.
+ * История клиента — новые события к старым, постранично. Необязательный type —
+ * фильтр по типу события (CALL/LETTER_SENT/COMMENT/STAGE_CHANGED/ASSIGNEE_CHANGED/
+ * IMPORT/CLAIM/SANCTION); без него возвращаются все события.
  * @returns {Promise<{content: Array, page: number, size: number, totalElements: number, totalPages: number}>}
  */
-export function fetchEvents(clientId, { page = 0, size = 20 } = {}) {
-  return apiFetch(`/clients/${clientId}/events${buildQuery({ page, size })}`);
+export function fetchEvents(clientId, { page = 0, size = 20, type } = {}) {
+  return apiFetch(`/clients/${clientId}/events${buildQuery({ page, size, type })}`);
 }
 
 /** Создать событие вручную: CALL/LETTER_SENT/COMMENT (системные типы — только сервис). */

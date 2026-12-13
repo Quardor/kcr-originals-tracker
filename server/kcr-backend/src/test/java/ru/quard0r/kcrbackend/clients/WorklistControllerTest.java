@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,6 +18,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
@@ -78,6 +80,7 @@ class WorklistControllerTest {
                 null, null, true, 1, 5.0, null, true, null, null, null, null, null, null, null, null, null);
         CallListSummaryResponse summary = CallListSummaryResponse.builder()
                 .totalClients(1)
+                .inWorkCount(1)
                 .updatedAt(Instant.now())
                 .updatedByDisplayName("admin")
                 .clients(List.of())
@@ -89,6 +92,7 @@ class WorklistControllerTest {
 
         assertEquals(200, result.getStatusCode().value());
         assertEquals(1, result.getBody().totalClients());
+        assertEquals(1, result.getBody().inWorkCount());
         assertEquals("admin", result.getBody().updatedByDisplayName());
     }
 
@@ -99,12 +103,56 @@ class WorklistControllerTest {
                 .clients(List.of())
                 .build();
 
-        when(worklistService.getCallList()).thenReturn(summary);
+        when(worklistService.getCallList(PageRequest.of(0, 20))).thenReturn(summary);
 
-        ResponseEntity<CallListSummaryResponse> result = worklistController.getCallList();
+        ResponseEntity<CallListSummaryResponse> result = worklistController.getCallList(0, 20);
 
         assertEquals(200, result.getStatusCode().value());
         assertEquals(0, result.getBody().totalClients());
+    }
+
+    @Test
+    void getCallList_passesRequestedPageAndSize() throws Exception {
+        CallListSummaryResponse summary = CallListSummaryResponse.builder()
+                .totalClients(1)
+                .inWorkCount(1)
+                .updatedAt(Instant.parse("2026-12-01T10:00:00Z"))
+                .updatedByDisplayName("admin")
+                .clients(List.of())
+                .page(1)
+                .size(5)
+                .totalElements(1)
+                .totalPages(1)
+                .build();
+        when(worklistService.getCallList(PageRequest.of(1, 5))).thenReturn(summary);
+
+        mockMvc.perform(get("/api/v1/worklist/call-list").param("page", "1").param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .json("{\"totalClients\":1,\"inWorkCount\":1,\"page\":1,\"size\":5,"
+                                + "\"totalElements\":1,\"totalPages\":1}"));
+
+        verify(worklistService).getCallList(PageRequest.of(1, 5));
+    }
+
+    @Test
+    void getCallList_appliesDefaultPageAndSize() throws Exception {
+        when(worklistService.getCallList(PageRequest.of(0, 20)))
+                .thenReturn(CallListSummaryResponse.builder()
+                        .totalClients(0)
+                        .clients(List.of())
+                        .page(0)
+                        .size(20)
+                        .totalElements(0)
+                        .totalPages(0)
+                        .build());
+
+        mockMvc.perform(get("/api/v1/worklist/call-list"))
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .json("{\"totalClients\":0,\"inWorkCount\":0,\"page\":0,\"size\":20,\"totalElements\":0}"));
+
+        verify(worklistService).getCallList(PageRequest.of(0, 20));
     }
 
     @Test

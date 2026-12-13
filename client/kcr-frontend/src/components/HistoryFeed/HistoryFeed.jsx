@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchEvents } from '../../api/events';
 import { errorMessage } from '../../api/errors';
 import Pagination from '../Pagination/Pagination';
-import { ErrorBox, Spinner } from '../ui';
-import { callResultLabel, eventTypeLabel } from '../../labels';
+import { ErrorBox, SelectField, Spinner } from '../ui';
+import { callResultLabel, EVENT_TYPE_LABELS, eventTypeLabel } from '../../labels';
 import { formatDay } from '../../utils/format';
 import './HistoryFeed.css';
 
@@ -25,6 +25,8 @@ function eventTitle(event) {
  */
 export default function HistoryFeed({ clientId, version = 0 }) {
   const [size, setSize] = useState(20);
+  // Фильтр по типу события; '' — все события (параметр type в запрос не входит)
+  const [type, setType] = useState('');
   // Новая запись попадает на первую страницу: если лента перечиталась (version), когда
   // открыта другая страница, показываем снова первую — иначе запись «не появляется».
   const [paging, setPaging] = useState({ version, page: 0 });
@@ -34,7 +36,16 @@ export default function HistoryFeed({ clientId, version = 0 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const load = useCallback(() => fetchEvents(clientId, { page, size }), [clientId, page, size]);
+  const load = useCallback(
+    () => fetchEvents(clientId, type ? { page, size, type } : { page, size }),
+    [clientId, page, size, type]
+  );
+
+  // Смена фильтра возвращает на первую страницу ленты
+  const changeType = (next) => {
+    setType(next);
+    setPaging({ version, page: 0 });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -57,6 +68,17 @@ export default function HistoryFeed({ clientId, version = 0 }) {
 
   return (
     <div className="history-feed">
+      <div className="history-filter">
+        <SelectField
+          label="Тип событий"
+          value={type}
+          onChange={changeType}
+          options={[
+            { value: '', label: 'Все события' },
+            ...Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => ({ value, label })),
+          ]}
+        />
+      </div>
       <ErrorBox message={error} />
       {loading && !data ? (
         <Spinner />

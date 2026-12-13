@@ -3,6 +3,7 @@ package ru.quard0r.kcrbackend.imports;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,7 +19,9 @@ import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ru.quard0r.kcrbackend.clients.events.ClientEvent;
 import ru.quard0r.kcrbackend.clients.events.ClientEventRepository;
+import ru.quard0r.kcrbackend.clients.events.ClientEventType;
 import ru.quard0r.kcrbackend.clients.model.Client;
 import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
@@ -41,6 +44,9 @@ class ClientUpsertServiceTest {
 
     @Captor
     private ArgumentCaptor<List<Client>> clientsCaptor;
+
+    @Captor
+    private ArgumentCaptor<List<ClientEvent>> eventsCaptor;
 
     private User author;
 
@@ -98,6 +104,74 @@ class ClientUpsertServiceTest {
                 clientUpsertService.plan(List.of(command("AAA11111").build())), 6L, author);
         assertEquals(Set.of(ClientType.TECH_PARTNER), existing.getTypes());
         assertEquals(LocalDate.of(2026, 2, 1), existing.getWorkStartDate());
+
+        verify(eventRepository).saveAll(eventsCaptor.capture());
+        assertEquals(1, eventsCaptor.getValue().size());
+    }
+
+    @Test
+    void applyWritesNoHistoryEventWhenUpdateChangesNothing() {
+        Client existing = Client.builder()
+                .id(5L)
+                .kcrCode("AAA11111")
+                .inn("123456789012")
+                .kpp("123456789")
+                .organizationName("Организация")
+                .internalId("ЛИЦ-1")
+                .kcrActive(Boolean.TRUE)
+                .tariff("Базовый")
+                .manager("Менеджер")
+                .flags(List.of("Признак"))
+                .workStartDate(LocalDate.of(2025, 6, 1))
+                .build();
+        existing.getTypes().add(ClientType.NEWCOMER);
+        existing.getTypes().add(ClientType.VIP);
+        ClientUpsertCommand command = command("AAA11111")
+                .kpp("123456789")
+                .internalId("ЛИЦ-1")
+                .clientTypes(Set.of(ClientType.VIP, ClientType.NEWCOMER))
+                .kcrActive(Boolean.TRUE)
+                .tariff("Базовый")
+                .manager("Менеджер")
+                .flags(List.of("Признак"))
+                .workStartDate(LocalDate.of(2025, 6, 1))
+                .build();
+        when(clientRepository.findByKcrCodeIn(List.of("AAA11111"))).thenReturn(List.of(existing));
+        when(clientRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        clientUpsertService.apply(clientUpsertService.plan(List.of(command)), 7L, author);
+
+        verify(eventRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void applyWritesSingleEventListingChangedLabelsForUpdatedClient() {
+        Client existing = Client.builder()
+                .id(5L)
+                .kcrCode("AAA11111")
+                .inn("123456789012")
+                .organizationName("Организация")
+                .workStartDate(LocalDate.of(2025, 6, 1))
+                .build();
+        existing.getTypes().add(ClientType.VIP);
+        ClientUpsertCommand command = command("AAA11111")
+                .clientTypes(Set.of(ClientType.TECH_PARTNER))
+                .manager("Менеджер")
+                .workStartDate(LocalDate.of(2026, 2, 1))
+                .build();
+        when(clientRepository.findByKcrCodeIn(List.of("AAA11111"))).thenReturn(List.of(existing));
+        when(clientRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(eventRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        clientUpsertService.apply(clientUpsertService.plan(List.of(command)), 7L, author);
+
+        verify(eventRepository).saveAll(eventsCaptor.capture());
+        List<ClientEvent> events = eventsCaptor.getValue();
+        assertEquals(1, events.size());
+        assertEquals(ClientEventType.IMPORT, events.get(0).getType());
+        assertEquals(
+                "Импорт клиентов (загрузка №7): обновлён (изменены: тип клиента, ФИО менеджера, дата начала работы)",
+                events.get(0).getComment());
     }
 
     @Test
