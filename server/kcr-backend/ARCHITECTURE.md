@@ -41,7 +41,7 @@
 | Каркас | Spring Boot 4.1.1: MVC, Spring Data JPA (Hibernate), Spring Security (stateless), Bean Validation, WebSocket |
 | БД, миграции | PostgreSQL 16; Flyway (модуль `spring-boot-flyway`) |
 | JWT | jjwt 0.12.6 — только выдача access-токенов; проверка — resource server Spring Security |
-| Прочее | Bucket4j 8.21.0 + Caffeine (rate limiting), Jackson 3 (`tools.jackson.*` — в Boot 4 вместо `com.fasterxml.jackson`), Lombok, Apache POI 5.5.1 (Excel) |
+| Прочее | Bucket4j 8.21.0 + Caffeine (rate limiting), Jackson 3 (`tools.jackson.*` — в Boot 4 вместо `com.fasterxml.jackson`), Lombok, Apache POI 5.5.1 (Excel: .xlsx — потоково (SAX/XSSFReader), .xls — usermodel) |
 | Тесты | JUnit 5 (starter'ы `webmvc-test`, `data-jpa-test`, `security-test`); заглушка kcr-ml — MockWebServer |
 | Контейнер | Docker, multi-stage Dockerfile (temurin 17, non-root) |
 
@@ -124,6 +124,14 @@ Boolean `hadUntransferredDocuments` в `WorklistFilterRequest` («у клиен�
 (эндпоинт удалён 2026-12-08: аналитика перенесена на нативные эндпоинты бэкенда — домен
 `analytics/`, потребители исчезли).
 
+2026-12-14 — долговые фильтры списка на обзвон считает БД (`clients/DebtFilters` —
+`Specification` с коррелированным `EXISTS` последнего среза; сохранённой `dynamics_category`
+доверяем, срез с NULL-категорией категорийным фильтром не проходит); `GET /worklist/call-list`
+пагинирован (page/size, дефолт 0/20, максимум `PageLimits.MAX_PAGE_SIZE` = 100, в ответе плоские
+`page`/`size`/`totalElements`/`totalPages` рядом с прежними полями); лента событий приняла
+необязательный `?type=` (значения enum `ClientEventType`); .xlsx импорта читается потоково
+(SAX/XSSFReader, .xls — usermodel). Подробности — §9, §10 ARCHITECTURE-FULL.md.
+
 ## 4. Доменная модель
 
 Таблицы полей и ограничений — §4 ARCHITECTURE-FULL.md; все таблицы созданы миграциями `V1`–`V17`.
@@ -138,7 +146,7 @@ Boolean `hadUntransferredDocuments` в `WorklistFilterRequest` («у клиен�
 | `User` (`users`) | `username`/`email` — в нижнем регистре, уникальны регистронезависимо (unique-индексы по `lower(...)`); `displayName` — публичное имя (varchar(100), `V16`; JWT-claim `display_name`), вход — по username; самостоятельной регистрации нет — учётные записи заводит администратор (`POST /users`, роль по умолчанию `OPERATOR`, 2026-12-06) |
 | `RefreshToken` (`refresh_tokens`) | в БД только SHA-256-хеш сырого UUID; `rotatedDate = null` — активный токен, значение — ротирован |
 | `Client` (`clients`) | код KCR — естественный уникальный ключ (канонический вид `^[A-Z]{3}\d{5}$`, верхний регистр); обязательны код KCR, ИНН, название организации; `null` = данных нет (для булевых `null` ≠ `false`); `stage` — этап работы, отдельно от состояния документов; `assignee = null` — не взят в работу; типы клиента — множество в `client_client_types` (`V17`, любая комбинация VIP / TECH_PARTNER / WORKS_VIA_MP / NEWCOMER; одиночная колонка `client_type` удалена, значения перенесены), `NEWCOMER` добавляется и автоматически — дата начала работы менее 6 месяцев назад (авто-новичок в БД не хранится, вычисляется; отображается один раз); `workStartDate` (`V17`) — «Дата начала работы»: заполняется Excel-импортом, правит только админ (оператору — просмотр, попытка изменить — 403), стереть через API нельзя (отсутствие поля = не менять); в DTO — `clientTypes` (набор), `workStartDate`, вычисляемый `isNewcomer`; фильтр реестра по типам — по эффективному набору (ручные ∪ авто-новичок); `createdAt` — фолбэк базы правила «новичок» (основная база — `workStartDate`), по факту момент загрузки строки в БД (п. 40 и 68 §10 ARCHITECTURE-FULL.md) |
-| `DocumentTransferSnapshot` (`document_transfer_snapshots`) | только добавляются, никогда не перезаписываются; уникальности (клиент, период, дата) нет; доля непереданных в БД не хранится, считается при выдаче; `dynamicsCategory` и `previousNotTransferred` заполняются при импорте — история затронутого клиента сортируется по дате и пересчитывается целиком; списки пересчитывают категорию по текущей истории |
+| `DocumentTransferSnapshot` (`document_transfer_snapshots`) | только добавляются, никогда не перезаписываются; уникальности (клиент, период, дата) нет; доля непереданных в БД не хранится, считается при выдаче; `dynamicsCategory` и `previousNotTransferred` заполняются при импорте — история затронутого клиента сортируется по дате и пересчитывается целиком; списки пересчитывают категорию по текущей истории (исключение с 2026-12-14: долговые фильтры списка на обзвон идут в БД по сохранённой `dynamics_category` — `DebtFilters`) |
 | `CallListItem` (`call_list_items`) | единый список на обзвон: один для всех операторов, изменяет и пересоставляет только администратор |
 | `ClientEvent` (`client_events`) | единая история: любая мутация оставляет запись с автором и временем, выдача от новых к старым; поля звонка разрешены только `CALL`, результат звонка для `CALL` обязателен |
 | `Claim` (`claims`), `Sanction` (`sanctions`) | добавляет и меняет только администратор; `number` претензии иммутабелен; название санкции — свободный текст; каждая мутация дублируется событием `CLAIM`/`SANCTION` |
