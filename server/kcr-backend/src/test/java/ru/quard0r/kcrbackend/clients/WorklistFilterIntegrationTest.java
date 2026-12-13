@@ -233,6 +233,217 @@ class WorklistFilterIntegrationTest {
         assertTrue(noFlag.contains(noSnapshots));
     }
 
+    @Test
+    void previewAppliesHasDebtFilter() throws Exception {
+        String debt = uniqueCode();
+        String zeroDebt = uniqueCode();
+        String noSnapshots = uniqueCode();
+        insertClient(debt, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(zeroDebt, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noSnapshots, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(debt, LocalDate.of(2030, 2, 5), 10, 5);
+        insertSnapshot(zeroDebt, LocalDate.of(2030, 2, 5), 10, 0);
+
+        String withDebt = preview("{\"hasDebt\":true}");
+        assertTrue(withDebt.contains(debt));
+        assertFalse(withDebt.contains(zeroDebt));
+        assertFalse(withDebt.contains(noSnapshots));
+
+        String hasDebtFalseIsNoCondition = preview("{\"hasDebt\":false}");
+        assertTrue(hasDebtFalseIsNoCondition.contains(debt));
+        assertTrue(hasDebtFalseIsNoCondition.contains(zeroDebt));
+        assertTrue(hasDebtFalseIsNoCondition.contains(noSnapshots));
+    }
+
+    @Test
+    void previewAppliesMinDebtFilterIncludingBoundaryEquality() throws Exception {
+        String threeDebt = uniqueCode();
+        String noSnapshots = uniqueCode();
+        insertClient(threeDebt, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noSnapshots, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(threeDebt, LocalDate.of(2030, 2, 5), 10, 3);
+
+        String atMin = preview("{\"minDebt\":3}");
+        assertTrue(atMin.contains(threeDebt));
+        assertFalse(atMin.contains(noSnapshots));
+
+        String aboveMin = preview("{\"minDebt\":4}");
+        assertFalse(aboveMin.contains(threeDebt));
+        assertFalse(aboveMin.contains(noSnapshots));
+
+        String zeroMin = preview("{\"minDebt\":0}");
+        assertTrue(zeroMin.contains(threeDebt));
+        assertTrue(zeroMin.contains(noSnapshots));
+
+        String oneMin = preview("{\"minDebt\":1}");
+        assertTrue(oneMin.contains(threeDebt));
+        assertFalse(oneMin.contains(noSnapshots));
+    }
+
+    @Test
+    void previewAppliesMinUntransferredPercentFilter() throws Exception {
+        String halfDebt = uniqueCode();
+        String zeroTotal = uniqueCode();
+        String zeroTotalNewcomerRisk = uniqueCode();
+        String noSnapshots = uniqueCode();
+        insertClient(halfDebt, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(zeroTotal, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(zeroTotalNewcomerRisk, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noSnapshots, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(halfDebt, LocalDate.of(2030, 2, 5), 10, 5);
+        insertSnapshot(zeroTotal, LocalDate.of(2030, 2, 5), 0, 0);
+        insertSnapshot(zeroTotalNewcomerRisk, LocalDate.of(2030, 2, 5), 0, 0, "NEWCOMER_RISK");
+
+        String atHalf = preview("{\"minUntransferredPercent\":50.0}");
+        assertTrue(atHalf.contains(halfDebt));
+        assertFalse(atHalf.contains(zeroTotal));
+        assertTrue(atHalf.contains(zeroTotalNewcomerRisk));
+        assertFalse(atHalf.contains(noSnapshots));
+
+        String aboveHalf = preview("{\"minUntransferredPercent\":50.01}");
+        assertFalse(aboveHalf.contains(halfDebt));
+        assertFalse(aboveHalf.contains(zeroTotal));
+
+        String zeroPercent = preview("{\"minUntransferredPercent\":0.0}");
+        assertTrue(zeroPercent.contains(halfDebt));
+        assertFalse(zeroPercent.contains(zeroTotal));
+        assertTrue(zeroPercent.contains(zeroTotalNewcomerRisk));
+        assertTrue(zeroPercent.contains(noSnapshots));
+    }
+
+    @Test
+    void previewAppliesMaxUntransferredPercentFilter() throws Exception {
+        String halfDebt = uniqueCode();
+        String zeroTotal = uniqueCode();
+        String noSnapshots = uniqueCode();
+        insertClient(halfDebt, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(zeroTotal, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noSnapshots, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(halfDebt, LocalDate.of(2030, 2, 5), 10, 5);
+        insertSnapshot(zeroTotal, LocalDate.of(2030, 2, 5), 0, 0);
+
+        String atHalf = preview("{\"maxUntransferredPercent\":50.0}");
+        assertTrue(atHalf.contains(halfDebt));
+        assertTrue(atHalf.contains(zeroTotal));
+        assertTrue(atHalf.contains(noSnapshots));
+
+        String belowHalf = preview("{\"maxUntransferredPercent\":49.99}");
+        assertFalse(belowHalf.contains(halfDebt));
+        assertTrue(belowHalf.contains(zeroTotal));
+        assertTrue(belowHalf.contains(noSnapshots));
+    }
+
+    @Test
+    void previewAppliesLowDynamicsFilter() throws Exception {
+        String unchangedGrowing = uniqueCode();
+        String persistent = uniqueCode();
+        String decreasing = uniqueCode();
+        String nullCategory = uniqueCode();
+        String noSnapshots = uniqueCode();
+        insertClient(unchangedGrowing, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(persistent, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(decreasing, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(nullCategory, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noSnapshots, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(unchangedGrowing, LocalDate.of(2030, 2, 5), 10, 5, "UNCHANGED_OR_GROWING");
+        insertSnapshot(persistent, LocalDate.of(2030, 2, 5), 10, 5, "PERSISTENT");
+        insertSnapshot(decreasing, LocalDate.of(2030, 2, 5), 10, 5, "DECREASING");
+        insertSnapshot(nullCategory, LocalDate.of(2030, 2, 5), 10, 5);
+
+        String lowDynamics = preview("{\"lowDynamics\":true}");
+        assertTrue(lowDynamics.contains(unchangedGrowing));
+        assertTrue(lowDynamics.contains(persistent));
+        assertFalse(lowDynamics.contains(decreasing));
+        assertFalse(lowDynamics.contains(nullCategory));
+        assertFalse(lowDynamics.contains(noSnapshots));
+
+        String withoutLowDynamics = preview("{}");
+        assertTrue(withoutLowDynamics.contains(decreasing));
+        assertTrue(withoutLowDynamics.contains(nullCategory));
+        assertTrue(withoutLowDynamics.contains(noSnapshots));
+    }
+
+    @Test
+    void previewAppliesDynamicsCategoryFilter() throws Exception {
+        String decreasing = uniqueCode();
+        String noDebt = uniqueCode();
+        String noSnapshots = uniqueCode();
+        insertClient(decreasing, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noDebt, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noSnapshots, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(decreasing, LocalDate.of(2030, 2, 5), 10, 5, "DECREASING");
+        insertSnapshot(noDebt, LocalDate.of(2030, 2, 5), 10, 0, "NO_DEBT");
+
+        String decreasingOnly = preview("{\"dynamicsCategory\":\"DECREASING\"}");
+        assertTrue(decreasingOnly.contains(decreasing));
+        assertFalse(decreasingOnly.contains(noDebt));
+        assertFalse(decreasingOnly.contains(noSnapshots));
+
+        String noDebtOnly = preview("{\"dynamicsCategory\":\"NO_DEBT\"}");
+        assertFalse(noDebtOnly.contains(decreasing));
+        assertTrue(noDebtOnly.contains(noDebt));
+        assertTrue(noDebtOnly.contains(noSnapshots));
+    }
+
+    @Test
+    void previewAppliesDynamicsCategoriesFilter() throws Exception {
+        String decreasing = uniqueCode();
+        String nullCategory = uniqueCode();
+        String noSnapshots = uniqueCode();
+        insertClient(decreasing, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(nullCategory, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(noSnapshots, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(decreasing, LocalDate.of(2030, 2, 5), 10, 5, "DECREASING");
+        insertSnapshot(nullCategory, LocalDate.of(2030, 2, 5), 10, 5);
+
+        String withoutNoDebt = preview("{\"dynamicsCategories\":[\"DECREASING\",\"PERSISTENT\"]}");
+        assertTrue(withoutNoDebt.contains(decreasing));
+        assertFalse(withoutNoDebt.contains(nullCategory));
+        assertFalse(withoutNoDebt.contains(noSnapshots));
+
+        String withNoDebt = preview("{\"dynamicsCategories\":[\"DECREASING\",\"NO_DEBT\"]}");
+        assertTrue(withNoDebt.contains(decreasing));
+        assertTrue(withNoDebt.contains(noSnapshots));
+
+        String emptyListAppliesNoCondition = preview("{\"dynamicsCategories\":[]}");
+        assertTrue(emptyListAppliesNoCondition.contains(decreasing));
+        assertTrue(emptyListAppliesNoCondition.contains(nullCategory));
+        assertTrue(emptyListAppliesNoCondition.contains(noSnapshots));
+    }
+
+    @Test
+    void previewAppliesDynamicsCategoryTogetherWithCategories() throws Exception {
+        String decreasing = uniqueCode();
+        insertClient(decreasing, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(decreasing, LocalDate.of(2030, 2, 5), 10, 5, "DECREASING");
+
+        String matchingBoth =
+                preview("{\"dynamicsCategory\":\"DECREASING\",\"dynamicsCategories\":[\"DECREASING\",\"PERSISTENT\"]}");
+        assertTrue(matchingBoth.contains(decreasing));
+
+        String conflictingBoth =
+                preview("{\"dynamicsCategory\":\"PERSISTENT\",\"dynamicsCategories\":[\"DECREASING\",\"PERSISTENT\"]}");
+        assertFalse(conflictingBoth.contains(decreasing));
+    }
+
+    @Test
+    void previewAppliesDebtFiltersTogetherWithSearch() throws Exception {
+        String matchingDebt = uniqueCode();
+        String zeroDebt = uniqueCode();
+        insertClient(matchingDebt, "VIP", "NOT_IN_WORK", null, null);
+        insertClient(zeroDebt, "VIP", "NOT_IN_WORK", null, null);
+        insertSnapshot(matchingDebt, LocalDate.of(2030, 2, 5), 10, 5);
+        insertSnapshot(zeroDebt, LocalDate.of(2030, 2, 5), 10, 0);
+
+        String matchingSearchAndDebt = preview("{\"search\":\"" + matchingDebt.substring(0, 8)
+                + "\",\"hasDebt\":true,\"minDebt\":4,\"minUntransferredPercent\":40.0}");
+        assertTrue(matchingSearchAndDebt.contains(matchingDebt));
+
+        String zeroDebtExcludedByDebtFilters =
+                preview("{\"search\":\"" + zeroDebt.substring(0, 8) + "\",\"hasDebt\":true}");
+        assertFalse(zeroDebtExcludedByDebtFilters.contains(zeroDebt));
+    }
+
     private String uniqueCode() {
         return "WLF"
                 + UUID.randomUUID().toString().replace("-", "").substring(0, 9).toUpperCase(Locale.ROOT);
@@ -278,14 +489,25 @@ class WorklistFilterIntegrationTest {
 
     private void insertSnapshot(
             String kcrCode, LocalDate snapshotDate, Integer totalDocuments, Integer notTransferredDocuments) {
+        insertSnapshot(kcrCode, snapshotDate, totalDocuments, notTransferredDocuments, null);
+    }
+
+    private void insertSnapshot(
+            String kcrCode,
+            LocalDate snapshotDate,
+            Integer totalDocuments,
+            Integer notTransferredDocuments,
+            String dynamicsCategory) {
         Long clientId = jdbcTemplate.queryForObject("SELECT id FROM clients WHERE kcr_code = ?", Long.class, kcrCode);
         jdbcTemplate.update(
                 "INSERT INTO document_transfer_snapshots (client_id, reporting_period, snapshot_date, "
-                        + "total_documents, not_transferred_documents) VALUES (?, '2030-Q1', ?, ?, ?)",
+                        + "total_documents, not_transferred_documents, dynamics_category) "
+                        + "VALUES (?, '2030-Q1', ?, ?, ?, ?)",
                 clientId,
                 snapshotDate,
                 totalDocuments,
-                notTransferredDocuments);
+                notTransferredDocuments,
+                dynamicsCategory);
     }
 
     private String preview(String body) throws Exception {

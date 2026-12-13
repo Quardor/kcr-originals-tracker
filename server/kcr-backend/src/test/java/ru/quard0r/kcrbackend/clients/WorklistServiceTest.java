@@ -1,10 +1,11 @@
 package ru.quard0r.kcrbackend.clients;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,6 +28,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import ru.quard0r.kcrbackend.clients.dto.CallListClientResponse;
 import ru.quard0r.kcrbackend.clients.dto.CallListSummaryResponse;
@@ -39,7 +43,6 @@ import ru.quard0r.kcrbackend.clients.model.WorkStage;
 import ru.quard0r.kcrbackend.clients.repository.CallListItemRepository;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
-import ru.quard0r.kcrbackend.snapshots.dto.ClientDebtInfo;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
 import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
@@ -89,6 +92,9 @@ class WorklistServiceTest {
 
     @Captor
     private ArgumentCaptor<String> likePatternCaptor;
+
+    @Captor
+    private ArgumentCaptor<List<CallListItem>> callListItemsCaptor;
 
     private User admin;
     private Client client1;
@@ -153,27 +159,62 @@ class WorklistServiceTest {
     }
 
     @Test
-    void previewCallList_filtersByDebtAndPercentAndLowDynamics() {
+    void previewCallList_mapsDebtInfoAndSortsByDebt() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1, client2));
+        when(clientRepository.findAllByIdWithAssignee(List.of(10L, 20L))).thenReturn(List.of(client2, client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1, snap2));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, true, 1, 5.0, null, true, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
         List<CallListClientResponse> preview = worklistService.previewCallList(request);
 
-        assertEquals(1, preview.size());
-        assertEquals(client1.getId(), preview.get(0).clientId());
+        assertEquals(
+                List.of(client1.getId(), client2.getId()),
+                preview.stream().map(CallListClientResponse::clientId).toList());
         assertEquals(10, preview.get(0).notTransferredDocuments());
         assertEquals(50.0, preview.get(0).percentNotTransferred());
         assertEquals(DynamicsCategory.UNCHANGED_OR_GROWING, preview.get(0).dynamicsCategory());
+        assertEquals(0, preview.get(1).notTransferredDocuments());
+        assertEquals(DynamicsCategory.NO_DEBT, preview.get(1).dynamicsCategory());
+    }
+
+    @Test
+    void previewCallList_keepsPageOrderOfFilteredClientsWithoutSnapshots() {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client1, client2));
+        when(clientRepository.findAllByIdWithAssignee(List.of(10L, 20L))).thenReturn(List.of(client2, client1));
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        List<CallListClientResponse> preview = worklistService.previewCallList(request);
+
+        assertEquals(
+                List.of(client1.getId(), client2.getId()),
+                preview.stream().map(CallListClientResponse::clientId).toList());
+    }
+
+    @Test
+    void previewCallList_skipsSnapshotLoadForEmptyFilterResult() {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of());
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        List<CallListClientResponse> preview = worklistService.previewCallList(request);
+
+        assertEquals(0, preview.size());
+        verify(clientRepository, never()).findAllByIdWithAssignee(anyCollection());
     }
 
     @Test
     void generateCallList_savesItemsAndSetsStageInPool() {
         when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
                 .thenReturn(List.of(client1));
+        when(clientRepository.findAllByIdWithAssignee(List.of(10L))).thenReturn(List.of(client1));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1));
 
         WorklistFilterRequest request = new WorklistFilterRequest(
@@ -188,249 +229,150 @@ class WorklistServiceTest {
         verify(eventService).record(eq(client1), eq(admin), eq(ClientEventType.STAGE_CHANGED), any());
 
         assertEquals(1, response.totalClients());
+        assertEquals(0, response.inWorkCount());
         assertEquals("admin", response.updatedByDisplayName());
         assertEquals(client1.getId(), response.clients().get(0).clientId());
+        assertEquals(0, response.page());
+        assertEquals(1, response.size());
+        assertEquals(1, response.totalElements());
+        assertEquals(1, response.totalPages());
     }
 
     @Test
-    void getCallList_returnsSavedItemsWithDebtInfo() {
+    void generateCallList_ordersByDebtAndAssignsPositions() {
+        client2.setAssignee(admin);
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of(client2, client1));
+        when(clientRepository.findAllByIdWithAssignee(List.of(20L, 10L))).thenReturn(List.of(client1, client2));
+        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1, snap2));
+        when(callListItemRepository.countByClientAssigneeNotNull()).thenReturn(1L);
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        CallListSummaryResponse response = worklistService.generateCallList(request, admin);
+
+        assertEquals(
+                List.of(client1.getId(), client2.getId()),
+                response.clients().stream()
+                        .map(CallListClientResponse::clientId)
+                        .toList());
+        assertEquals(2, response.totalClients());
+        assertEquals(1, response.inWorkCount());
+        assertEquals(2, response.totalElements());
+        assertEquals(2, response.size());
+        assertEquals(1, response.totalPages());
+
+        verify(callListItemRepository).saveAll(callListItemsCaptor.capture());
+        assertEquals(
+                client1.getId(),
+                callListItemsCaptor.getValue().get(0).getClient().getId());
+        assertEquals(0, callListItemsCaptor.getValue().get(0).getPosition());
+        assertEquals(
+                client2.getId(),
+                callListItemsCaptor.getValue().get(1).getClient().getId());
+        assertEquals(1, callListItemsCaptor.getValue().get(1).getPosition());
+    }
+
+    @Test
+    void generateCallList_emptyResultClearsExistingItems() {
+        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
+                .thenReturn(List.of());
+
+        WorklistFilterRequest request = new WorklistFilterRequest(
+                null, null, true, 1, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        CallListSummaryResponse response = worklistService.generateCallList(request, admin);
+
+        verify(callListItemRepository).deleteAllFast();
+        verify(callListItemRepository, never()).saveAll(any());
+        assertEquals(0, response.totalClients());
+        assertEquals(0, response.page());
+        assertEquals(0, response.size());
+        assertEquals(0, response.totalElements());
+        assertEquals(0, response.totalPages());
+    }
+
+    @Test
+    void getCallList_returnsPageSliceWithListMetadata() {
+        Instant createdAt = Instant.parse("2026-12-01T10:00:00Z");
         CallListItem item = CallListItem.builder()
                 .id(1L)
                 .client(client1)
                 .createdBy(admin)
-                .createdAt(Instant.now())
+                .createdAt(createdAt)
                 .position(0)
                 .build();
 
-        when(callListItemRepository.findAllWithClientsOrderByPositionAsc()).thenReturn(List.of(item));
+        when(callListItemRepository.findAllWithClientsOrderByPositionAsc(ArgumentMatchers.<Pageable>any()))
+                .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 2), 3));
         when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1));
+        when(callListItemRepository.countByClientAssigneeNotNull()).thenReturn(2L);
 
-        CallListSummaryResponse response = worklistService.getCallList();
+        CallListSummaryResponse response = worklistService.getCallList(PageRequest.of(0, 2));
 
-        assertEquals(1, response.totalClients());
+        assertEquals(3, response.totalClients());
+        assertEquals(2, response.inWorkCount());
+        assertEquals(createdAt, response.updatedAt());
         assertEquals("admin", response.updatedByDisplayName());
+        assertEquals(0, response.page());
+        assertEquals(2, response.size());
+        assertEquals(3, response.totalElements());
+        assertEquals(2, response.totalPages());
+        assertEquals(1, response.clients().size());
         assertEquals(client1.getId(), response.clients().get(0).clientId());
         assertEquals(10, response.clients().get(0).notTransferredDocuments());
+    }
+
+    @Test
+    void getCallList_keepsListMetadataForEmptyPageBeyondRange() {
+        Instant createdAt = Instant.parse("2026-12-01T10:00:00Z");
+        CallListItem first = CallListItem.builder()
+                .id(1L)
+                .client(client1)
+                .createdBy(admin)
+                .createdAt(createdAt)
+                .position(0)
+                .build();
+
+        when(callListItemRepository.findAllWithClientsOrderByPositionAsc(ArgumentMatchers.<Pageable>any()))
+                .thenReturn(
+                        new PageImpl<>(List.of(), PageRequest.of(2, 20), 3),
+                        new PageImpl<>(List.of(first), PageRequest.of(0, 1), 1));
+
+        CallListSummaryResponse response = worklistService.getCallList(PageRequest.of(2, 20));
+
+        assertEquals(3, response.totalClients());
+        assertEquals(createdAt, response.updatedAt());
+        assertEquals("admin", response.updatedByDisplayName());
+        assertEquals(2, response.page());
+        assertEquals(20, response.size());
+        assertEquals(3, response.totalElements());
+        assertEquals(1, response.totalPages());
+        assertEquals(0, response.clients().size());
+    }
+
+    @Test
+    void getCallList_returnsEmptyMetadataForEmptyList() {
+        when(callListItemRepository.findAllWithClientsOrderByPositionAsc(ArgumentMatchers.<Pageable>any()))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+        CallListSummaryResponse response = worklistService.getCallList(PageRequest.of(0, 20));
+
+        assertEquals(0, response.totalClients());
+        assertNull(response.updatedAt());
+        assertNull(response.updatedByDisplayName());
+        assertEquals(0, response.page());
+        assertEquals(20, response.size());
+        assertEquals(0, response.totalElements());
+        assertEquals(0, response.totalPages());
+        assertEquals(0, response.clients().size());
     }
 
     @Test
     void clearCallList_deletesAllItems() {
         worklistService.clearCallList(admin);
         verify(callListItemRepository).deleteAllFast();
-    }
-
-    @Test
-    void previewCallList_dynamicsCategoriesIncludesClientWithMatchingCategory() {
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
-                .thenReturn(List.of(client1));
-        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
-
-        WorklistFilterRequest request = new WorklistFilterRequest(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                List.of(DynamicsCategory.DECREASING, DynamicsCategory.UNCHANGED_OR_GROWING),
-                null,
-                null,
-                null,
-                null);
-
-        List<CallListClientResponse> preview = worklistService.previewCallList(request);
-
-        assertEquals(1, preview.size());
-        assertEquals(client1.getId(), preview.get(0).clientId());
-    }
-
-    @Test
-    void previewCallList_dynamicsCategoriesExcludesClientWithOtherCategory() {
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
-                .thenReturn(List.of(client1));
-        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
-
-        WorklistFilterRequest request = new WorklistFilterRequest(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                List.of(DynamicsCategory.DECREASING),
-                null,
-                null,
-                null,
-                null);
-
-        List<CallListClientResponse> preview = worklistService.previewCallList(request);
-
-        assertEquals(0, preview.size());
-    }
-
-    @Test
-    void previewCallList_dynamicsCategoriesExcludesClientWithoutCategory() {
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
-                .thenReturn(List.of(client1));
-        ClientDebtInfo debtInfoWithoutCategory = ClientDebtInfo.builder()
-                .totalDocuments(20)
-                .notTransferredDocuments(10)
-                .percentNotTransferred(50.0)
-                .dynamicsCategory(null)
-                .build();
-        doReturn(debtInfoWithoutCategory)
-                .when(dynamicsService)
-                .getClientDebtInfo(eq(client1), ArgumentMatchers.anyList());
-
-        WorklistFilterRequest request = new WorklistFilterRequest(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                List.of(DynamicsCategory.UNCHANGED_OR_GROWING),
-                null,
-                null,
-                null,
-                null);
-
-        List<CallListClientResponse> preview = worklistService.previewCallList(request);
-
-        assertEquals(0, preview.size());
-    }
-
-    @Test
-    void previewCallList_emptyDynamicsCategoriesAppliesNoCondition() {
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
-                .thenReturn(List.of(client1));
-        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
-
-        WorklistFilterRequest request = new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null, null, null, List.of(), null, null, null, null);
-
-        List<CallListClientResponse> preview = worklistService.previewCallList(request);
-
-        assertEquals(1, preview.size());
-        assertEquals(client1.getId(), preview.get(0).clientId());
-    }
-
-    @Test
-    void previewCallList_dynamicsCategoryAndCategoriesApplyTogether() {
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
-                .thenReturn(List.of(client1));
-        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap0, snap1));
-
-        WorklistFilterRequest matchingSingleOnly = new WorklistFilterRequest(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                DynamicsCategory.UNCHANGED_OR_GROWING,
-                null,
-                null,
-                null,
-                List.of(DynamicsCategory.DECREASING),
-                null,
-                null,
-                null,
-                null);
-        WorklistFilterRequest matchingListOnly = new WorklistFilterRequest(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                DynamicsCategory.DECREASING,
-                null,
-                null,
-                null,
-                List.of(DynamicsCategory.UNCHANGED_OR_GROWING),
-                null,
-                null,
-                null,
-                null);
-
-        assertEquals(0, worklistService.previewCallList(matchingSingleOnly).size());
-        assertEquals(0, worklistService.previewCallList(matchingListOnly).size());
-    }
-
-    @Test
-    void previewCallList_hadUntransferredDocumentsKeepsClientWithHistoricalDebtOnly() {
-        DocumentTransferSnapshot historicalDebt = DocumentTransferSnapshot.builder()
-                .id(200L)
-                .client(client1)
-                .reportingPeriod("2026-Q1")
-                .snapshotDate(LocalDate.of(2026, 3, 15))
-                .totalDocuments(20)
-                .notTransferredDocuments(10)
-                .build();
-        DocumentTransferSnapshot latestWithoutDebt = DocumentTransferSnapshot.builder()
-                .id(201L)
-                .client(client1)
-                .reportingPeriod("2026-Q1")
-                .snapshotDate(LocalDate.of(2026, 4, 15))
-                .totalDocuments(20)
-                .notTransferredDocuments(0)
-                .build();
-        DocumentTransferSnapshot neverHadDebt = DocumentTransferSnapshot.builder()
-                .id(202L)
-                .client(client2)
-                .reportingPeriod("2026-Q1")
-                .snapshotDate(LocalDate.of(2026, 4, 15))
-                .totalDocuments(20)
-                .notTransferredDocuments(0)
-                .build();
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
-                .thenReturn(List.of(client1, client2));
-        when(snapshotRepository.findByClientIdIn(anyCollection()))
-                .thenReturn(List.of(historicalDebt, latestWithoutDebt, neverHadDebt));
-
-        List<CallListClientResponse> keptWithFlag = worklistService.previewCallList(new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true));
-
-        assertEquals(
-                List.of(client1.getId()),
-                keptWithFlag.stream().map(CallListClientResponse::clientId).toList());
-
-        List<CallListClientResponse> keptWithoutFlag = worklistService.previewCallList(new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false));
-
-        assertEquals(
-                List.of(client2.getId()),
-                keptWithoutFlag.stream().map(CallListClientResponse::clientId).toList());
-    }
-
-    @Test
-    void previewCallList_hadUntransferredDocumentsAbsentAppliesNoCondition() {
-        when(clientRepository.findAll(ArgumentMatchers.<Specification<Client>>any()))
-                .thenReturn(List.of(client1, client2));
-        when(snapshotRepository.findByClientIdIn(anyCollection())).thenReturn(List.of(snap1, snap2));
-
-        List<CallListClientResponse> preview = worklistService.previewCallList(new WorklistFilterRequest(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
-
-        assertEquals(2, preview.size());
     }
 
     @Test
@@ -444,7 +386,7 @@ class WorklistServiceTest {
                 .thenReturn(predicate);
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                "a_50%", null, true, 1, 5.0, null, true, null, null, null, null, null, null, null, null, null);
+                "a_50%", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         worklistService.previewCallList(request);
 
         specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);
@@ -463,7 +405,7 @@ class WorklistServiceTest {
                 .thenReturn(predicate);
 
         WorklistFilterRequest request = new WorklistFilterRequest(
-                "AAA11111", null, true, 1, 5.0, null, true, null, null, null, null, null, null, null, null, null);
+                "AAA11111", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         worklistService.previewCallList(request);
 
         specificationCaptor.getValue().toPredicate(root, criteriaQuery, criteriaBuilder);

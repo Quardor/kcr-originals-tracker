@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -78,10 +81,7 @@ public class ClientService {
                 matchEquals("stage", stage),
                 matchAssignee(assigneeId, unassigned));
 
-        Page<ClientResponse> page = clientRepository
-                .findAll(specification, pageable)
-                .map(client -> ClientResponse.from(client, businessDateService.today()));
-        return PageResponse.from(page);
+        return pageOfClientResponses(clientRepository.findAll(specification, pageable));
     }
 
     @Transactional(readOnly = true)
@@ -94,10 +94,22 @@ public class ClientService {
                     (root, query, cb) -> cb.equal(root.get("assignee").get("id"), actor.getId()));
         }
 
-        Page<ClientResponse> page = clientRepository
-                .findAll(Specification.allOf(specifications), pageable)
-                .map(client -> ClientResponse.from(client, businessDateService.today()));
-        return PageResponse.from(page);
+        return pageOfClientResponses(clientRepository.findAll(Specification.allOf(specifications), pageable));
+    }
+
+    private PageResponse<ClientResponse> pageOfClientResponses(Page<Client> page) {
+        List<Long> clientIds = page.getContent().stream().map(Client::getId).toList();
+        Map<Long, Client> clientsById = clientIds.isEmpty()
+                ? Map.of()
+                : clientRepository.findAllByIdWithAssignee(clientIds).stream()
+                        .collect(Collectors.toMap(Client::getId, Function.identity()));
+        List<ClientResponse> content = clientIds.stream()
+                .map(clientsById::get)
+                .filter(Objects::nonNull)
+                .map(client -> ClientResponse.from(client, businessDateService.today()))
+                .toList();
+        return new PageResponse<>(
+                content, page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
     }
 
     @Transactional(readOnly = true)

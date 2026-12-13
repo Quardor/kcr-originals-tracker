@@ -3,9 +3,20 @@ package ru.quard0r.kcrbackend.clients;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,13 +33,14 @@ import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
 import ru.quard0r.kcrbackend.snapshots.DynamicsService;
 import ru.quard0r.kcrbackend.snapshots.dto.ClientDebtInfo;
 import ru.quard0r.kcrbackend.snapshots.model.DocumentTransferSnapshot;
-import ru.quard0r.kcrbackend.snapshots.model.DynamicsCategory;
 import ru.quard0r.kcrbackend.snapshots.repository.DocumentTransferSnapshotRepository;
 import ru.quard0r.kcrbackend.users.model.User;
 
 @Service
 @RequiredArgsConstructor
 public class WorklistService {
+    private static final int SNAPSHOT_BATCH_SIZE = 1000;
+
     private final ClientRepository clientRepository;
     private final DocumentTransferSnapshotRepository snapshotRepository;
     private final CallListItemRepository callListItemRepository;
@@ -43,20 +55,11 @@ public class WorklistService {
             return Collections.emptyList();
         }
 
-        List<Long> clientIds = clients.stream().map(Client::getId).toList();
-        Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId = loadSnapshotsByClientId(clientIds);
+        Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId = loadSnapshotsByClientId(clientIdsOf(clients));
 
-        List<CallListClientResponse> result = new ArrayList<>();
+        List<CallListClientResponse> result = new ArrayList<>(clients.size());
         for (Client client : clients) {
-            List<DocumentTransferSnapshot> snapshots =
-                    snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList());
-            ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
-
-            if (!matchesDebtFilters(request, debtInfo, snapshots)) {
-                continue;
-            }
-
-            result.add(CallListClientResponse.from(client, debtInfo, null, null));
+            result.add(CallListClientResponse.from(client, debtInfoOf(client, snapshotsByClientId), null, null));
         }
 
         sortByDebt(result);
@@ -70,30 +73,18 @@ public class WorklistService {
         callListItemRepository.deleteAllFast();
 
         if (clients.isEmpty()) {
-            return emptyCallListSummary();
+            return emptyCallListSummary(0, 0);
         }
 
-        List<Long> clientIds = clients.stream().map(Client::getId).toList();
-        Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId = loadSnapshotsByClientId(clientIds);
+        Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId = loadSnapshotsByClientId(clientIdsOf(clients));
 
-        List<Client> filtered = new ArrayList<>();
         Map<Long, ClientDebtInfo> debtInfoByClientId = new LinkedHashMap<>();
         for (Client client : clients) {
-            List<DocumentTransferSnapshot> snapshots =
-                    snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList());
-            ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
-
-            if (matchesDebtFilters(request, debtInfo, snapshots)) {
-                filtered.add(client);
-                debtInfoByClientId.put(client.getId(), debtInfo);
-            }
+            debtInfoByClientId.put(client.getId(), debtInfoOf(client, snapshotsByClientId));
         }
 
-        if (filtered.isEmpty()) {
-            return emptyCallListSummary();
-        }
-
-        filtered.sort(Comparator.comparingInt(
+        List<Client> orderedClients = new ArrayList<>(clients);
+        orderedClients.sort(Comparator.comparingInt(
                         (Client c) -> -debtInfoByClientId.get(c.getId()).notTransferredDocuments())
                 .thenComparingDouble(c -> {
                     Double pct = debtInfoByClientId.get(c.getId()).percentNotTransferred();
@@ -101,11 +92,11 @@ public class WorklistService {
                 }));
 
         Instant now = Instant.now();
-        List<CallListItem> itemsToSave = new ArrayList<>(filtered.size());
-        List<CallListClientResponse> responseClients = new ArrayList<>(filtered.size());
+        List<CallListItem> itemsToSave = new ArrayList<>(orderedClients.size());
+        List<CallListClientResponse> responseClients = new ArrayList<>(orderedClients.size());
 
-        for (int i = 0; i < filtered.size(); i++) {
-            Client client = filtered.get(i);
+        for (int i = 0; i < orderedClients.size(); i++) {
+            Client client = orderedClients.get(i);
             ClientDebtInfo debtInfo = debtInfoByClientId.get(client.getId());
 
             if (client.getStage() == WorkStage.NOT_IN_WORK) {
@@ -129,40 +120,55 @@ public class WorklistService {
 
         return CallListSummaryResponse.builder()
                 .totalClients(responseClients.size())
+                .inWorkCount(callListItemRepository.countByClientAssigneeNotNull())
                 .updatedAt(now)
                 .updatedByDisplayName(admin.getDisplayName())
                 .clients(responseClients)
+                .page(0)
+                .size(responseClients.size())
+                .totalElements(responseClients.size())
+                .totalPages(1)
                 .build();
     }
 
     @Transactional(readOnly = true)
-    public CallListSummaryResponse getCallList() {
-        List<CallListItem> items = callListItemRepository.findAllWithClientsOrderByPositionAsc();
-        if (items.isEmpty()) {
-            return emptyCallListSummary();
+    public CallListSummaryResponse getCallList(Pageable pageable) {
+        Page<CallListItem> items = callListItemRepository.findAllWithClientsOrderByPositionAsc(pageable);
+        if (items.getTotalElements() == 0) {
+            return emptyCallListSummary(pageable.getPageNumber(), pageable.getPageSize());
         }
 
-        List<Long> clientIds =
-                items.stream().map(item -> item.getClient().getId()).toList();
-        Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId = loadSnapshotsByClientId(clientIds);
+        List<CallListItem> pageItems = items.getContent();
+        CallListItem first = pageItems.isEmpty()
+                ? callListItemRepository
+                        .findAllWithClientsOrderByPositionAsc(PageRequest.of(0, 1))
+                        .getContent()
+                        .get(0)
+                : pageItems.get(0);
 
-        List<CallListClientResponse> responseClients = new ArrayList<>(items.size());
-        for (CallListItem item : items) {
+        Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId = loadSnapshotsByClientId(
+                pageItems.stream().map(item -> item.getClient().getId()).toList());
+
+        List<CallListClientResponse> responseClients = new ArrayList<>(pageItems.size());
+        for (CallListItem item : pageItems) {
             Client client = item.getClient();
-            List<DocumentTransferSnapshot> snapshots =
-                    snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList());
-            ClientDebtInfo debtInfo = dynamicsService.getClientDebtInfo(client, snapshots);
-
             responseClients.add(CallListClientResponse.from(
-                    client, debtInfo, item.getCreatedAt(), item.getCreatedBy().getDisplayName()));
+                    client,
+                    debtInfoOf(client, snapshotsByClientId),
+                    item.getCreatedAt(),
+                    item.getCreatedBy().getDisplayName()));
         }
 
-        CallListItem first = items.get(0);
         return CallListSummaryResponse.builder()
-                .totalClients(responseClients.size())
+                .totalClients((int) items.getTotalElements())
+                .inWorkCount(callListItemRepository.countByClientAssigneeNotNull())
                 .updatedAt(first.getCreatedAt())
                 .updatedByDisplayName(first.getCreatedBy().getDisplayName())
                 .clients(responseClients)
+                .page(items.getNumber())
+                .size(items.getSize())
+                .totalElements(items.getTotalElements())
+                .totalPages(items.getTotalPages())
                 .build();
     }
 
@@ -220,8 +226,42 @@ public class WorklistService {
         if (request.clientIds() != null && !request.clientIds().isEmpty()) {
             spec = spec.and((root, query, cb) -> root.get("id").in(request.clientIds()));
         }
+        spec = spec.and(DebtFilters.matching(request));
 
-        return clientRepository.findAll(spec);
+        List<Long> clientIds =
+                clientRepository.findAll(spec).stream().map(Client::getId).toList();
+        return clientsWithAssigneeInIdOrder(clientIds);
+    }
+
+    private List<Client> clientsWithAssigneeInIdOrder(List<Long> clientIds) {
+        if (clientIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Client> clientsById = clientRepository.findAllByIdWithAssignee(clientIds).stream()
+                .collect(Collectors.toMap(Client::getId, Function.identity()));
+        return clientIds.stream().map(clientsById::get).filter(Objects::nonNull).toList();
+    }
+
+    private static List<Long> clientIdsOf(List<Client> clients) {
+        return clients.stream().map(Client::getId).toList();
+    }
+
+    private ClientDebtInfo debtInfoOf(Client client, Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId) {
+        return dynamicsService.getClientDebtInfo(
+                client, snapshotsByClientId.getOrDefault(client.getId(), Collections.emptyList()));
+    }
+
+    private Map<Long, List<DocumentTransferSnapshot>> loadSnapshotsByClientId(List<Long> clientIds) {
+        Map<Long, List<DocumentTransferSnapshot>> snapshotsByClientId = new LinkedHashMap<>();
+        for (int from = 0; from < clientIds.size(); from += SNAPSHOT_BATCH_SIZE) {
+            List<Long> batch = clientIds.subList(from, Math.min(from + SNAPSHOT_BATCH_SIZE, clientIds.size()));
+            for (DocumentTransferSnapshot snapshot : snapshotRepository.findByClientIdIn(batch)) {
+                snapshotsByClientId
+                        .computeIfAbsent(snapshot.getClient().getId(), ignored -> new ArrayList<>())
+                        .add(snapshot);
+            }
+        }
+        return snapshotsByClientId;
     }
 
     private static String likePattern(String search) {
@@ -233,60 +273,6 @@ public class WorklistService {
         return "%" + escaped + "%";
     }
 
-    private Map<Long, List<DocumentTransferSnapshot>> loadSnapshotsByClientId(Collection<Long> clientIds) {
-        return snapshotRepository.findByClientIdIn(clientIds).stream()
-                .filter(s -> s.getClient() != null)
-                .collect(Collectors.groupingBy(s -> s.getClient().getId()));
-    }
-
-    private boolean matchesDebtFilters(
-            WorklistFilterRequest request, ClientDebtInfo debtInfo, List<DocumentTransferSnapshot> snapshots) {
-        if (request.hadUntransferredDocuments() != null) {
-            boolean hadUntransferred = snapshots.stream()
-                    .anyMatch(snapshot ->
-                            snapshot.getNotTransferredDocuments() != null && snapshot.getNotTransferredDocuments() > 0);
-            if (hadUntransferred != request.hadUntransferredDocuments()) {
-                return false;
-            }
-        }
-        if (Boolean.TRUE.equals(request.hasDebt()) && debtInfo.notTransferredDocuments() <= 0) {
-            return false;
-        }
-        if (request.minDebt() != null && debtInfo.notTransferredDocuments() < request.minDebt()) {
-            return false;
-        }
-        if (request.minUntransferredPercent() != null) {
-            boolean isNewcomerRisk = debtInfo.dynamicsCategory() == DynamicsCategory.NEWCOMER_RISK;
-            Double percent = debtInfo.percentNotTransferred();
-            if (!isNewcomerRisk && (percent == null || percent < request.minUntransferredPercent())) {
-                return false;
-            }
-        }
-        if (request.maxUntransferredPercent() != null) {
-            Double percent = debtInfo.percentNotTransferred();
-            if (percent != null && percent > request.maxUntransferredPercent()) {
-                return false;
-            }
-        }
-        if (Boolean.TRUE.equals(request.lowDynamics())) {
-            DynamicsCategory cat = debtInfo.dynamicsCategory();
-            if (cat != DynamicsCategory.UNCHANGED_OR_GROWING && cat != DynamicsCategory.PERSISTENT) {
-                return false;
-            }
-        }
-        if (request.dynamicsCategory() != null && debtInfo.dynamicsCategory() != request.dynamicsCategory()) {
-            return false;
-        }
-        if (request.dynamicsCategories() != null
-                && !request.dynamicsCategories().isEmpty()) {
-            DynamicsCategory category = debtInfo.dynamicsCategory();
-            if (category == null || !request.dynamicsCategories().contains(category)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private static void sortByDebt(List<CallListClientResponse> list) {
         list.sort(Comparator.comparing(CallListClientResponse::notTransferredDocuments, Comparator.reverseOrder())
                 .thenComparing(
@@ -294,12 +280,17 @@ public class WorklistService {
                         Comparator.nullsLast(Comparator.reverseOrder())));
     }
 
-    private static CallListSummaryResponse emptyCallListSummary() {
+    private static CallListSummaryResponse emptyCallListSummary(int page, int size) {
         return CallListSummaryResponse.builder()
                 .totalClients(0)
+                .inWorkCount(0)
                 .updatedAt(null)
                 .updatedByDisplayName(null)
                 .clients(Collections.emptyList())
+                .page(page)
+                .size(size)
+                .totalElements(0)
+                .totalPages(0)
                 .build();
     }
 }
