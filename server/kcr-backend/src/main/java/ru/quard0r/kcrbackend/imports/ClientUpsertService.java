@@ -1,10 +1,13 @@
 package ru.quard0r.kcrbackend.imports;
 
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +19,7 @@ import ru.quard0r.kcrbackend.clients.events.ClientEvent;
 import ru.quard0r.kcrbackend.clients.events.ClientEventRepository;
 import ru.quard0r.kcrbackend.clients.events.ClientEventType;
 import ru.quard0r.kcrbackend.clients.model.Client;
+import ru.quard0r.kcrbackend.clients.model.ClientType;
 import ru.quard0r.kcrbackend.clients.repository.ClientRepository;
 import ru.quard0r.kcrbackend.common.error.DomainException;
 import ru.quard0r.kcrbackend.common.error.ErrorCode;
@@ -68,31 +72,34 @@ public class ClientUpsertService {
     public void apply(ClientImportPlan plan, long sessionId, User author) {
         List<Client> toCreate = new ArrayList<>();
         List<Client> toUpdate = new ArrayList<>();
+        List<String> updateComments = new ArrayList<>();
         for (ClientRowPlan row : plan.rows()) {
             if (row.action() == ImportRowAction.CREATE) {
                 toCreate.add(toNewClient(row.command()));
             } else if (row.action() == ImportRowAction.UPDATE) {
-                patch(row.target(), row.command());
-                toUpdate.add(row.target());
+                List<String> changedLabels = patchAndCollectChangedLabels(row.target(), row.command());
+                if (!changedLabels.isEmpty()) {
+                    toUpdate.add(row.target());
+                    updateComments.add("Импорт клиентов (загрузка №%d): обновлён (изменены: %s)"
+                            .formatted(sessionId, String.join(", ", changedLabels)));
+                }
             }
         }
 
         List<Client> savedNew = clientRepository.saveAll(toCreate);
-        List<Client> savedUpdated = clientRepository.saveAll(toUpdate);
+        clientRepository.saveAll(toUpdate);
 
-        List<ClientEvent> events = new ArrayList<>(savedNew.size() + savedUpdated.size());
+        List<ClientEvent> events = new ArrayList<>(savedNew.size() + toUpdate.size());
         for (Client c : savedNew) {
             events.add(buildEvent(
                     c, author, ClientEventType.IMPORT, "Импорт клиентов (загрузка №%d): создан".formatted(sessionId)));
         }
-        for (Client c : savedUpdated) {
-            events.add(buildEvent(
-                    c,
-                    author,
-                    ClientEventType.IMPORT,
-                    "Импорт клиентов (загрузка №%d): обновлён".formatted(sessionId)));
+        for (int i = 0; i < toUpdate.size(); i++) {
+            events.add(buildEvent(toUpdate.get(i), author, ClientEventType.IMPORT, updateComments.get(i)));
         }
-        eventRepository.saveAll(events);
+        if (!events.isEmpty()) {
+            eventRepository.saveAll(events);
+        }
     }
 
     private Map<String, Client> loadExisting(List<ClientUpsertCommand> commands) {
@@ -140,6 +147,12 @@ public class ClientUpsertService {
                 .contactEmail(command.contactEmail())
                 .workStartDate(command.workStartDate())
                 .build();
+    }
+
+    private List<String> patchAndCollectChangedLabels(Client client, ClientUpsertCommand command) {
+        ClientState before = ClientState.of(client);
+        patch(client, command);
+        return before.changedLabels(client, command.clientTypes());
     }
 
     private void patch(Client client, ClientUpsertCommand command) {
@@ -207,4 +220,91 @@ public class ClientUpsertService {
     record ClientImportPlan(List<ClientRowPlan> rows) {}
 
     record ClientRowPlan(ClientUpsertCommand command, ImportRowAction action, Client target, String message) {}
+
+    private record ClientState(
+            String inn,
+            String kpp,
+            String organizationName,
+            String internalId,
+            Set<ClientType> types,
+            Boolean kcrActive,
+            Boolean kcrBlocked,
+            String tariff,
+            String ekbTravelTime,
+            String manager,
+            List<String> flags,
+            String contactPerson,
+            String contactPhone,
+            String contactEmail,
+            LocalDate workStartDate) {
+
+        static ClientState of(Client client) {
+            return new ClientState(
+                    client.getInn(),
+                    client.getKpp(),
+                    client.getOrganizationName(),
+                    client.getInternalId(),
+                    Set.copyOf(client.getTypes()),
+                    client.getKcrActive(),
+                    client.getKcrBlocked(),
+                    client.getTariff(),
+                    client.getEkbTravelTime(),
+                    client.getManager(),
+                    client.getFlags() == null ? null : List.copyOf(client.getFlags()),
+                    client.getContactPerson(),
+                    client.getContactPhone(),
+                    client.getContactEmail(),
+                    client.getWorkStartDate());
+        }
+
+        List<String> changedLabels(Client updated, Set<ClientType> incomingTypes) {
+            List<String> labels = new ArrayList<>();
+            if (!Objects.equals(inn, updated.getInn())) {
+                labels.add("ИНН");
+            }
+            if (!Objects.equals(kpp, updated.getKpp())) {
+                labels.add("КПП");
+            }
+            if (!Objects.equals(organizationName, updated.getOrganizationName())) {
+                labels.add("наименование");
+            }
+            if (!Objects.equals(internalId, updated.getInternalId())) {
+                labels.add("внутренний id");
+            }
+            if (!incomingTypes.isEmpty() && !types.equals(incomingTypes)) {
+                labels.add("тип клиента");
+            }
+            if (!Objects.equals(kcrActive, updated.getKcrActive())) {
+                labels.add("действует ли КЦР");
+            }
+            if (!Objects.equals(kcrBlocked, updated.getKcrBlocked())) {
+                labels.add("блокировка в сервисе");
+            }
+            if (!Objects.equals(tariff, updated.getTariff())) {
+                labels.add("тариф");
+            }
+            if (!Objects.equals(ekbTravelTime, updated.getEkbTravelTime())) {
+                labels.add("время от Екатеринбурга");
+            }
+            if (!Objects.equals(manager, updated.getManager())) {
+                labels.add("ФИО менеджера");
+            }
+            if (!Objects.equals(flags, updated.getFlags())) {
+                labels.add("спец. признаки");
+            }
+            if (!Objects.equals(contactPerson, updated.getContactPerson())) {
+                labels.add("контактное лицо");
+            }
+            if (!Objects.equals(contactPhone, updated.getContactPhone())) {
+                labels.add("контактный телефон");
+            }
+            if (!Objects.equals(contactEmail, updated.getContactEmail())) {
+                labels.add("контактный email");
+            }
+            if (!Objects.equals(workStartDate, updated.getWorkStartDate())) {
+                labels.add("дата начала работы");
+            }
+            return labels;
+        }
+    }
 }

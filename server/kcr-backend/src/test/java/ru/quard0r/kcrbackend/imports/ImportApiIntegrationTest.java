@@ -153,7 +153,9 @@ class ImportApiIntegrationTest {
         assertFalse(clientExists(incompleteCode));
         Long newId = clientIdByCode(newCode);
         assertEquals(
-                List.of("Импорт клиентов (загрузка №" + sessionId + "): обновлён"), importEventComments(existingId));
+                List.of("Импорт клиентов (загрузка №" + sessionId
+                        + "): обновлён (изменены: наименование, ФИО менеджера)"),
+                importEventComments(existingId));
         assertEquals(List.of("Импорт клиентов (загрузка №" + sessionId + "): создан"), importEventComments(newId));
 
         mockMvc.perform(post("/api/v1/import/sessions/" + sessionId + "/apply")

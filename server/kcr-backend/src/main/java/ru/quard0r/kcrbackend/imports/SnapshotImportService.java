@@ -105,7 +105,6 @@ public class SnapshotImportService {
 
         Map<Long, List<DocumentTransferSnapshot>> createdSnapshotsByClientId = new LinkedHashMap<>();
         List<DocumentTransferSnapshot> toSave = new ArrayList<>(createRows.size());
-        List<ClientEvent> events = new ArrayList<>(createRows.size());
         for (SnapshotRowPlan row : createRows) {
             SnapshotCreateCommand command = row.command();
             Client client = row.target();
@@ -121,24 +120,15 @@ public class SnapshotImportService {
                     .computeIfAbsent(client.getId(), ignored -> new ArrayList<>())
                     .add(snapshot);
             toSave.add(snapshot);
-            events.add(ClientEvent.builder()
-                    .client(client)
-                    .author(author)
-                    .type(ClientEventType.IMPORT)
-                    .comment("Импорт срезов (загрузка №%d, период «%s», срез %s): не передано %d"
-                            .formatted(
-                                    sessionId,
-                                    command.reportingPeriod(),
-                                    command.snapshotDate(),
-                                    command.notTransferredDocuments()))
-                    .build());
         }
 
+        Map<Long, List<String>> segmentsByClientId = new LinkedHashMap<>();
         List<DocumentTransferSnapshot> toUpdate = new ArrayList<>();
         for (Map.Entry<Long, List<DocumentTransferSnapshot>> entry : createdSnapshotsByClientId.entrySet()) {
             Client client = entry.getValue().get(0).getClient();
             List<DocumentTransferSnapshot> merged =
                     mergedHistory(historyByClientId.getOrDefault(entry.getKey(), List.of()), entry.getValue());
+            List<String> changedSegments = new ArrayList<>();
             for (DocumentTransferSnapshot snapshot : merged) {
                 Integer previousNotTransferred = dynamicsService.previousNotTransferred(snapshot, merged);
                 DynamicsCategory category = dynamicsService.classifySnapshot(
@@ -148,6 +138,10 @@ public class SnapshotImportService {
                 if (snapshot.getId() == null) {
                     snapshot.setPreviousNotTransferred(previousNotTransferred);
                     snapshot.setDynamicsCategory(category);
+                    String segment = notTransferredSegment(previousNotTransferred, snapshot);
+                    if (segment != null) {
+                        changedSegments.add(segment);
+                    }
                 } else if (!Objects.equals(snapshot.getPreviousNotTransferred(), previousNotTransferred)
                         || snapshot.getDynamicsCategory() != category) {
                     snapshot.setPreviousNotTransferred(previousNotTransferred);
@@ -155,13 +149,48 @@ public class SnapshotImportService {
                     toUpdate.add(snapshot);
                 }
             }
+            if (!changedSegments.isEmpty()) {
+                segmentsByClientId.put(entry.getKey(), changedSegments);
+            }
         }
 
         List<DocumentTransferSnapshot> toPersist = new ArrayList<>(toSave.size() + toUpdate.size());
         toPersist.addAll(toSave);
         toPersist.addAll(toUpdate);
         snapshotRepository.saveAll(toPersist);
-        eventRepository.saveAll(events);
+
+        List<ClientEvent> events = new ArrayList<>(segmentsByClientId.size());
+        for (Map.Entry<Long, List<String>> entry : segmentsByClientId.entrySet()) {
+            Client client =
+                    createdSnapshotsByClientId.get(entry.getKey()).get(0).getClient();
+            events.add(ClientEvent.builder()
+                    .client(client)
+                    .author(author)
+                    .type(ClientEventType.IMPORT)
+                    .comment("Импорт срезов (загрузка №%d): %s"
+                            .formatted(sessionId, String.join("; ", entry.getValue())))
+                    .build());
+        }
+        if (!events.isEmpty()) {
+            eventRepository.saveAll(events);
+        }
+    }
+
+    private String notTransferredSegment(Integer previousNotTransferred, DocumentTransferSnapshot snapshot) {
+        Integer currentNotTransferred = snapshot.getNotTransferredDocuments();
+        if (currentNotTransferred == null || Objects.equals(previousNotTransferred, currentNotTransferred)) {
+            return null;
+        }
+        if (previousNotTransferred == null) {
+            return "период «%s», срез %s: не передано %d"
+                    .formatted(snapshot.getReportingPeriod(), snapshot.getSnapshotDate(), currentNotTransferred);
+        }
+        return "период «%s», срез %s: не передано %d → %d"
+                .formatted(
+                        snapshot.getReportingPeriod(),
+                        snapshot.getSnapshotDate(),
+                        previousNotTransferred,
+                        currentNotTransferred);
     }
 
     private List<DocumentTransferSnapshot> mergedHistory(
