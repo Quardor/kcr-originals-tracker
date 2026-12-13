@@ -5,7 +5,6 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,14 +31,14 @@ public class ClientEventController {
     @GetMapping
     public ResponseEntity<PageResponse<EventResponse>> getEvents(
             @PathVariable Long id,
+            @RequestParam(required = false) ClientEventType type,
             @RequestParam(defaultValue = "0") @Min(value = 0, message = "page must be >= 0") int page,
             @RequestParam(defaultValue = "20")
                     @Min(value = 1, message = "size must be >= 1")
                     @Max(value = PageLimits.MAX_PAGE_SIZE, message = "size must be <= " + PageLimits.MAX_PAGE_SIZE)
                     int size) {
-        PageRequest pageRequest = PageRequest.of(
-                page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
-        return ResponseEntity.ok(eventService.getEvents(id, pageRequest));
+        PageRequest pageRequest = PageRequest.of(page, size);
+        return ResponseEntity.ok(eventService.getEvents(id, type, pageRequest));
     }
 
     @PostMapping

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -69,18 +71,60 @@ class ClientEventServiceTest {
     void getEventsRequiresExistingClient() {
         when(clientRepository.existsById(42L)).thenReturn(false);
 
-        assertThrows(DomainException.class, () -> eventService.getEvents(42L, pageable()));
+        assertThrows(DomainException.class, () -> eventService.getEvents(42L, null, pageable()));
     }
 
     @Test
-    void getEventsMapsPageToResponse() {
+    void getEventsWithoutTypeUsesFetchJoinQueryForAllTypes() {
         when(clientRepository.existsById(1L)).thenReturn(true);
-        when(eventRepository.findByClientId(any(Long.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+        ClientEvent event = ClientEvent.builder()
+                .id(11L)
+                .client(ownClient())
+                .author(operator)
+                .type(ClientEventType.COMMENT)
+                .comment("комментарий")
+                .createdAt(Instant.parse("2026-12-01T10:00:00Z"))
+                .build();
+        Page<ClientEvent> events = new PageImpl<>(List.of(event), PageRequest.of(0, 20), 25);
+        when(eventRepository.findByClientIdWithAuthor(1L, pageable())).thenReturn(events);
 
-        PageResponse<EventResponse> response = eventService.getEvents(1L, pageable());
+        PageResponse<EventResponse> response = eventService.getEvents(1L, null, pageable());
 
-        assertEquals(0, response.totalElements());
+        verify(eventRepository, never()).findByClientIdAndTypeWithAuthor(any(), any(), any());
+
+        assertEquals(1, response.content().size());
+        assertEquals(25, response.totalElements());
+        assertEquals(0, response.page());
+        assertEquals(20, response.size());
+        assertEquals(2, response.totalPages());
+        assertEquals("operator", response.content().get(0).authorDisplayName());
+        assertEquals(7L, response.content().get(0).authorId());
+        assertEquals(1L, response.content().get(0).clientId());
+    }
+
+    @Test
+    void getEventsWithTypeFiltersByTypeKeepingPagination() {
+        when(clientRepository.existsById(1L)).thenReturn(true);
+        ClientEvent event = ClientEvent.builder()
+                .id(11L)
+                .client(ownClient())
+                .author(operator)
+                .type(ClientEventType.IMPORT)
+                .comment("Импорт клиентов (загрузка №5): обновлён (изменены: тариф)")
+                .createdAt(Instant.parse("2026-12-01T10:00:00Z"))
+                .build();
+        Page<ClientEvent> events = new PageImpl<>(List.of(event), PageRequest.of(0, 20), 1);
+        when(eventRepository.findByClientIdAndTypeWithAuthor(1L, ClientEventType.IMPORT, pageable()))
+                .thenReturn(events);
+
+        PageResponse<EventResponse> response = eventService.getEvents(1L, ClientEventType.IMPORT, pageable());
+
+        verify(eventRepository, never()).findByClientIdWithAuthor(any(), any());
+        assertEquals(1, response.content().size());
+        assertEquals(1, response.totalElements());
+        assertEquals(0, response.page());
+        assertEquals(20, response.size());
+        assertEquals("operator", response.content().get(0).authorDisplayName());
     }
 
     @Test
