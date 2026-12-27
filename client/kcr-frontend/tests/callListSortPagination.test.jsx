@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom';
 import CallListPage from '@repo/pages/CallListPage/CallListPage.jsx';
 import { AuthProvider } from '@repo/auth/AuthContext.jsx';
 import { callListClients, callListSummary } from '../fixtures/clients.js';
-import { callList45Summary } from '../tests-local/callListFixtures.js';
 
 const worklistApi = vi.hoisted(() => ({
   fetchTodayWorklist: vi.fn(),
@@ -129,49 +128,5 @@ describe('CallListPage: сортировка закреплённого спис
   });
 });
 
-describe('CallListPage: клиентская пагинация (45 клиентов)', () => {
-  it('по умолчанию 20 строк: «1–20 из 45 клиентов», кнопки страниц 1–3, селект «Строк:» 20/50/100', async () => {
-    const { container } = await renderWithList(callList45Summary);
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(20);
-    expect(screen.getByText('1–20 из 45 клиентов')).not.toBeNull();
-    const pageButtons = Array.from(container.querySelectorAll('.pagination-page')).filter(
-      (b) => !b.classList.contains('pagination-next')
-    );
-    expect(pageButtons.map((b) => b.textContent)).toEqual(['1', '2', '3']);
-    expect(container.querySelector('.pagination-page.is-current').textContent).toBe('1');
-    const sizeSelect = screen.getByRole('combobox', { name: 'Строк:' });
-    expect(sizeSelect.value).toBe('20');
-    expect(Array.from(sizeSelect.options).map((o) => o.value)).toEqual(['20', '50', '100']);
-  });
-
-  it('страница 2 = строки 21–40, последняя = 41–45 (5 строк)', async () => {
-    const { container } = await renderWithList(callList45Summary);
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
-    await waitFor(() => expect(screen.getByText('21–40 из 45 клиентов')).not.toBeNull());
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(20);
-    expect(container.querySelector('span.cell-code').textContent).toMatch(/^GEN00620 ·/);
-
-    fireEvent.click(screen.getByRole('button', { name: '3' }));
-    await waitFor(() => expect(screen.getByText('41–45 из 45 клиентов')).not.toBeNull());
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(5);
-    expect(container.querySelector('.pagination-page.is-current').textContent).toBe('3');
-    expect(container.querySelector('.pagination-next').disabled).toBe(true);
-  });
-
-  it('размер 50 → одна страница со всеми 45 строками, кнопки страниц исчезают', async () => {
-    const { container } = await renderWithList(callList45Summary);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Строк:' }), { target: { value: '50' } });
-    await waitFor(() => expect(screen.getByText('1–45 из 45 клиентов')).not.toBeNull());
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(45);
-    expect(container.querySelector('.pagination-pages')).toBeNull();
-  });
-
-  it('смена сортировки возвращает на первую страницу', async () => {
-    const { container } = await renderWithList(callList45Summary);
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
-    await waitFor(() => expect(screen.getByText('21–40 из 45 клиентов')).not.toBeNull());
-    fireEvent.click(thOf('Всего док.'));
-    await waitFor(() => expect(screen.getByText('1–20 из 45 клиентов')).not.toBeNull());
-    expect(container.querySelector('.pagination-page.is-current').textContent).toBe('1');
-  });
-});
+// Пагинация закреплённого списка переехала на сервер (GET /worklist/call-list?page&size,
+// клиенты в ответе — срез страницы): тесты пагинации перенесены в callListServerPagination.test.jsx.

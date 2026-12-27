@@ -21,11 +21,63 @@ function makeCallList45() {
 
 export const callList45 = makeCallList45();
 
+// В работе 30 из 45 (assigneeId проставлен всем, кроме каждого третьего) — сервер считает
+// по всему списку, а не по срезу страницы.
+export const callList45InWorkCount = callList45.filter((c) => c.assigneeId != null).length;
+
 export const callList45Summary = {
   totalClients: callList45.length,
+  inWorkCount: callList45InWorkCount,
   updatedAt: '2026-12-01T10:00:00Z',
   updatedByDisplayName: 'admin',
   clients: callList45,
+};
+
+// Ответ GET /worklist/call-list?page&size после перехода на серверную пагинацию:
+// clients — срез запрошенной страницы, totalElements/totalPages — по всему списку,
+// inWorkCount — занятые по всему списку (сводка не зависит от страницы).
+export function callList45Page(page, size = 20) {
+  const total = callList45.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const from = Math.min(page * size, total);
+  return {
+    totalClients: total,
+    inWorkCount: callList45InWorkCount,
+    updatedAt: '2026-12-01T10:00:00Z',
+    updatedByDisplayName: 'admin',
+    clients: callList45.slice(from, Math.min(from + size, total)),
+    page,
+    size,
+    totalElements: total,
+    totalPages,
+  };
+}
+
+// Ответ POST /worklist/generate: список целиком, size равен числу закреплённых клиентов
+// (не вариант 20/50/100) — в пагинацию такой ответ попадать не должен.
+export const callList45Generated = {
+  totalClients: callList45.length,
+  inWorkCount: callList45InWorkCount,
+  updatedAt: '2026-12-01T10:00:00Z',
+  updatedByDisplayName: 'admin',
+  clients: callList45,
+  page: 0,
+  size: callList45.length,
+  totalElements: callList45.length,
+  totalPages: 1,
+};
+
+// Пустой закреплённый список в новой форме (после очистки).
+export const emptyCallListPage = {
+  totalClients: 0,
+  inWorkCount: 0,
+  updatedAt: null,
+  updatedByDisplayName: null,
+  clients: [],
+  page: 0,
+  size: 20,
+  totalElements: 0,
+  totalPages: 0,
 };
 
 // Ответ ml-помощника теперь — условия отбора: prioritize({ prompt }) → { criteria },
